@@ -256,9 +256,12 @@ once and no other; a size or code that isn't a whole number is refused (PROTOCOL
 - Both requests were answered, and every row fitted that reading. No video was left out or
   named twice, and every one had a size.
 - Storage codes seen: **1** (1,250 videos, 37 GB) and **2** (568 videos, 22.5 GB). Code 2 is "doesn't count
-  against storage" by GPTK's reading, and it fits: these are likely videos uploaded before
-  June 2021 or in Storage saver, which Google doesn't charge for **[INFERENCE]**. Among the 20
-  largest, all 12 with code 2 were taken before 2021 and all 8 with code 1 in 2022 or later.
+  against storage" by GPTK's reading. **Confirmed [LIVE]** for the largest code-2 video: Google
+  Photos' info panel says "Original quality" and "This item doesn't take up space in your account
+  storage". Why it doesn't count is not known. It isn't the June 2021 change, which spared only High
+  quality (Storage saver) uploads. That video was "Uploaded from an Android device", with no other
+  owner shown. Among the 20 largest, all 12 with code 2 were taken before 2021 and all 8 with code 1
+  in 2022 or later.
 - Quality codes seen: **2** (1,722, original quality), **1** (89) and **4** (7), the last two only
   with storage code 2. That 1 is Storage saver ("high quality") and 4 is "express" is **[INFERENCE]**.
 - The answer's structure (the first answer of 1,000 rows, as `page/skeleton.ts` writes it, without

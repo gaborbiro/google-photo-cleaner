@@ -23,6 +23,8 @@ export interface SurveyVideo {
   durationMs: number | null;
   width: number | null;
   height: number | null;
+  /** Whether the item is the account's own upload (the listing's ownership flag); null when not given. */
+  isOwned: boolean | null;
 }
 
 export type FileInfo = Omit<MediaInfoDto, 'mediaKey'>;
@@ -79,7 +81,7 @@ export async function surveyVideos({ run, account, onProgress, wait = (ms) => ne
       if (items.has(item.mediaKey)) continue;
       items.add(item.mediaKey);
       if (item.mediaType === null) unknownType++;
-      if (item.mediaType === 'VIDEO') videos.set(item.mediaKey, { mediaKey: item.mediaKey, takenAtMs: item.takenAtMs, durationMs: item.durationMs, width: item.width, height: item.height });
+      if (item.mediaType === 'VIDEO') videos.set(item.mediaKey, { mediaKey: item.mediaKey, takenAtMs: item.takenAtMs, durationMs: item.durationMs, width: item.width, height: item.height, isOwned: item.isOwned });
     }
     pageToken = page.nextPageToken;
     onProgress(`Reading the library: ${count(++pages, 'page', 'pages')}, ${count(items.size, 'item', 'items')}, ${count(videos.size, 'video', 'videos')} so far`);
@@ -142,12 +144,15 @@ export interface LargeVideo {
   dimensions: string;
   taken: string;
   storage: string;
+  owner: string;
 }
 
 export interface SurveyView {
   /** The headline numbers, one line each. */
   lines: string[];
   storageRows: SurveyRow[];
+  /** The same, split by whose upload each video is. */
+  ownerRows: SurveyRow[];
   lengthRows: SurveyRow[];
   largest: LargeVideo[];
   sameLengthLines: string[];
@@ -189,6 +194,11 @@ export function lengthText(ms: number): string {
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return `${minutes} min ${String(Math.floor(seconds % 60)).padStart(2, '0')} s`;
   return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')} min`;
+}
+
+/** Whose upload a video is, by the listing's ownership flag (the one that protects items owned by others). */
+export function ownerText(isOwned: boolean | null): string {
+  return isOwned === null ? 'owner not given' : isOwned ? 'yours' : "someone else's";
 }
 
 /** How a video's file counts against storage, as GPTK reads the codes (storage 1: it counts; quality 2: original). */
@@ -252,6 +262,8 @@ export function surveyView(survey: Survey): SurveyView {
 
   const byStorage = groupBy(videos, (v) => storageText(info.get(v.mediaKey)));
   const storageRows = [...byStorage].sort((a, b) => b[1].length - a[1].length).map(([label, group]) => row(label, totals(group, info)));
+  const byOwner = groupBy(videos, (v) => `${ownerText(v.isOwned)}: ${storageText(info.get(v.mediaKey))}`);
+  const ownerRows = [...byOwner].sort((a, b) => b[1].length - a[1].length).map(([label, group]) => row(label, totals(group, info)));
 
   const lengthRows = LENGTH_GROUPS.map((g) => row(g.label, totals(videos.filter((v) => v.durationMs !== null && v.durationMs >= g.fromMs && v.durationMs < g.toMs), info)));
   const unknownLength = videos.filter((v) => v.durationMs === null);
@@ -272,6 +284,7 @@ export function surveyView(survey: Survey): SurveyView {
       dimensions: v.width !== null && v.height !== null ? `${v.width} × ${v.height}` : 'not given',
       taken: new Date(v.takenAtMs).toLocaleDateString('en-GB', { year: 'numeric', month: 'short', day: 'numeric' }),
       storage: storageText(info.get(v.mediaKey)),
+      owner: ownerText(v.isOwned),
     }));
 
   const timed = videos.filter((v) => v.durationMs !== null);
@@ -289,5 +302,5 @@ export function surveyView(survey: Survey): SurveyView {
   const commonLengths = [...sameLength].sort((a, b) => b.length - a.length).slice(0, COMMON_LENGTHS)
     .map((g) => row(`${n(g[0]!.durationMs!)} ms`, totals(g, info)));
 
-  return { lines, storageRows, lengthRows, largest, sameLengthLines, commonLengths, infoShape: JSON.stringify(survey.infoShape), infoRowShape: JSON.stringify(survey.infoRowShape) };
+  return { lines, storageRows, ownerRows, lengthRows, largest, sameLengthLines, commonLengths, infoShape: JSON.stringify(survey.infoShape), infoRowShape: JSON.stringify(survey.infoRowShape) };
 }

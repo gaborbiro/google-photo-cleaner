@@ -42,12 +42,12 @@ const photo = (label: string) => rawLibraryItem({ mediaKey: mediaKey(label) });
 describe('surveyVideos', () => {
   it('reads every page of the library, then the file info of each video once', async () => {
     const google = fakeGoogle(
-      [[photo('p1'), video('v1', 2_000)], [video('v2', 90_000), photo('p2'), video('v1', 2_000)]],
+      [[photo('p1'), video('v1', 2_000)], [rawLibraryItem({ mediaKey: mediaKey('v2'), videoDurationMs: 90_000, notOwned: true }), photo('p2'), video('v1', 2_000)]],
       new Map([[mediaKey('v1'), 1_000], [mediaKey('v2'), 50_000_000]]),
     );
     const survey = await surveyVideos({ run: google.run, account: ACCOUNT, onProgress: () => {} });
     expect(survey.libraryItems).toBe(4);
-    expect(survey.videos.map((v) => [v.mediaKey, v.durationMs])).toEqual([[mediaKey('v1'), 2_000], [mediaKey('v2'), 90_000]]);
+    expect(survey.videos.map((v) => [v.mediaKey, v.durationMs, v.isOwned])).toEqual([[mediaKey('v1'), 2_000, true], [mediaKey('v2'), 90_000, false]]);
     expect(survey.info.get(mediaKey('v2'))?.sizeBytes).toBe(50_000_000);
     expect(survey.infoShape).toEqual(['shape']);
     expect(survey.infoRowShape).toEqual(['row']);
@@ -92,7 +92,7 @@ describe('surveyProblem', () => {
 });
 
 describe('surveyView', () => {
-  const v = (label: string, durationMs: number | null, width = 1920, height = 1080): SurveyVideo => ({ mediaKey: mediaKey(label), takenAtMs: new Date(2024, 4, 1, 12).getTime(), durationMs, width, height });
+  const v = (label: string, durationMs: number | null, width = 1920, height = 1080, isOwned: boolean | null = true): SurveyVideo => ({ mediaKey: mediaKey(label), takenAtMs: new Date(2024, 4, 1, 12).getTime(), durationMs, width, height, isOwned });
   const file = (sizeBytes: number | null, storageCode: number | null = 1, qualityCode: number | null = 2): FileInfo => ({ sizeBytes, storageCode, spaceTakenBytes: sizeBytes, qualityCode });
   function survey(entries: [SurveyVideo, FileInfo][]): Survey {
     return { libraryItems: 100, unknownType: 0, videos: entries.map(([video]) => video), info: new Map(entries.map(([video, info]) => [video.mediaKey, info])), infoShape: [[null, ['key:44']]], infoRowShape: ['key:44', [null, 2]] };
@@ -102,9 +102,9 @@ describe('surveyView', () => {
     const view = surveyView(survey([
       [v('a', 1_500), file(2_000_000)],
       [v('b', 3_000), file(10_000_000)],
-      [v('c', 60_000), file(100_000_000, 2, 1)],
+      [v('c', 60_000, 1920, 1080, false), file(100_000_000, 2, 1)],
       [v('d', 400_000), file(1_500_000_000)],
-      [v('e', null), file(null, null, null)],
+      [v('e', null, 1920, 1080, null), file(null, null, null)],
     ]));
     expect(view.lines).toEqual([
       '5 videos among 100 items in the library',
@@ -115,6 +115,11 @@ describe('surveyView', () => {
       ['counts against storage, original quality', '3'],
       ["storage code 2 (doesn't count), quality code 1", '1'],
       ['storage not given, quality not given', '1'],
+    ]);
+    expect(view.ownerRows.map((r) => [r.label, r.videos])).toEqual([
+      ['yours: counts against storage, original quality', '3'],
+      ["someone else's: storage code 2 (doesn't count), quality code 1", '1'],
+      ['owner not given: storage not given, quality not given', '1'],
     ]);
     expect(view.lengthRows.map((r) => [r.label, r.videos, r.size])).toEqual([
       ['Under 3 s', '1', '2.0 MB'],
@@ -131,7 +136,7 @@ describe('surveyView', () => {
     const entries = Array.from({ length: 25 }, (_, i): [SurveyVideo, FileInfo] => [v(`v${i}`, 1_000), file((i + 1) * 1_000_000)]);
     const view = surveyView(survey([...entries, [v('none', 1_000), file(null)]]));
     expect(view.largest).toHaveLength(20);
-    expect(view.largest[0]).toMatchObject({ rank: 1, mediaKey: mediaKey('v24'), size: '25 MB', length: '1.0 s', dimensions: '1920 × 1080', taken: '1 May 2024' });
+    expect(view.largest[0]).toMatchObject({ rank: 1, mediaKey: mediaKey('v24'), size: '25 MB', length: '1.0 s', dimensions: '1920 × 1080', taken: '1 May 2024', owner: 'yours' });
     expect(view.largest.map((l) => l.mediaKey)).not.toContain(mediaKey('none'));
   });
 

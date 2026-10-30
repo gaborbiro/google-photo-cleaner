@@ -506,9 +506,14 @@ What it means:
   about 29 MB on average for a 3–60 s video.
 - **The 20 largest** (216 MB to 2.6 GB, checked by opening them: right sizes and lengths) are
   mostly ones that don't count: **12 of the 20 have storage code 2**, every one of them taken before
-  2021 (the latest 25 Dec 2020); all 8 that count were taken in 2022 or later. That fits Google
-  not charging for originals uploaded before June 2021. So "largest first" must mean largest
-  *counted* size first, or the top of the list frees nothing.
+  2021 (the latest 25 Dec 2020); all 8 that count were taken in 2022 or later. So "largest first"
+  must mean largest *counted* size first, or the top of the list frees nothing.
+- **Code 2 is confirmed by Google's own page**: the largest video's info panel in Google Photos
+  says "Original quality" and "This item doesn't take up space in your account storage". *Why* it
+  doesn't count is still open. It isn't the June 2021 change, which spared only "High quality"
+  (Storage saver) uploads, never originals. That video was uploaded from an Android device, with no
+  other owner shown. Possibly a Pixel phone's free allowance, or items owned by someone else; the
+  developer page now splits storage by whose upload each video is (0.4.71), to tell.
 - **Very short videos are many but small**: 92 under 3 s add up to 393 MB. Worth offering as
   "likely accidental" for tidiness, not for storage.
 - Most of the size is in ordinary 3–60 s clips (48 GB), which no length rule can sort out: that is

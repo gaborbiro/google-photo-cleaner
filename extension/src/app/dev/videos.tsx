@@ -74,6 +74,7 @@ function Videos() {
             <h2>All videos</h2>
             <div className="report-lines">{view.lines.map((line) => <p key={line} className="mono">{line}</p>)}</div>
             <Rows rows={view.storageRows} first="Storage" />
+            <Rows rows={view.ownerRows} first="Whose upload: storage" />
           </section>
           <section className="card">
             <h2>By length</h2>
@@ -82,7 +83,7 @@ function Videos() {
           <section className="card">
             <h2>The {view.largest.length} largest</h2>
             <table className="counts calibration-table">
-              <thead><tr><th>#</th><th>Size</th><th>Length</th><th>Width × height</th><th>Taken</th><th>Storage</th></tr></thead>
+              <thead><tr><th>#</th><th>Size</th><th>Length</th><th>Width × height</th><th>Taken</th><th>Storage</th><th>Whose</th></tr></thead>
               <tbody>
                 {view.largest.map((v) => (
                   <tr key={v.mediaKey}>
@@ -92,6 +93,7 @@ function Videos() {
                     <td className="mono num">{v.dimensions}</td>
                     <td>{v.taken}</td>
                     <td className="small">{v.storage}</td>
+                    <td className="small">{v.owner}</td>
                   </tr>
                 ))}
               </tbody>

@@ -514,9 +514,13 @@ What it means:
   (Storage saver) uploads, never originals. Nor is it ownership: **all 20 largest are my own
   uploads** by the listing's ownership flag, the 12 that don't count among them, and so are 558 of
   the 568 that don't count (table below). That video was
-  uploaded from an Android device. A guess still to check: early Pixel phones backed up originals
-  free (the Pixel and Pixel 2 until about 2020, the Pixel 3 until early 2022), which would fit
-  code 2 on originals taken up to 2020.
+  uploaded from an Android device. **Most likely a Pixel 3**: my phones were a Pixel 3, then a
+  Pixel 7, now a Pixel 11, and the Pixel 3 backed up originals free until 31 January 2022, with
+  what it backed up staying free. That fits free originals taken up to 2020 and counted ones from
+  2022 on. One wrinkle: 3 of the largest free videos were taken in July and early October 2018,
+  before the Pixel 3 came out (18 October 2018), so they were backed up from it later or came from
+  an earlier phone. So the free share is particular to each library; Google's code per video is
+  what counts.
 
 | Whose upload (ownership flag) | Storage | Videos | Size |
 |---|---|---:|---:|

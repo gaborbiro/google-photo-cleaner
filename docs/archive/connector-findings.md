@@ -262,8 +262,9 @@ once and no other; a size or code that isn't a whole number is refused (PROTOCOL
   quality (Storage saver) uploads. Nor is it ownership: all 20 largest, those 12 included, are the
   account's own by the listing's ownership flag, and so are 558 of the 568 with code 2. Of the
   13 videos that are someone else's (flag 27, §3), 3 have code 1 and count against this account's
-  storage, and all 7 with quality code 4 are among them. That video was "Uploaded from an Android device";
-  an early Pixel's free original-quality backup would fit **[INFERENCE]**. Among the 20 largest, all 12 with code 2 were taken before 2021 and all 8 with code 1
+  storage, and all 7 with quality code 4 are among them. That video was "Uploaded from an Android device",
+  and the account's owner used a Pixel 3, whose backups were free at original quality until
+  31 January 2022: very likely the reason **[INFERENCE]**. Among the 20 largest, all 12 with code 2 were taken before 2021 and all 8 with code 1
   in 2022 or later.
 - Quality codes seen: **2** (1,722, original quality), **1** (89) and **4** (7), the last two only
   with storage code 2. That 1 is Storage saver ("high quality") and 4 is "express" is **[INFERENCE]**;

@@ -512,10 +512,25 @@ What it means:
   says "Original quality" and "This item doesn't take up space in your account storage". *Why* it
   doesn't count is still open. It isn't the June 2021 change, which spared only "High quality"
   (Storage saver) uploads, never originals. Nor is it ownership: **all 20 largest are my own
-  uploads** by the listing's ownership flag, the 12 that don't count among them. That video was
+  uploads** by the listing's ownership flag, the 12 that don't count among them, and so are 558 of
+  the 568 that don't count (table below). That video was
   uploaded from an Android device. A guess still to check: early Pixel phones backed up originals
   free (the Pixel and Pixel 2 until about 2020, the Pixel 3 until early 2022), which would fit
   code 2 on originals taken up to 2020.
+
+| Whose upload (ownership flag) | Storage | Videos | Size |
+|---|---|---:|---:|
+| Mine | Counts, original quality | 1,247 | 37 GB |
+| Mine | Doesn't count, original quality | 472 | 21 GB |
+| Mine | Doesn't count, quality code 1 | 86 | 890 MB |
+| Someone else's | Doesn't count, quality code 4 | 7 | 651 MB |
+| Someone else's | Counts, original quality | 3 | 43 MB |
+| Someone else's | Doesn't count, quality code 1 | 3 | 14 MB |
+
+- Only 13 videos are someone else's, and **3 of them count against my storage** anyway (perhaps
+  copies saved from a shared album). So whose upload a video is says nothing reliable about
+  storage: a "frees up" figure must use the storage code itself, video by video.
+- Quality code 4 appears only on other people's videos (all 7).
 - **Very short videos are many but small**: 92 under 3 s add up to 393 MB. Worth offering as
   "likely accidental" for tidiness, not for storage.
 - Most of the size is in ordinary 3–60 s clips (48 GB), which no length rule can sort out: that is

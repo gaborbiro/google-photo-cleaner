@@ -510,6 +510,19 @@ What it means:
   where duplicate videos (same poster frame, same length to the millisecond and same dimensions)
   would come in, later.
 
+Same length to the millisecond (possible duplicates):
+- **247 videos share their length with another, in 114 groups** (the largest: 10 videos of
+  3,550 ms, 6.9 MB together). **156 of them also share width and height** (74 groups).
+- **None share their file size to the byte**: the library holds no plain copies of a video file.
+- **Length alone is a weak sign.** If lengths follow the frames, 3–60 s at 30 frames a second
+  allows only about 1,700 different lengths, and 1,662 of these videos fall there: many lengths are
+  then shared by chance. Most groups are pairs (247 videos in 114 groups); the threes have quite
+  different sizes (e.g. 12,356 ms: 3 videos, 101 MB). Round lengths (10,000 ms) suggest an app's
+  fixed clip length.
+- So duplicate videos need the poster frame's fingerprint first; length and dimensions can only
+  confirm a match, not find one. Same-length groups whose sizes differ may also be one video kept
+  twice at different quality (an original and a shared copy); that needs looking at in a sample.
+
 ### What it would take (not done)
 
 - **Length through the scan**: map `durationMs` in `scan/source.ts`, add it to `InventoryItem` in
@@ -521,8 +534,8 @@ What it means:
 - **Size**: a step that calls `getMediaInfo` for the videos after the library is listed (2 requests
   for this library), kept in a new store, which **does** need a `DB_VERSION` raise and `db.test.ts`
   entries. Only the storage code and size need keeping.
-- Still to look at on the developer page: the 20 largest (do they look right when opened?), and how
-  many videos share their length to the millisecond with another one.
+- Still to look at on the developer page: the 20 largest (do they look right when opened?), and a
+  sample of the same-length groups opened side by side.
 - [ ] Videos aren't analysed by the AI today; review would need a thumbnail and a link to play it in
       Google Photos
 

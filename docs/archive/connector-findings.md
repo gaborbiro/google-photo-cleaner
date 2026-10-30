@@ -260,8 +260,24 @@ once and no other; a size or code that isn't a whole number is refused (PROTOCOL
   June 2021 or in Storage saver, which Google doesn't charge for **[INFERENCE]**.
 - Quality codes seen: **2** (1,722, original quality), **1** (89) and **4** (7), the last two only
   with storage code 2. That 1 is Storage saver ("high quality") and 4 is "express" is **[INFERENCE]**.
-- Still to check: the answer's structure (the page shows it, without values), and from it whether
-  rows have a favourite or archive slot (§12, item 8).
+- The answer's structure (the first answer of 1,000 rows, as `page/skeleton.ts` writes it, without
+  values; lists cut after 24 entries):
+  ```
+  [[null, [ROW, ROW, … "…+976"]]]
+  ROW     = ["key:44", DETAILS, null, null, null, ["key:44", ["id:21", null, "id:19"]]]
+  DETAILS = [null, null, "s:0", "s:26", null, null, "n", "n", "n", "n", 100,
+             null ×7, 2, null ×4, 1, "…+11"]
+  ```
+  - Rows have **6 entries**, not GPTK's 2; GPTK reads only `[0]` and `[1]`. The last one holds
+    another Google ID of the same length and two shorter IDs (21 and 19 characters). What they are
+    is unknown; Photo Cleaner doesn't read them.
+  - The details have **35 entries**. `[2]` (description) was empty and `[3]` (file name) 26 to 37
+    characters, on every row shown. `[6]`–`[9]` are large numbers, as GPTK reads them (taken, time
+    zone, uploaded, size). `[10]` was 100, `[18]` 2 and `[23]` 1 on every row shown, all unparsed and
+    of unknown meaning.
+  - The storage entry, at the end, falls in the 11 entries the structure leaves out. So does the
+    answer to §12 item 8: whether the rows hold a favourite or archive flag is **still open**. Showing
+    one row's structure without the 24-entry cut (as a failure's `focus` does) would answer it.
 
 ## 5. Albums
 
@@ -403,4 +419,5 @@ I found no issue reporting a broken read RPC as of v3.3.0.
 6. Thumbnail URL lifetime and the cookie requirement from an extension page.
 7. Server-side rate limits and what an expired-session response looks like (HTTP status vs an error envelope).
 8. Whether `EWgK9e` has an unparsed favourite or archive slot (if so, it would be a 5000-per-request route).
-   Its size and storage fields are confirmed on one library (§4a); the rest of its structure is not yet recorded.
+   Its size and storage fields are confirmed on one library (§4a); the recorded structure stops before the
+   details' last 11 entries, so this is still open.

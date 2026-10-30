@@ -37,6 +37,8 @@ export interface Survey {
   info: Map<string, FileInfo>;
   /** The structure of the first file info answer, without its values (page/skeleton.ts). */
   infoShape: unknown;
+  /** The structure of that answer's first row, in depth (lists up to 64 entries). */
+  infoRowShape: unknown;
 }
 
 export interface SurveyDeps {
@@ -86,14 +88,18 @@ export async function surveyVideos({ run, account, onProgress, wait = (ms) => ne
   const keys = [...videos.keys()];
   const info = new Map<string, FileInfo>();
   let infoShape: unknown = null;
+  let infoRowShape: unknown = null;
   for (let i = 0; i < keys.length; i += INFO_BATCH) {
     const batch = keys.slice(i, i + INFO_BATCH);
-    const answer = await call<MediaInfoDtoBatch & { shapeSample?: unknown }>('getMediaInfo', i === 0 ? { mediaKeys: batch, includeShape: true } : { mediaKeys: batch });
-    if (i === 0) infoShape = answer.shapeSample ?? null;
+    const answer = await call<MediaInfoDtoBatch & { shapeSample?: unknown; rowShapeSample?: unknown }>('getMediaInfo', i === 0 ? { mediaKeys: batch, includeShape: true } : { mediaKeys: batch });
+    if (i === 0) {
+      infoShape = answer.shapeSample ?? null;
+      infoRowShape = answer.rowShapeSample ?? null;
+    }
     for (const { mediaKey, ...rest } of answer.items) info.set(mediaKey, rest);
     onProgress(`Reading file sizes: ${n(info.size)} of ${count(keys.length, 'video', 'videos')}`);
   }
-  return { libraryItems: items.size, unknownType, videos: [...videos.values()], info, infoShape };
+  return { libraryItems: items.size, unknownType, videos: [...videos.values()], info, infoShape, infoRowShape };
 }
 
 /** What the page says when the survey stopped: the text, then details for whoever fixes it. */
@@ -149,6 +155,8 @@ export interface SurveyView {
   commonLengths: SurveyRow[];
   /** The first file info answer's structure, as JSON, for docs/connector-findings.md. */
   infoShape: string;
+  /** Its first row's structure in depth, as JSON. */
+  infoRowShape: string;
 }
 
 /** Length groups of milestone 5, in ms: from (inclusive) and to (exclusive). */
@@ -281,5 +289,5 @@ export function surveyView(survey: Survey): SurveyView {
   const commonLengths = [...sameLength].sort((a, b) => b.length - a.length).slice(0, COMMON_LENGTHS)
     .map((g) => row(`${n(g[0]!.durationMs!)} ms`, totals(g, info)));
 
-  return { lines, storageRows, lengthRows, largest, sameLengthLines, commonLengths, infoShape: JSON.stringify(survey.infoShape) };
+  return { lines, storageRows, lengthRows, largest, sameLengthLines, commonLengths, infoShape: JSON.stringify(survey.infoShape), infoRowShape: JSON.stringify(survey.infoRowShape) };
 }

@@ -504,6 +504,11 @@ What it means:
   The length table above mixes both; the next page should split it by storage.
 - **Long videos are the win per item**: the 64 over a minute are 11 GB (about 170 MB each), against
   about 29 MB on average for a 3–60 s video.
+- **The 20 largest** (216 MB to 2.6 GB, checked by opening them: right sizes and lengths) are
+  mostly ones that don't count: **12 of the 20 have storage code 2**, every one of them taken before
+  2021 (the latest 25 Dec 2020); all 8 that count were taken in 2022 or later. That fits Google
+  not charging for originals uploaded before June 2021. So "largest first" must mean largest
+  *counted* size first, or the top of the list frees nothing.
 - **Very short videos are many but small**: 92 under 3 s add up to 393 MB. Worth offering as
   "likely accidental" for tidiness, not for storage.
 - Most of the size is in ordinary 3–60 s clips (48 GB), which no length rule can sort out: that is
@@ -534,8 +539,7 @@ Same length to the millisecond (possible duplicates):
 - **Size**: a step that calls `getMediaInfo` for the videos after the library is listed (2 requests
   for this library), kept in a new store, which **does** need a `DB_VERSION` raise and `db.test.ts`
   entries. Only the storage code and size need keeping.
-- Still to look at on the developer page: the 20 largest (do they look right when opened?), and a
-  sample of the same-length groups opened side by side.
+- Still to look at on the developer page: a sample of the same-length groups opened side by side.
 - [ ] Videos aren't analysed by the AI today; review would need a thumbnail and a link to play it in
       Google Photos
 

@@ -81,6 +81,15 @@ describe('runOp', () => {
     const request = [[[keys.map((k) => [k])], [[...new Array(24).fill(null), [], ...new Array(10).fill(null), []]]]];
     expect(body).toContain(JSON.stringify(JSON.stringify(request)).slice(1, -1));
 
+    // Asked for its shape, it also gives its first row's whole, past the whole answer's 24-entry cut; never values.
+    const longRow = [keys[0], [...(rawMediaInfoRow(keys[0]!)[1] as unknown[]).slice(0, -1), ...new Array(30).fill(null), 7, [1, 12_345_678, 2]]];
+    const shaped = await runOp(env(() => envelope('EWgK9e', mediaInfoPayload([longRow, rawMediaInfoRow(keys[1]!)]))), 'getMediaInfo', { mediaKeys: keys, includeShape: true });
+    const row = (shaped as { data: { rowShapeSample: unknown[] } }).data.rowShapeSample;
+    expect(row[0]).toBe('key:44');
+    expect((row[1] as unknown[]).slice(-2)).toEqual([7, [1, 'n', 2]]);
+    expect(JSON.stringify(row)).not.toMatch(/…|AF1Qip|VID_|caption/i);
+    expect(JSON.stringify(await runOp(e, 'getMediaInfo', { mediaKeys: keys }))).not.toContain('rowShapeSample');
+
     const bad: unknown[] = [undefined, [], 'AF1Qip', [keys[0], keys[0]], ['not a key'], Array.from({ length: 5001 }, (_, i) => mediaKey(`k${i}`))];
     for (const mediaKeys of bad) {
       let sent = false;

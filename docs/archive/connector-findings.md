@@ -257,7 +257,8 @@ once and no other; a size or code that isn't a whole number is refused (PROTOCOL
   named twice, and every one had a size.
 - Storage codes seen: **1** (1,250 videos, 37 GB) and **2** (568 videos, 22.5 GB). Code 2 is "doesn't count
   against storage" by GPTK's reading, and it fits: these are likely videos uploaded before
-  June 2021 or in Storage saver, which Google doesn't charge for **[INFERENCE]**.
+  June 2021 or in Storage saver, which Google doesn't charge for **[INFERENCE]**. Among the 20
+  largest, all 12 with code 2 were taken before 2021 and all 8 with code 1 in 2022 or later.
 - Quality codes seen: **2** (1,722, original quality), **1** (89) and **4** (7), the last two only
   with storage code 2. That 1 is Storage saver ("high quality") and 4 is "express" is **[INFERENCE]**.
 - The answer's structure (the first answer of 1,000 rows, as `page/skeleton.ts` writes it, without

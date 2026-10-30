@@ -106,6 +106,8 @@ function Videos() {
             <h2>Structure of Google's file info answer</h2>
             <p className="muted small">The first answer, without its values (kinds and lengths of text, small codes), for docs/connector-findings.md.</p>
             <p className="mono small">{view.infoShape}</p>
+            <p className="muted small">Its first row, whole (lists up to 64 entries):</p>
+            <p className="mono small">{view.infoRowShape}</p>
           </section>
         </>
       )}

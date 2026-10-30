@@ -216,7 +216,11 @@ async function dispatch(env: PageEnvironment, op: ReadOp, params: Record<string,
     case 'getMediaInfo': {
       // api.ts:657 getBatchMediaInfo: file size and storage, for library media keys
       const mediaKeys = requiredMediaKeys(params, 'mediaKeys');
-      return read('EWgK9e', mediaInfoRequest(mediaKeys), (payload) => normalizeMediaInfo(payload, mediaKeys));
+      // With the answer's shape, also its first row's in depth: the whole-answer shape cuts each list at 24 entries.
+      return read('EWgK9e', mediaInfoRequest(mediaKeys), (payload) => ({
+        ...normalizeMediaInfo(payload, mediaKeys),
+        ...(params['includeShape'] === true ? { rowShapeSample: skeleton(partAt(payload, [0, 1, 0]), FOCUS_LIMITS) } : {}),
+      }));
     }
   }
 }

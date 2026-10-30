@@ -25,7 +25,7 @@ function fakeGoogle(pages: unknown[][], sizes: Map<string, number>, fail: (op: R
       if (op === 'getMediaInfo') {
         const keys = params['mediaKeys'] as string[];
         const page = normalizeMediaInfo(mediaInfoPayload(keys.map((k) => rawMediaInfoRow(k, { sizeBytes: sizes.get(k) ?? null }))), keys);
-        return { ok: true, data: { ...page, accountFingerprint: ACCOUNT, ...(params['includeShape'] ? { shapeSample: ['shape'] } : {}) } };
+        return { ok: true, data: { ...page, accountFingerprint: ACCOUNT, ...(params['includeShape'] ? { shapeSample: ['shape'], rowShapeSample: ['row'] } : {}) } };
       }
     } catch (error) {
       if (error instanceof OpFailure) return { ok: false, error: error.error };
@@ -50,6 +50,7 @@ describe('surveyVideos', () => {
     expect(survey.videos.map((v) => [v.mediaKey, v.durationMs])).toEqual([[mediaKey('v1'), 2_000], [mediaKey('v2'), 90_000]]);
     expect(survey.info.get(mediaKey('v2'))?.sizeBytes).toBe(50_000_000);
     expect(survey.infoShape).toEqual(['shape']);
+    expect(survey.infoRowShape).toEqual(['row']);
     expect(google.calls.map((c) => c.op)).toEqual(['listLibraryPage', 'listLibraryPage', 'getMediaInfo']);
     expect(google.calls[2]!.params['mediaKeys']).toEqual([mediaKey('v1'), mediaKey('v2')]);
   });
@@ -94,7 +95,7 @@ describe('surveyView', () => {
   const v = (label: string, durationMs: number | null, width = 1920, height = 1080): SurveyVideo => ({ mediaKey: mediaKey(label), takenAtMs: new Date(2024, 4, 1, 12).getTime(), durationMs, width, height });
   const file = (sizeBytes: number | null, storageCode: number | null = 1, qualityCode: number | null = 2): FileInfo => ({ sizeBytes, storageCode, spaceTakenBytes: sizeBytes, qualityCode });
   function survey(entries: [SurveyVideo, FileInfo][]): Survey {
-    return { libraryItems: 100, unknownType: 0, videos: entries.map(([video]) => video), info: new Map(entries.map(([video, info]) => [video.mediaKey, info])), infoShape: [[null, ['key:44']]] };
+    return { libraryItems: 100, unknownType: 0, videos: entries.map(([video]) => video), info: new Map(entries.map(([video, info]) => [video.mediaKey, info])), infoShape: [[null, ['key:44']]], infoRowShape: ['key:44', [null, 2]] };
   }
 
   it('adds up the videos, by storage and by length', () => {
@@ -123,6 +124,7 @@ describe('surveyView', () => {
       ['No length', '1', '0 bytes (1 without a size)'],
     ]);
     expect(view.infoShape).toBe('[[null,["key:44"]]]');
+    expect(view.infoRowShape).toBe('["key:44",[null,2]]');
   });
 
   it('lists the largest first, at most 20', () => {

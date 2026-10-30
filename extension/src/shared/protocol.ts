@@ -12,6 +12,7 @@ export const READ_OPS = [
   'listAlbumItemsPage',
   'fetchPreview',
   'listTrashPage',
+  'getMediaInfo',
 ] as const;
 
 export type ReadOp = (typeof READ_OPS)[number];
@@ -33,6 +34,9 @@ export type PageOp = ReadOp | WriteOp;
 
 /** At most this many photos in one trash or restore request. */
 export const MAX_TRASH_BATCH = 50;
+
+/** At most this many library items in one file-info read (getMediaInfo), as GPTK asks for at most. */
+export const MAX_MEDIA_INFO_BATCH = 5000;
 
 /** Whether [op] may run where writes are [writesAllowed]. */
 export function isAllowedOp(op: unknown, writesAllowed: boolean): op is PageOp {

@@ -4,6 +4,7 @@ import {
   normalizeAlbumsPage,
   normalizeArchivePage,
   normalizeGenericPage,
+  normalizeMediaInfo,
   normalizeTimelinePage,
   normalizeTrashPage,
 } from '../src/page/normalize';
@@ -15,11 +16,13 @@ import {
   dedupKey,
   genericPayload,
   marker,
+  mediaInfoPayload,
   mediaKey,
   rawAlbum,
   rawAlbumMember,
   rawArchiveItem,
   rawLibraryItem,
+  rawMediaInfoRow,
   rawTrashItem,
   timelinePayload,
 } from './fixtures';
@@ -383,5 +386,56 @@ describe('the trash', () => {
     for (const length of [6, 9, 11, 14]) protocolFailure(() => normalizeTrashPage([[rawTrashItem(dedupKey('a')).slice(0, length)]]));
     protocolFailure(() => normalizeTrashPage([[[...rawTrashItem(dedupKey('a')), null]]]));
     protocolFailure(() => normalizeTrashPage([[[...rawTrashItem(dedupKey('a')), {}]]]));
+  });
+});
+
+describe('file info (EWgK9e)', () => {
+  const a = mediaKey('a');
+  const b = mediaKey('b');
+
+  it("reads each file's size and storage codes, as GPTK reads them", () => {
+    const page = normalizeMediaInfo(mediaInfoPayload([
+      rawMediaInfoRow(a, { sizeBytes: 5_000_000_000, storage: [1, 5_000_000_000, 2] }),
+      rawMediaInfoRow(b, { sizeBytes: null, storage: 'missing' }),
+    ]), [b, a]);
+    expect(page.items).toEqual([
+      { mediaKey: a, sizeBytes: 5_000_000_000, storageCode: 1, spaceTakenBytes: 5_000_000_000, qualityCode: 2 },
+      { mediaKey: b, sizeBytes: null, storageCode: null, spaceTakenBytes: null, qualityCode: null },
+    ]);
+  });
+
+  it('refuses a size or code that is not a whole number, and says where', () => {
+    for (const sizeBytes of [-1, 1.5, '123', true]) protocolFailure(() => normalizeMediaInfo(mediaInfoPayload([rawMediaInfoRow(a, { sizeBytes })]), [a]));
+    for (const storage of [['1', 0, 2], [1, -5, 2], [1, 0, 'original']]) protocolFailure(() => normalizeMediaInfo(mediaInfoPayload([rawMediaInfoRow(a, { storage })]), [a]));
+    try {
+      normalizeMediaInfo(mediaInfoPayload([rawMediaInfoRow(a), rawMediaInfoRow(b, { sizeBytes: 'big' })]), [a, b]);
+    } catch (error) {
+      expect((error as OpFailure).details.at).toEqual([0, 1, 1, 1, 9]);
+      return;
+    }
+    throw new Error('expected a PROTOCOL failure');
+  });
+
+  it('answers every photo asked about exactly once, and no other', () => {
+    protocolFailure(() => normalizeMediaInfo(mediaInfoPayload([rawMediaInfoRow(a)]), [a, b]));
+    protocolFailure(() => normalizeMediaInfo(mediaInfoPayload([rawMediaInfoRow(a), rawMediaInfoRow(b)]), [a]));
+    protocolFailure(() => normalizeMediaInfo(mediaInfoPayload([rawMediaInfoRow(a), rawMediaInfoRow(a)]), [a, b]));
+    protocolFailure(() => normalizeMediaInfo(mediaInfoPayload([rawMediaInfoRow('not a key')]), ['not a key']));
+  });
+
+  it('refuses an answer of another shape', () => {
+    for (const payload of [null, [], [null], [[null, null]], [[null, [null]]], [[null, [[a]]]], [[null, [[a, {}]]]]]) {
+      protocolFailure(() => normalizeMediaInfo(payload, [a]));
+    }
+  });
+});
+
+describe('video lengths', () => {
+  it("keeps a video's length from the listing; photos and videos without one have none", () => {
+    const page = normalizeTimelinePage(timelinePayload([
+      rawLibraryItem({ mediaKey: mediaKey('p') }),
+      rawLibraryItem({ mediaKey: mediaKey('v'), videoDurationMs: 61_250 }),
+    ], null));
+    expect(page.items.map((i) => i.durationMs)).toEqual([null, 61_250]);
   });
 });

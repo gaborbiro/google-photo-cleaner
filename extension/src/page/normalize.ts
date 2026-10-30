@@ -29,6 +29,8 @@ export interface LibraryItemDto {
   locationField: LocationField | null;
   uploadedAtMs: number | null;
   mediaType: MediaType | null;
+  /** A video's length in milliseconds; null for photos and for videos whose details give none. */
+  durationMs: number | null;
   isFavourite: boolean | null;
   isArchived: boolean | null;
   isOwned: boolean | null;
@@ -121,6 +123,11 @@ function asArray(value: unknown, what: string): unknown[] {
 const MARKER = /^[A-Za-z0-9_-]{64,}$/;
 /** A photo's own ID: AF1Qip and 37 or 38 more characters (43 only seen inside albums). */
 const MEDIA_KEY = /^AF1Qip[A-Za-z0-9_-]{37,38}$/;
+
+/** Whether [value] has the form of a library item's own ID. */
+export function isMediaKey(value: unknown): value is string {
+  return typeof value === 'string' && MEDIA_KEY.test(value);
+}
 /**
  * The ID every copy of a photo shares: usually 27 characters, rarely followed by ":" and 11 to 16
  * more, but other forms come too (18 characters with others among them, on an item from 2012). Any
@@ -263,6 +270,12 @@ function mediaTypeOf(ext: Record<string, unknown>): MediaType | null {
   return Array.isArray(video) && typeof video[0] === 'number' ? 'VIDEO' : null;
 }
 
+/** A video's length in ms, where [mediaTypeOf] finds it; null for photos and videos without one. */
+function durationOf(ext: Record<string, unknown>): number | null {
+  const video = ext[DURATION_EXT];
+  return Array.isArray(video) ? numberOrNull(video[0]) : null;
+}
+
 function favouriteOf(ext: Record<string, unknown>): boolean | null {
   const field = ext[FAVOURITE_EXT];
   return Array.isArray(field) ? booleanOrNull(field[0]) : null;
@@ -307,6 +320,7 @@ function libraryItem(raw: unknown[], parsed: { mediaKey?: unknown; dedupKey?: un
     locationField: within([raw.length - 1, String(LOCATION_EXT)], () => locationFieldOf(ext)),
     uploadedAtMs: numberOrNull(parsed.creationTimestamp),
     mediaType: mediaTypeOf(ext),
+    durationMs: durationOf(ext),
     isFavourite: favouriteOf(ext),
     isArchived: booleanOrNull(raw[13]),
     isOwned: ownedOf(raw),
@@ -432,4 +446,70 @@ export function normalizeTrashPage(payload: unknown): TrashPageDto {
     // as the end too, as on the album list, in case the trash gains fields after the marker.
     nextPageToken: nextMarker(raw, 1, 'absent-or-null', items.length, 'Trash page'),
   };
+}
+
+/** What EWgK9e says about one library item's file. */
+export interface MediaInfoDto {
+  mediaKey: string;
+  /** The file's size in bytes; null when the answer gives none. */
+  sizeBytes: number | null;
+  /**
+   * Whether the file counts against the account's storage, as a code: GPTK reads 1 as "it does"
+   * (parser.ts itemBulkMediaInfoParse, takesUpSpace). Null when the answer gives none.
+   */
+  storageCode: number | null;
+  /** How much storage it takes, in bytes (GPTK's spaceTaken); null when the answer gives none. */
+  spaceTakenBytes: number | null;
+  /** The quality it is kept in, as a code: GPTK reads 2 as original quality. Null when the answer gives none. */
+  qualityCode: number | null;
+}
+
+export interface MediaInfoDtoBatch {
+  items: MediaInfoDto[];
+}
+
+/** A size or other count in bytes; nothing there is null, anything else but a whole number is refused. */
+function bytesOrNull(value: unknown, what: string): number | null {
+  return value === null || value === undefined ? null : count(value, what);
+}
+
+/** A small code (quality, storage); nothing there is null, anything else but a whole number is refused. */
+function codeOrNull(value: unknown, what: string): number | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== 'number' || !Number.isInteger(value)) throw protocol(`${what} is not a code`);
+  return value;
+}
+
+/**
+ * EWgK9e: what Google knows about the files of [asked] (library media keys), as GPTK reads it
+ * (api.ts getBatchMediaInfo unwraps the answer at [0][1]; parser.ts itemBulkMediaInfoParse reads
+ * each row as [mediaKey, details], the size at details[9] and the storage at the details' last
+ * entry: [storage code, space taken, quality code]). Every key asked about must be answered exactly
+ * once, and nothing else: an answer that leaves photos out or names others is refused.
+ */
+export function normalizeMediaInfo(payload: unknown, asked: readonly string[]): MediaInfoDtoBatch {
+  const raw = asArray(payload, 'Media info answer');
+  const head = within([0], () => asArray(raw[0], 'Media info list'));
+  const rawRows = within([0, 1], () => asArray(head[1], 'Media info items'));
+  const wanted = new Set(asked);
+  const seen = new Set<string>();
+  const items = rawRows.map((value, i) => within([0, 1, i], () => {
+    const row = asArray(value, 'Media info item');
+    const mediaKey = within([0, 1, i, 0], () => requireKey(row[0], MEDIA_KEY, 'mediaKey'));
+    if (!wanted.has(mediaKey)) throw protocol('Media info for a photo that was not asked about', [0, 1, i, 0]);
+    if (seen.has(mediaKey)) throw protocol('Media info for the same photo twice', [0, 1, i, 0]);
+    seen.add(mediaKey);
+    const details = within([0, 1, i, 1], () => asArray(row[1], 'Media info details'));
+    const last = details.length - 1;
+    const storage = Array.isArray(details[last]) ? details[last] as unknown[] : [];
+    return {
+      mediaKey,
+      sizeBytes: within([0, 1, i, 1, 9], () => bytesOrNull(details[9], 'File size')),
+      storageCode: within([0, 1, i, 1, last, 0], () => codeOrNull(storage[0], 'Storage code')),
+      spaceTakenBytes: within([0, 1, i, 1, last, 1], () => bytesOrNull(storage[1], 'Space taken')),
+      qualityCode: within([0, 1, i, 1, last, 2], () => codeOrNull(storage[2], 'Quality code')),
+    };
+  }));
+  if (seen.size !== wanted.size) throw protocol(`Media info answers ${seen.size} of the ${wanted.size} photos asked about`, [0, 1]);
+  return { items };
 }

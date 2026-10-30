@@ -279,7 +279,7 @@ export function checkedDiagnostic(value: unknown): AnswerDiagnostic | null {
 }
 
 /** The names a request may be sent with; any other name is shown as "other". */
-const PARAM_NAMES = new Set(['pageToken', 'takenAtOrBeforeMs', 'albumKey', 'authKey', 'thumbUrl', 'sizePx', 'includeShape', 'account', 'dedupKeys']);
+const PARAM_NAMES = new Set(['pageToken', 'takenAtOrBeforeMs', 'albumKey', 'authKey', 'thumbUrl', 'sizePx', 'includeShape', 'account', 'dedupKeys', 'mediaKeys']);
 
 /** Which operation, and the names (never the values) of what it was sent with. */
 export function requestDetails(op: string, params: Record<string, unknown>): RequestDetails {

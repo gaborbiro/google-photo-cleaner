@@ -2,13 +2,15 @@
 // (line numbers in comments). No mutating RPC is reachable from here: the trash operations live in
 // trashOps.ts, which only Photo Cleaner's own page script includes.
 
-import type { AnswerDiagnostic, OpError, OpResult, ReadOp } from '../shared/protocol';
+import { MAX_MEDIA_INFO_BATCH, type AnswerDiagnostic, type OpError, type OpResult, type ReadOp } from '../shared/protocol';
 import { scrubbed } from '../shared/scrub';
 import {
+  isMediaKey,
   normalizeAlbumItemsPage,
   normalizeAlbumsPage,
   normalizeArchivePage,
   normalizeGenericPage,
+  normalizeMediaInfo,
   normalizeTimelinePage,
   normalizeTrashPage,
 } from './normalize';
@@ -55,6 +57,28 @@ function optionalInteger(params: Record<string, unknown>, name: string): number 
   if (value === undefined || value === null) return null;
   if (typeof value !== 'number' || !Number.isInteger(value)) throw badRequest(`${name} must be an integer`);
   return value;
+}
+
+/** Library media keys, 1 to MAX_MEDIA_INFO_BATCH of them, each once. */
+function requiredMediaKeys(params: Record<string, unknown>, name: string): string[] {
+  const value = params[name];
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_MEDIA_INFO_BATCH) {
+    throw badRequest(`${name} must list 1 to ${MAX_MEDIA_INFO_BATCH} media keys`);
+  }
+  if (!value.every(isMediaKey)) throw badRequest(`${name} must hold only media keys`);
+  if (new Set(value).size !== value.length) throw badRequest(`${name} names a photo twice`);
+  return value;
+}
+
+/**
+ * EWgK9e's request (api.ts getBatchMediaInfo): the keys, then a template of 36 entries, empty but
+ * for two empty lists at 24 and 35, copied as GPTK sends it.
+ */
+function mediaInfoRequest(mediaKeys: string[]): unknown[] {
+  const template: unknown[] = new Array(36).fill(null);
+  template[24] = [];
+  template[35] = [];
+  return [[[mediaKeys.map((key) => [key])], [template]]];
 }
 
 export async function accountFingerprint(env: PageEnvironment, tokens: SessionTokens): Promise<string> {
@@ -188,6 +212,12 @@ async function dispatch(env: PageEnvironment, op: ReadOp, params: Record<string,
     case 'listTrashPage':
       // api.ts getTrashItems
       return read('zy0IHe', [optionalString(params, 'pageToken')], normalizeTrashPage);
+
+    case 'getMediaInfo': {
+      // api.ts:657 getBatchMediaInfo: file size and storage, for library media keys
+      const mediaKeys = requiredMediaKeys(params, 'mediaKeys');
+      return read('EWgK9e', mediaInfoRequest(mediaKeys), (payload) => normalizeMediaInfo(payload, mediaKeys));
+    }
   }
 }
 

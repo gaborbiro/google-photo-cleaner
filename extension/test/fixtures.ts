@@ -158,3 +158,21 @@ export function errorEnvelope(rpcid: string, code: number): string {
   const line = JSON.stringify([['wrb.fr', rpcid, null, null, null, [code], 'generic']]);
   return `)]}'\n\n${line.length}\n${line}\n`;
 }
+
+export interface RawMediaInfoOptions {
+  sizeBytes?: unknown;
+  /** The details' last entry: [storage code, space taken, quality code]; 'missing' leaves it out. */
+  storage?: unknown[] | 'missing';
+}
+
+/** A file info row (EWgK9e), as GPTK reads it: [mediaKey, details], the size at details[9], storage last. */
+export function rawMediaInfoRow(key: string, o: RawMediaInfoOptions = {}): unknown[] {
+  const details: unknown[] = [null, null, 'A caption', 'VID_0001.mp4', null, null, 1_700_000_000_000, 3_600_000, 1_700_000_100_000, o.sizeBytes === undefined ? 12_345_678 : o.sizeBytes, null];
+  if (o.storage !== 'missing') details.push(o.storage ?? [1, 12_345_678, 2]);
+  return [key, details];
+}
+
+/** A file info answer: the rows at [0][1], where GPTK unwraps it. */
+export function mediaInfoPayload(rows: unknown[]): unknown[] {
+  return [[null, rows]];
+}

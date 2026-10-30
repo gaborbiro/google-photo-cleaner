@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { previewUrl, runOp, type PageEnvironment } from '../src/page/ops';
 import { runWriteOp } from '../src/page/trashOps';
 import { isAllowedOp, isReadOp, READ_OPS, WRITE_OPS } from '../src/shared/protocol';
-import { albumItemsPayload, albumKey, dedupKey, envelope, marker, mediaKey, rawAlbumMember, rawArchiveItem, rawLibraryItem, rawTrashItem, timelinePayload } from './fixtures';
+import { albumItemsPayload, albumKey, dedupKey, envelope, marker, mediaInfoPayload, mediaKey, rawAlbumMember, rawArchiveItem, rawLibraryItem, rawMediaInfoRow, rawTrashItem, timelinePayload } from './fixtures';
 
 const wiz = { SNlM0e: 'AT', FdrFJe: '1', cfb2h: 'bl', eptZe: '/_/PhotosUi/', oPEP7c: 'someone@example.com' };
 
@@ -67,6 +67,27 @@ describe('runOp', () => {
     expect(result).toMatchObject({ ok: false, error: { kind: 'BAD_REQUEST' } });
     const bad = await runOp(env(() => ''), 'listLibraryPage', { takenAtOrBeforeMs: 'yesterday' });
     expect(bad).toMatchObject({ ok: false, error: { kind: 'BAD_REQUEST' } });
+  });
+
+  it("asks for files' info as GPTK does, and refuses a request it shouldn't send", async () => {
+    const keys = [mediaKey('a'), mediaKey('b')];
+    let body = '';
+    const e = env((_url, init) => {
+      body = decodeURIComponent(String(init.body));
+      return envelope('EWgK9e', mediaInfoPayload(keys.map((k) => rawMediaInfoRow(k))));
+    });
+    expect(await runOp(e, 'getMediaInfo', { mediaKeys: keys })).toMatchObject({ ok: true, data: { items: [{ mediaKey: keys[0], sizeBytes: 12_345_678 }, { mediaKey: keys[1] }] } });
+    // GPTK api.ts getBatchMediaInfo: the keys, then 36 entries, empty lists at 24 and 35.
+    const request = [[[keys.map((k) => [k])], [[...new Array(24).fill(null), [], ...new Array(10).fill(null), []]]]];
+    expect(body).toContain(JSON.stringify(JSON.stringify(request)).slice(1, -1));
+
+    const bad: unknown[] = [undefined, [], 'AF1Qip', [keys[0], keys[0]], ['not a key'], Array.from({ length: 5001 }, (_, i) => mediaKey(`k${i}`))];
+    for (const mediaKeys of bad) {
+      let sent = false;
+      const result = await runOp(env(() => { sent = true; return ''; }), 'getMediaInfo', mediaKeys === undefined ? {} : { mediaKeys });
+      expect(result, JSON.stringify(mediaKeys)?.slice(0, 80)).toMatchObject({ ok: false, error: { kind: 'BAD_REQUEST' } });
+      expect(sent).toBe(false);
+    }
   });
 
   it('reports a signed-out page as a session failure', async () => {
@@ -178,7 +199,7 @@ describe('nothing changes Google Photos but the trash request, and only from Pho
     .filter((path) => /\.(tsx?|m?js)$/.test(path));
 
   it('the read operations are exactly these, and the only writes are trash and restore', () => {
-    expect([...READ_OPS].sort()).toEqual(['fetchPreview', 'listAlbumItemsPage', 'listAlbumsPage', 'listArchivePage', 'listFavouritesPage', 'listLibraryPage', 'listTrashPage', 'status']);
+    expect([...READ_OPS].sort()).toEqual(['fetchPreview', 'getMediaInfo', 'listAlbumItemsPage', 'listAlbumsPage', 'listArchivePage', 'listFavouritesPage', 'listLibraryPage', 'listTrashPage', 'status']);
     expect([...WRITE_OPS].sort()).toEqual(['moveToTrash', 'restoreFromTrash']);
     expect(isReadOp('moveToTrash')).toBe(false);
     // Where writes aren't allowed (a relay installed without them, the default), a write is refused like an unknown operation.

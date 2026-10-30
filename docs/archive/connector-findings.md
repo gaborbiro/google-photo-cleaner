@@ -114,7 +114,7 @@ All line numbers are in `src/api/api.ts`. "Page token" means `nextPageId` from t
 | `EzwWhf` | `getStorageQuota` (451) | Quota | `[]` | none |
 | `VrseUb` | `getItemInfo` (621) | Per-item info, **includes isFavorite** | `[mediaKey, null, authKey, null, albumMediaKey]` | 1 item |
 | `fDcn4b` | `getItemInfoExt` (640) | Per-item extended info, **includes the list of albums containing the item** | `[mediaKey, 1, authKey, null, 1]`. Comment at :639 says it only works for keys in your library. | 1 item |
-| `EWgK9e` | `getBatchMediaInfo` (657) | **Batch** info: fileName, size, description, timestamps, quality/space | `[[[keys.map(k=>[k])], [<36-slot template>]]]`. Response is unwrapped at `[0][1]`. | GPTK sends up to `infoSize=5000` keys per request (`api-utils-default-presets.ts:8`) |
+| `EWgK9e` | `getBatchMediaInfo` (657) | **Batch** info: fileName, size, description, timestamps, quality/space | `[[[keys.map(k=>[k])], [<36-slot template>]]]`: 36 nulls with `[]` at 24 and 35. Response is unwrapped at `[0][1]`. Used by Photo Cleaner as `getMediaInfo` (§4a). | GPTK sends up to `infoSize=5000` keys per request (`api-utils-default-presets.ts:8`) |
 | `yCLA7` | `getDownloadToken` (476) | Starts a zip download job | `[keys.map(k=>[k])]` | none |
 | `dnv2s` | `checkDownloadToken` (489) | Polls the download job | `[[dlToken]]` | none |
 | `pLFTfd` | `getDownloadUrl` (464) | Download URL | `[mediaKeyArray, null, authKey]` | none |
@@ -200,7 +200,7 @@ Page wrappers:
 - **Thumbnail / base URL:** `[1][0]` (see §8).
 - **Dimensions:** `[1][1]` and `[1][2]`.
 
-Not in the listing: file name, size and full description. Those need the batch RPC `EWgK9e` (§4). The deduper project uses `descriptionShort` as a stand-in for the file name.
+Not in the listing: file name, size and full description. Those need the batch RPC `EWgK9e` (§4a). The deduper project uses `descriptionShort` as a stand-in for the file name.
 
 ### What the listing includes
 - **Archived:** `lcxiM` with sourceCode 3 (the default when no archive filter is set) returns library **and** archive (`api.ts:121-124`, `gptk-core.ts:288-293`). For `EzkLib 'ra'` there is no archive switch, so whether it includes archived items is **[LIVE]**.
@@ -233,6 +233,35 @@ Other routes:
 - `filters.ts:126-136`: `filter.favorite==='true'` keeps `item.isFavorite !== false`, and `'false'` keeps `!== true`.
 - So items with `undefined`, such as album, trash or locked items, **pass both filters**. This is a leniency quirk; don't copy it.
 - When the source is `favorites`, GPTK uses the `EzkLib 'Favorites'` listing.
+
+## 4a. File size and storage: `EWgK9e`
+
+Photo Cleaner reads it as the page script's `getMediaInfo` operation (`page/ops.ts`,
+`normalizeMediaInfo` in `page/normalize.ts`), for library media keys only, at most 5,000 per request.
+
+**Request [CODE]** GPTK `api.ts` getBatchMediaInfo:
+`[[[keys.map(k => [k])], [[null ×24, [], null ×10, []]]]]`.
+
+**Answer, as GPTK reads it [CODE]** (`parser.ts` itemBulkMediaInfoParse), from the payload's `[0][1]`:
+- each row is `[mediaKey, details]`;
+- `details[2]` description, `[3]` file name, `[6]` taken, `[7]` time zone offset, `[8]` uploaded,
+  `[9]` **size in bytes**;
+- the details' **last entry** is `[storage code, space taken in bytes, quality code]`. GPTK reads
+  storage code 1 as "counts against storage" and quality code 2 as "original quality".
+
+Photo Cleaner reads the size and the last entry only. Every key asked about must be answered exactly
+once and no other; a size or code that isn't a whole number is refused (PROTOCOL).
+
+**[LIVE] One library, 2026-10-30** (`dev-videos.html`: 1,818 videos, two requests of up to 1,000 keys):
+- Both requests were answered, and every row fitted that reading. No video was left out or
+  named twice, and every one had a size.
+- Storage codes seen: **1** (1,250 videos, 37 GB) and **2** (568 videos, 22.5 GB). Code 2 is "doesn't count
+  against storage" by GPTK's reading, and it fits: these are likely videos uploaded before
+  June 2021 or in Storage saver, which Google doesn't charge for **[INFERENCE]**.
+- Quality codes seen: **2** (1,722, original quality), **1** (89) and **4** (7), the last two only
+  with storage code 2. That 1 is Storage saver ("high quality") and 4 is "express" is **[INFERENCE]**.
+- Still to check: the answer's structure (the page shows it, without values), and from it whether
+  rows have a favourite or archive slot (§12, item 8).
 
 ## 5. Albums
 
@@ -374,3 +403,4 @@ I found no issue reporting a broken read RPC as of v3.3.0.
 6. Thumbnail URL lifetime and the cookie requirement from an extension page.
 7. Server-side rate limits and what an expired-session response looks like (HTTP status vs an error envelope).
 8. Whether `EWgK9e` has an unparsed favourite or archive slot (if so, it would be a 5000-per-request route).
+   Its size and storage fields are confirmed on one library (§4a); the rest of its structure is not yet recorded.

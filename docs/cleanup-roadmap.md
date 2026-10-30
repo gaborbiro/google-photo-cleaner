@@ -55,7 +55,7 @@ itself. That would need a second, generative model (see Later).
 | 2 | Failed shots | "Accidental shots · 210" | Search: a suggestion like 1 | `[ ]` |
 | 3 | Thinning events | "Keep the best 2 of these 14" | Duplicates: "Similar shots" | `[ ]` |
 | 4 | Recurring subjects | "1,200 photos like these" | Search: suggestions, or a library map | `[ ]` |
-| 5 | Big videos | "Videos over 1 minute · 3.2 GB" | Search or its own list | `[ ]` to check first |
+| 5 | Big videos | "Videos over 1 minute · 3.2 GB" | Search or its own list | `[ ]` checked: length and size are both available |
 | 6 | Learning from decisions | "Photos you'd probably trash" | Search: a ranking | later |
 
 Order: 1 → 2 (small, reuses 1) → 3 → 4. 5 can slot in anywhere once checked. 6 needs real usage first.
@@ -468,10 +468,61 @@ to people?
 
 Probably the biggest storage win per item reviewed, and needs no AI.
 
-- [ ] Check first: does the scan's answer from Google include a video's file size or length? (The scan
+- [x] Check first: does the scan's answer from Google include a video's file size or length? (The scan
       records the media type, not size)
 - [ ] If yes: suggestions like "Videos over 1 minute · 3.2 GB" and "Very short videos (likely
       accidental) · 140"
+
+### What the check found (2026-10-30, `dev-videos.html`, my library)
+
+- **Length: yes, in the listing the scan already reads.** Every video in the library listing has
+  its length in ms (`ext[76647426][0]`, the field that already marks it as a video). The page
+  script now passes it on (`LibraryItemDto.durationMs`); the scan still drops it.
+- **Size: not in the listing, but one read request gives it.** `EWgK9e` (`getMediaInfo` in the
+  page script, up to 5,000 videos per request) answered for every video with its size, whether it
+  counts against storage, and its quality. Details in `docs/connector-findings.md` §4a.
+- My library: **1,818 videos among 18,952 items**, 8 h 56 min, **60 GB**. Every video had a length
+  and a size, and none had an unknown type.
+
+| Storage | Videos | Length | Size |
+|---|---:|---:|---:|
+| Counts against storage, original quality | 1,250 | 5 h 08 min | 37 GB |
+| Doesn't count (storage code 2), original quality | 472 | 2 h 58 min | 21 GB |
+| Doesn't count, quality code 1 | 89 | 39 min 30 s | 904 MB |
+| Doesn't count, quality code 4 | 7 | 9 min 23 s | 651 MB |
+
+| Length | Videos | Length | Size |
+|---|---:|---:|---:|
+| Under 3 s | 92 | 2 min 51 s | 393 MB |
+| 3–60 s | 1,662 | 6 h 41 min | 48 GB |
+| 1–5 min | 62 | 1 h 47 min | 8.4 GB |
+| Over 5 min | 2 | 24 min 42 s | 2.6 GB |
+
+What it means:
+- **Only 37 of the 60 GB counts against storage.** 568 videos (22.5 GB) don't, so a suggestion's
+  "frees up" figure must add up only the ones that count, never the file size of all of them.
+  The length table above mixes both; the next page should split it by storage.
+- **Long videos are the win per item**: the 64 over a minute are 11 GB (about 170 MB each), against
+  about 29 MB on average for a 3–60 s video.
+- **Very short videos are many but small**: 92 under 3 s add up to 393 MB. Worth offering as
+  "likely accidental" for tidiness, not for storage.
+- Most of the size is in ordinary 3–60 s clips (48 GB), which no length rule can sort out: that is
+  where duplicate videos (same poster frame, same length to the millisecond and same dimensions)
+  would come in, later.
+
+### What it would take (not done)
+
+- **Length through the scan**: map `durationMs` in `scan/source.ts`, add it to `InventoryItem` in
+  `scan/model.ts`. The items store keeps whatever the entry holds, so **no `DB_VERSION` raise**: no
+  new store, index or key. Rows from older scans have no length; read them as "not known" in
+  `snapshot()` until the next full scan replaces the run. The Kotlin rules read named fields only,
+  so they need the field only when videos become trashable (a separate change to the shared rules,
+  with its own safety tests).
+- **Size**: a step that calls `getMediaInfo` for the videos after the library is listed (2 requests
+  for this library), kept in a new store, which **does** need a `DB_VERSION` raise and `db.test.ts`
+  entries. Only the storage code and size need keeping.
+- Still to look at on the developer page: the 20 largest (do they look right when opened?), and how
+  many videos share their length to the millisecond with another one.
 - [ ] Videos aren't analysed by the AI today; review would need a thumbnail and a link to play it in
       Google Photos
 

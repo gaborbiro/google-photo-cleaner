@@ -5,6 +5,7 @@ import {
   PLAIN_AXIS_SETTINGS,
   STARTING_AXIS_SETTINGS,
   STARTING_AXIS_TUNING,
+  STARTING_TRIP_RULES,
   apart,
   descriptionOverlap,
   floorProblem,
@@ -41,6 +42,7 @@ import {
   type PairException,
   type ScoredAxis,
 } from '../../src/app/search/clutterAxes';
+import { STARTING_TRIP_SETTINGS } from '../../src/app/search/trips';
 import { addAxisCategory, draftOf, draftProblems, exceptionChanges, exceptionProblems, listChanges, listOf, draftChecks, draftSections, isShipped, readAxisList, saveAxisList, setAxis, setCheck, setVerdict, verdictChoices, verdictsFor } from '../../src/app/search/clutterEdits';
 
 const v = (...xs: number[]) => Float32Array.from(xs);
@@ -684,7 +686,8 @@ describe("the page's saved settings, one set per scoring", () => {
     const old = { subject: { minScore: 0, margin: 0.04 }, setting: { minScore: 0, margin: 0.02 }, form: { minScore: 0, margin: 0.02 }, margins: { repairs: 0.04 }, categoryWeights: {}, descriptionWeights: { 'a selfie': 0.01 } };
     const { tuning, notes } = readAxisTuning(JSON.stringify(old), list);
     // The evened-out ones start as shipped (plain until 2026-11-26, when the page's were shipped).
-    expect(tuning).toEqual({ scoring: 'raw', settings: { raw: { ...old, pooling: 0, baseline: null }, evened: STARTING_AXIS_SETTINGS.evened } });
+    // Trips came later (2026-11-26): off, with the rules to start with.
+    expect(tuning).toEqual({ scoring: 'raw', settings: { raw: { ...old, pooling: 0, baseline: null, trips: STARTING_TRIP_SETTINGS, tripRules: STARTING_TRIP_RULES.raw }, evened: STARTING_AXIS_SETTINGS.evened } });
     expect(notes).toEqual(['The settings were saved before evening out came to subject and setting: they are the raw settings now, and the evened-out ones start afresh.']);
   });
 
@@ -694,6 +697,28 @@ describe("the page's saved settings, one set per scoring", () => {
     expect(tuning.settings.raw).toEqual(PLAIN_AXIS_SETTINGS.raw);
     expect(notes).toEqual(['Turned the raw floor off: the list has no baseline description to measure it by.', 'Dropped the raw weight for “tools”, no longer in the list.']);
     expect(() => readAxisTuning(JSON.stringify({ scoring: 'raw', settings: { raw: { ...PLAIN_AXIS_SETTINGS.raw, pooling: 'x' } } }), list)).toThrow('no number for pooling');
+  });
+
+  it('reads back trips and their rules; drops rules for what is no longer in the list, and refuses settings out of range', () => {
+    const trips = { ...STARTING_TRIP_SETTINGS, on: true, awayPhotos: 5, timeZones: false };
+    const tuning = { scoring: 'raw' as const, settings: { raw: { ...STARTING_AXIS_SETTINGS.raw, trips, tripRules: { products: 'keep' as const, signs: 0.04 } }, evened: STARTING_AXIS_SETTINGS.evened } };
+    expect(readAxisTuning(JSON.stringify(tuning), list)).toEqual({ tuning, notes: [] });
+    const gone = { ...tuning, settings: { ...tuning.settings, raw: { ...tuning.settings.raw, tripRules: { tools: 'keep', signs: 0.04 } } } };
+    const read = readAxisTuning(JSON.stringify(gone), list);
+    expect(read.tuning.settings.raw.tripRules).toEqual({ signs: 0.04 });
+    expect(read.notes).toEqual(['Dropped the trip rule for “tools”, no longer in the list.']);
+    const saved = (raw: object) => JSON.stringify({ scoring: 'raw', settings: { raw: { ...tuning.settings.raw, ...raw } } });
+    expect(() => readAxisTuning(saved({ trips: { ...trips, awayShare: 2 } }), list)).toThrow("The saved raw trip settings can't be used");
+    expect(() => readAxisTuning(saved({ trips: { ...trips, on: 'yes' } }), list)).toThrow('no true or false for trips');
+    expect(() => readAxisTuning(saved({ tripRules: { signs: -0.01 } }), list)).toThrow('trip lead of signs is below 0');
+    expect(() => readAxisTuning(saved({ tripRules: { signs: 'always' } }), list)).toThrow('no number for the trip lead of signs');
+  });
+
+  it('starts trips off, with rules only for clutter categories of the shipped list', () => {
+    for (const scoring of ['raw', 'evened'] as const) {
+      expect(STARTING_AXIS_SETTINGS[scoring].trips.on).toBe(false);
+      for (const id of Object.keys(STARTING_TRIP_RULES[scoring])) expect(list.find((c) => c.id === id)?.verdict, id).toBe('clutter');
+    }
   });
 });
 

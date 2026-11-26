@@ -23,6 +23,8 @@ export interface LibraryItemDto {
   mediaKey: string;
   dedupKey: string;
   takenAtMs: number;
+  /** The time zone the photo was taken in, as an offset from UTC in milliseconds; null when unknown ([offsetOrNull]). */
+  takenOffsetMs: number | null;
   uploadedAtMs: number | null;
   mediaType: MediaType | null;
   isFavourite: boolean | null;
@@ -199,6 +201,18 @@ function requireKey(value: unknown, pattern: RegExp, what: string): string {
   return value;
 }
 
+/** The widest offset a time zone can have: UTC±18 hours, as JavaScript's own dates allow. */
+const MAX_OFFSET_MS = 18 * 3_600_000;
+
+/**
+ * A photo's time zone offset (field 4 of a library row, in milliseconds; GPTK's timezoneOffset). Only
+ * trip detection reads it, and only to keep more photos, so a value of another form is read as
+ * unknown rather than failing the scan, which protection depends on.
+ */
+function offsetOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && Math.abs(value) <= MAX_OFFSET_MS ? value : null;
+}
+
 function requireTimestamp(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) throw protocol('Item without a taken timestamp');
   return value;
@@ -259,6 +273,7 @@ function libraryItem(raw: unknown[], parsed: { mediaKey?: unknown; dedupKey?: un
     mediaKey: requireKey(parsed.mediaKey, MEDIA_KEY, 'mediaKey'),
     dedupKey: requireKey(parsed.dedupKey, DEDUP_KEY, 'dedupKey'),
     takenAtMs: requireTimestamp(parsed.timestamp),
+    takenOffsetMs: within([4], () => offsetOrNull(raw[4])),
     uploadedAtMs: numberOrNull(parsed.creationTimestamp),
     mediaType: mediaTypeOf(ext),
     isFavourite: favouriteOf(ext),

@@ -38,6 +38,22 @@ function protocolFailure(fn: () => unknown): void {
 /** Values that are not a next-page marker, though something sits where the marker belongs. */
 const NOT_MARKERS: unknown[] = [null, 0, 42, true, ['AKFEYq'], {}, 'short', `${marker()} x`, marker().replace('x', '.')];
 
+describe('time zones', () => {
+  it('reads the time zone offset of each library photo, in milliseconds', () => {
+    const offsets = [3_600_000, 0, -28_800_000, 20_700_000, 18 * 3_600_000, -18 * 3_600_000];
+    const page = normalizeTimelinePage(timelinePayload(offsets.map((o, i) => rawLibraryItem({ mediaKey: mediaKey(`tz${i}`), takenOffsetMs: o })), null));
+    expect(page.items.map((i) => i.takenOffsetMs)).toEqual(offsets);
+    const favourites = normalizeGenericPage(genericPayload([rawLibraryItem({ takenOffsetMs: -18_000_000 })], null));
+    expect(favourites.items[0]!.takenOffsetMs).toBe(-18_000_000);
+  });
+
+  it('reads an offset of another form as unknown, without failing the page: only trip detection reads it', () => {
+    const odd: unknown[] = [null, undefined, '3600000', 1.5, 18 * 3_600_000 + 1, -19 * 3_600_000, Number.NaN, [3_600_000], {}];
+    const page = normalizeTimelinePage(timelinePayload(odd.map((o, i) => rawLibraryItem({ mediaKey: mediaKey(`odd${i}`), takenOffsetMs: o })), null));
+    expect(page.items.map((i) => i.takenOffsetMs)).toEqual(odd.map(() => null));
+  });
+});
+
 describe('library pages', () => {
   it('keeps favourite status tri-state', () => {
     const page = normalizeTimelinePage(timelinePayload([

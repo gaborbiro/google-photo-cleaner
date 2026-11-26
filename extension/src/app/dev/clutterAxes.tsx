@@ -93,7 +93,9 @@ import {
 } from '../search/clutterEdits';
 import { edgeLines, edgeScores, kindGuesses, labelExamples, labelLine, labelParts, labelSample, OTHER_KIND, RANDOM_SAMPLE_SIZE, randomSample, readLabels, earlierAnswer, isLabelKind, labelAgainQueue, reviewQueue, reviewedLabel, reviewStartedOver, kindAgainChoices, blindSample, blindDrawOf, relabelBlind, rememberBlindDraw, sameBlindDraw, kindChoices, moveInGrid, withDuplicates, oneOfEachMoment, copiedLine, SAMPLE_SIZES, saveLabels, scoreLabels, scoresChange, scoresLine, scoresReport, type BlindAnswer, type LabelScorePair, type LabelMode, type Labels, type PhotoLabel } from '../search/clutterLabels';
 import { LAB_SHEET_MAX, labCategoryLines, labRefusal, labReviewIds, labTarget, readLabRequest, type LabMoveGroup, type LabRequest, type LabResult } from '../search/clutterLab';
+import { matchLibrary, tripRuleRows, withTripRule, withTrips, type TripRuleRow } from '../search/clutterTrips';
 import type { LibraryPhoto } from '../search/searchModel';
+import { tripSettingsProblem, tripsLine, type TripReason, type TripSettings } from '../search/trips';
 import { searchDeps } from '../search/session';
 import { accountLabel } from '../shared/jobView';
 import { extensionVersion, openPhotos, useAccount } from '../ui/hooks';
@@ -253,6 +255,8 @@ interface AxisFinds {
   settings: AxisSettings;
   exceptions: PairException[];
   buffing: { rows: Map<string, Float32Array>; photos: Map<string, ClutterPhoto>; thumbUrls: Map<string, string | null> } | null;
+  /** The photos on trips, as the clutter page found them (empty with trips off). */
+  onTrip: Map<string, TripReason>;
 }
 
 /** A buff applied in a tab, sent to the page that opened it ([APPLY]): its changes, each added to the weight there, for [scoring]. */
@@ -840,7 +844,7 @@ export function AxesPage() {
   const card = useMemo(() => (cardDraft ? withCardSettings(tuning, cardDraft) : tuning), [tuning, cardDraft]);
   const cardScoring = card.scoring;
   const cardSettings = card.settings[cardScoring];
-  const cardEdits = useMemo(() => (cardDraft ? tuningEdits(tuning, withCardSettings(tuning, cardDraft)) : []), [tuning, cardDraft]);
+  const cardEdits = useMemo(() => (cardDraft ? tuningEdits(tuning, withCardSettings(tuning, cardDraft), (id) => list.categories.find((c) => c.id === id)?.label ?? id) : []), [tuning, cardDraft, list]);
   const setCard = (change: (t: AxisTuning) => AxisTuning) => setCardDraft((d) => change(d ? withCardSettings(tuning, d) : tuning));
   const setSettings = (change: (s: AxisSettings) => AxisSettings) => setCard((t) => ({ ...t, settings: { ...t.settings, [t.scoring]: change(t.settings[t.scoring]) } }));
   const [worked, setWorked] = useState<AxisWorked | null>(null);
@@ -901,7 +905,10 @@ export function AxesPage() {
   // The categories the photos were scored against: the list when worked out, or since applied.
   const inUse = useMemo(() => (worked ? worked.scored.map((s) => s.category) : list.categories), [worked, list]);
   const rows = worked ? worked.rows[scoring] : null;
-  const matches = useMemo(() => (worked && rows ? [...rows].map(([key, row]) => matchAxes(key, row, worked.scored, worked.overlap, settings)) : null), [worked, rows, settings]);
+  // Matched with trips found and applied (search/clutterTrips.ts): with trips off, the plain matches.
+  const matched = useMemo(() => (worked && rows ? matchLibrary(rows, worked.scored, worked.overlap, settings, worked.photos) : null), [worked, rows, settings]);
+  const matches = matched?.matches ?? null;
+  const tripsText = matched ? tripsLine(matched.trips, settings.trips) : null;
   const counts = useMemo(() => (worked && matches ? countAxes(matches, inUse, list.exceptions, worked.photos, settings) : null), [worked, matches, inUse, list.exceptions, settings]);
   const pairs = useMemo(() => (matches ? pairRows(matches, inUse, list.exceptions) : []), [matches, inUse, list.exceptions]);
   const preview: Preview = useCallback((thumbUrl: string, sizePx: number) => deps!.preview(thumbUrl, sizePx), [deps]);
@@ -940,7 +947,7 @@ export function AxesPage() {
     handovers.current.set(id, { account, ...finds });
     window.open(`dev-clutter.html?all=${id}`, '_blank');
   };
-  const settingsLine = `${scoringName(scoring)}: subjects need a lead of ${settings.subject.margin}, settings ${settings.setting.margin}${settings.pooling > 0 ? `, pooling ${settings.pooling}` : ''}${settings.baseline !== null ? `, floor ${settings.baseline}` : ''}`;
+  const settingsLine = `${scoringName(scoring)}: subjects need a lead of ${settings.subject.margin}, settings ${settings.setting.margin}${settings.pooling > 0 ? `, pooling ${settings.pooling}` : ''}${settings.baseline !== null ? `, floor ${settings.baseline}` : ''}${settings.trips.on ? ', trips on' : ''}`;
   const photoOf = (mediaKey: string, caption: CaptionPart[]) => {
     const row = rows?.get(mediaKey);
     if (!worked || !row) throw new Error('A photo is missing from the scores');
@@ -950,11 +957,11 @@ export function AxesPage() {
   const openAll = (count: CategoryCount) => {
     if (!worked) throw new Error('Finds can only be opened once they are worked out');
     const clutter = (count.category as AxisCategory).verdict === 'clutter';
-    hand({ side: sideOf(count.category as AxisCategory), title: countLine(count), settingsLine, photos: count.trashable.map((p) => photoOf(p.mediaKey, captionOf(photoCaption(p), worked.scored))), scored: worked.scored, overlap: worked.overlap, scoring, settings, exceptions: list.exceptions, buffing: clutter ? forBuffs(worked) : null });
+    hand({ side: sideOf(count.category as AxisCategory), title: countLine(count), settingsLine, photos: count.trashable.map((p) => photoOf(p.mediaKey, captionOf(photoCaption(p), worked.scored))), scored: worked.scored, overlap: worked.overlap, scoring, settings, exceptions: list.exceptions, buffing: clutter ? forBuffs(worked) : null, onTrip: matched?.trips.byPhoto ?? new Map() });
   };
   const openPair = (row: PairRow) => {
     if (!worked) throw new Error('Pairs can only be opened once they are worked out');
-    hand({ side: 'content', title: `${row.subject} in ${row.setting}: ${row.count.toLocaleString()} photos (${row.verdict === 'none' ? 'neither' : row.verdict})`, settingsLine, photos: row.mediaKeys.map((k) => photoOf(k, captionOf(`${row.subject} · ${row.setting}`, worked.scored))), scored: worked.scored, overlap: worked.overlap, scoring, settings, exceptions: list.exceptions, buffing: null });
+    hand({ side: 'content', title: `${row.subject} in ${row.setting}: ${row.count.toLocaleString()} photos (${row.verdict === 'none' ? 'neither' : row.verdict})`, settingsLine, photos: row.mediaKeys.map((k) => photoOf(k, captionOf(`${row.subject} · ${row.setting}`, worked.scored))), scored: worked.scored, overlap: worked.overlap, scoring, settings, exceptions: list.exceptions, buffing: null, onTrip: matched?.trips.byPhoto ?? new Map() });
   };
 
   // Editing, Save (what it does), Stay under photos leaving, Apply.
@@ -996,7 +1003,7 @@ export function AxesPage() {
   const editWeighed = useMemo(() => {
     if (!pendingEdit || !matches || !worked) return null;
     const after: AxisSettings = { ...pendingEdit.settings[scoring], descriptionWeights: pendingEdit.balance };
-    const afterMatches = [...pendingEdit.worked.rows[scoring]].map(([key, row]) => matchAxes(key, row, pendingEdit.worked.scored, pendingEdit.worked.overlap, after));
+    const afterMatches = matchLibrary(pendingEdit.worked.rows[scoring], pendingEdit.worked.scored, pendingEdit.worked.overlap, after, worked.photos).matches;
     const lists: AxisLists = { before: inUse, after: pendingEdit.categories, exceptions: { before: list.exceptions, after: pendingEdit.exceptions } };
     const effects = axisEffects(matches, afterMatches, lists, new Map([...worked.photos].map(([k, p]) => [k, p as ClutterPhoto])));
     const raised = weightChanges(pendingEdit.settings[scoring], after, pendingEdit.categories).map((c) => `${c.by > 0 ? '+' : '−'}${Math.abs(c.by).toFixed(4)} to “${c.description}”`);
@@ -1067,7 +1074,7 @@ export function AxesPage() {
   // Save on the Settings card: what the card's edits do to the suggestions, before Apply.
   const cardWeighed = useMemo(() => {
     if (!cardSaving || !matches || !worked || cardEdits.length === 0) return null;
-    const afterMatches = [...worked.rows[cardScoring]].map(([key, row]) => matchAxes(key, row, worked.scored, worked.overlap, cardSettings));
+    const afterMatches = matchLibrary(worked.rows[cardScoring], worked.scored, worked.overlap, cardSettings, worked.photos).matches;
     const lists: AxisLists = { before: inUse, after: inUse, exceptions: { before: list.exceptions, after: list.exceptions } };
     const effects = axisEffects(matches, afterMatches, lists, new Map([...worked.photos].map(([k, p]) => [k, p as ClutterPhoto])));
     const tile = (c: AxisChange): Tile => {
@@ -1104,6 +1111,18 @@ export function AxesPage() {
     const back = lastOn[`${cardScoring} ${key}`] ?? (key === 'pooling' ? STARTING_POOLING : STARTING_FLOOR)[cardScoring];
     setSettings((s) => ({ ...s, [key]: on ? back : key === 'pooling' ? 0 : null }));
   };
+  // Trips (search/trips.ts, search/clutterTrips.ts): their settings and each clutter category's rule, on the card like the rest.
+  const setTrips = (change: (t: TripSettings) => TripSettings) => setSettings((s) => ({ ...s, trips: change(s.trips) }));
+  type TripNumber = 'dayStartHour' | 'awayPhotos' | 'awayShare' | 'usualFactor' | 'usualWindowDays' | 'bridgeDays' | 'homeZoneShare';
+  const tripField = (key: TripNumber, label: string, step: number) => (
+    <label>
+      {label} {number(cardSettings.trips[key], (x) => setTrips((t) => ({ ...t, [key]: x })), step, `Trips: ${label}`)}
+    </label>
+  );
+  const tripProblem = tripSettingsProblem(cardSettings.trips);
+  const tripRows = tripRuleRows(inUse, cardSettings.tripRules);
+  const tripStartLead = cardScoring === 'raw' ? 0.02 : 0.3;
+  const setTripRule = (row: TripRuleRow, choice: TripRuleRow['choice'], lead?: number) => setSettings((s) => ({ ...s, tripRules: withTripRule(s.tripRules, row.id, choice, tripStartLead, lead) }));
   // Export summary to folder: one folder picked, then every clutter category's files written into it.
   const [reviewing, setReviewing] = useState<string | null>(null);
   // Set by Cancel; the saving stops before the next category, keeping the files already written.
@@ -1180,7 +1199,7 @@ export function AxesPage() {
     const afterSettings = target.tuning.settings[afterScoring];
     const afterRows = afterWorked.rows[afterScoring];
     const photos = new Map([...worked.photos].map(([k, p]) => [k, { eligible: p.eligible, approved: p.approved }]));
-    const afterMatches = [...afterRows].map(([key, row]) => matchAxes(key, row, afterWorked.scored, afterWorked.overlap, afterSettings));
+    const afterMatches = matchLibrary(afterRows, afterWorked.scored, afterWorked.overlap, afterSettings, worked.photos).matches;
     const afterCounts = countAxes(afterMatches, target.list.categories, target.list.exceptions, photos, afterSettings);
     const lists: AxisLists = { before: inUse, after: target.list.categories, exceptions: { before: list.exceptions, after: target.list.exceptions } };
     const effects = axisEffects(matches, afterMatches, lists, photos);
@@ -1633,8 +1652,55 @@ export function AxesPage() {
               <button disabled={worked === null || progress !== null || editing !== null} onClick={addBaseline}>Add the baseline…</button>
             </div>
           )}
+          <div className="row">
+            <label className="clutter-toggle">
+              <input type="checkbox" checked={cardSettings.trips.on} onChange={(e) => setTrips((t) => ({ ...t, on: e.target.checked }))} /> Trips
+            </label>
+          </div>
+          <p className="muted small">
+            On a day spent away (a keeper day: many photos of views, sights, museums or nature, far more than usual around then; or a time zone rarely used around
+            then), the clutter categories below are held back: kept, or offered only when clutter is further ahead. Trips only hold clutter back, never add any.
+          </p>
+          {cardSettings.trips.on && (
+            <>
+              <div className="row">
+                {tripField('awayPhotos', 'Keeper day: photos away, at least', 1)}
+                {tripField('awayShare', 'a share of at least', 0.05)}
+                {tripField('usualFactor', 'and × the usual share', 0.5)}
+              </div>
+              <div className="row">
+                {tripField('usualWindowDays', '“Usual” over ± days', 1)}
+                {tripField('bridgeDays', 'Join trip days up to this many days apart', 1)}
+                {tripField('dayStartHour', 'A day starts at (hour)', 1)}
+              </div>
+              <div className="row">
+                <label className="clutter-toggle">
+                  <input type="checkbox" checked={cardSettings.trips.timeZones} onChange={(e) => setTrips((t) => ({ ...t, timeZones: e.target.checked }))} /> Time zones
+                </label>
+                {cardSettings.trips.timeZones && tripField('homeZoneShare', 'home: a time zone on at least this share of the days around', 0.05)}
+              </div>
+              {tripProblem !== null && <p className="warn small">{tripProblem}</p>}
+              <table className="clutter-trip-rules">
+                <tbody>
+                  {tripRows.map((row) => (
+                    <tr key={row.id}>
+                      <td>{row.label}</td>
+                      <td>
+                        <select aria-label={`On a trip: ${row.label}`} value={row.choice} onChange={(e) => setTripRule(row, e.target.value as TripRuleRow['choice'])}>
+                          <option value="unchanged">unchanged on a trip</option>
+                          <option value="keep">kept on a trip</option>
+                          <option value="lead">on a trip, needs more lead</option>
+                        </select>
+                      </td>
+                      <td>{row.lead !== null && number(row.lead, (x) => setTripRule(row, 'lead', x), cardScoring === 'raw' ? 0.005 : 0.05, `On a trip: ${row.label}, more lead`)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
           <div className="buttons clutter-show-all">
-            <button className="primary" disabled={cardEdits.length === 0 || worked === null || progress !== null} onClick={() => setCardSaving(true)}>Save settings…</button>
+            <button className="primary" disabled={cardEdits.length === 0 || tripProblem !== null || worked === null || progress !== null} onClick={() => setCardSaving(true)}>Save settings…</button>
             <button disabled={cardDraft === null} onClick={() => setCardDraft(null)}>Discard</button>
             <span className="muted small">{cardEdits.length === 0 ? 'Changes here count only once saved and applied; the lab measures against what is applied.' : `Not applied yet: ${cardEdits.join(' · ')}`}</span>
           </div>
@@ -1658,6 +1724,7 @@ export function AxesPage() {
         <section className="card clutter-appear">
           <h2 className="clutter-results-title">Results</h2>
           <p className="mono clutter-results-totals">{counts.totals}</p>
+          {tripsText !== null && settings.trips.on && <p className="muted small">{tripsText}. Photos a trip holds back are among each category’s just missed.</p>}
           <p className="clutter-results-scores">{scoresText ?? 'Precision and recall: none yet. They show once photos are labelled (Labelling lab, below).'}</p>
           <div className="buttons clutter-show-all clutter-results-export">
             <button disabled={reviewing !== null && reviewing.endsWith('…')} onClick={() => void saveAllForReview()}>Export summary to folder…</button>
@@ -1871,11 +1938,12 @@ export function AxesFindsPage({ id }: { id: string }) {
   const [pending, setPending] = useState<{ buff: AxisBuff; mediaKey: string; balance: Record<string, number> } | null>(null);
   const [applyProblem, setApplyProblem] = useState<string | null>(null);
   const [applied, setApplied] = useState<string[]>([]);
-  const matches = useMemo(() => (finds && buffing && tuned ? [...buffing.rows].map(([key, row]) => matchAxes(key, row, finds.scored, finds.overlap, tuned)) : null), [finds, buffing, tuned]);
+  // The trips are the clutter page's, as found when the tab opened; their rules are this tab's settings'.
+  const matches = useMemo(() => (finds && buffing && tuned ? withTrips([...buffing.rows].map(([key, row]) => matchAxes(key, row, finds.scored, finds.overlap, tuned)), categories, tuned, finds.onTrip) : null), [finds, buffing, tuned, categories]);
   const weighed = useMemo(() => {
     if (!finds || !buffing || !tuned || !matches || !pending || pending.buff.by === null) return null;
     const after = withAxisBuff({ ...tuned, descriptionWeights: pending.balance }, pending.buff.description, pending.buff.by);
-    const afterMatches = [...buffing.rows].map(([key, row]) => matchAxes(key, row, finds.scored, finds.overlap, after));
+    const afterMatches = withTrips([...buffing.rows].map(([key, row]) => matchAxes(key, row, finds.scored, finds.overlap, after)), categories, after, finds.onTrip);
     const lists: AxisLists = { before: categories, after: categories, exceptions: { before: finds.exceptions, after: finds.exceptions } };
     const effects = axisEffects(matches, afterMatches, lists, buffing.photos);
     const changes = weightChanges(tuned, after, categories);

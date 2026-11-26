@@ -28,6 +28,8 @@ export interface LibraryPhoto {
   mediaKey: string;
   dedupKey: string;
   takenAtMs: number;
+  /** The time zone it was taken in, as an offset from UTC in milliseconds; null when unknown. */
+  takenOffsetMs: number | null;
   thumbUrl: string | null;
   vector: Float32Array;
   eligible: boolean;

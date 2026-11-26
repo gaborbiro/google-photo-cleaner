@@ -29,6 +29,12 @@ export interface InventoryItem {
   mediaKey: string;
   dedupKey: string;
   takenAtMs: number;
+  /**
+   * The time zone the photo was taken in, as an offset from UTC in milliseconds; null when unknown,
+   * and for items saved before it was read. Only trip detection reads it (search/trips.ts); the
+   * shared rules don't, so it isn't in their inventory. A number about a photo, like its date: never logged.
+   */
+  takenOffsetMs: number | null;
   mediaType: StoredMediaType | null;
   isFavourite: boolean | null;
   isArchived: boolean | null;

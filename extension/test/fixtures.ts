@@ -26,6 +26,8 @@ export interface RawItemOptions {
   mediaKey?: string | null;
   dedupKey?: string | null;
   takenAtMs?: number | null;
+  /** Field 4: the time zone offset in milliseconds (an hour unless given). */
+  takenOffsetMs?: unknown;
   uploadedAtMs?: number;
   favourite?: boolean | 'missing-field' | 'missing-ext';
   archived?: boolean | null;
@@ -46,7 +48,7 @@ export function rawLibraryItem(o: RawItemOptions = {}): unknown[] {
     ['https://photos.fife.usercontent.google.com/pw/THUMB', 4000, 3000],
     o.takenAtMs === undefined ? 1_700_000_000_000 : o.takenAtMs,
     o.dedupKey === undefined ? dedupKey('DEDUP') : o.dedupKey,
-    3_600_000,
+    'takenOffsetMs' in o ? o.takenOffsetMs : 3_600_000,
     o.uploadedAtMs ?? 1_700_000_100_000,
     o.actorId === undefined ? null : o.actorId === null ? null : [o.actorId],
     flags,

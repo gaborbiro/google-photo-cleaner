@@ -200,6 +200,19 @@ describe('the Settings card, saved before it counts', () => {
     ]);
   });
 
+  it('says what the card changes about trips, naming categories, and applies them', () => {
+    const after = tuning('raw', { ...raw, trips: { ...raw.trips, on: true, awayPhotos: 4, timeZones: false }, tripRules: { ...raw.tripRules, products: 'keep', signs: 0.03 } });
+    const labels: Record<string, string> = { products: 'Products', signs: 'Signs and timetables' };
+    expect(tuningEdits(tuning('raw'), after, (id) => labels[id] ?? id)).toEqual([
+      'Raw scores: trips on (was off)',
+      `Raw scores: trips: photos away a keeper day needs 4 (was ${raw.trips.awayPhotos})`,
+      'Raw scores: trips: time zones off (was on)',
+      'Raw scores: on a trip, Products kept (was unchanged)',
+      'Raw scores: on a trip, Signs and timetables lead +0.03 (was unchanged)',
+    ]);
+    expect(withCardSettings(tuning('raw'), after).settings.raw).toMatchObject({ trips: after.settings.raw.trips, tripRules: after.settings.raw.tripRules });
+  });
+
   it('applies only the card, keeping weights a buff or the lab applied meanwhile', () => {
     const draft = tuning('raw', { ...raw, pooling: 0.05, margins: {}, descriptionWeights: {} });
     const meanwhile = tuning('raw', { ...raw, margins: { products: 0.005 }, descriptionWeights: { 'a price tag': 0.01 } });

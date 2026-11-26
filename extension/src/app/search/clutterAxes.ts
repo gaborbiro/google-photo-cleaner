@@ -40,6 +40,7 @@ import {
   type Scoring,
   type WeightChange,
 } from './clutter';
+import { STARTING_TRIP_SETTINGS, tripSettingsProblem, type TripSettings } from './trips';
 
 /** baseline: no verdict and no side of its own; what any photo scores, for the floor ([AxisSettings.baseline]). */
 export type Axis = 'subject' | 'setting' | 'form' | 'baseline';
@@ -306,7 +307,29 @@ export interface AxisSettings {
   pooling: number;
   /** The floor: how far above the best baseline description ("a photo") clutter must score to count; null: no floor. */
   baseline: number | null;
+  /** Whether and how days away are found (search/trips.ts). */
+  trips: TripSettings;
+  /** What a trip does to each clutter category, by its id ([TripRule]); one not named is unchanged. */
+  tripRules: Record<string, TripRule>;
 }
+
+/**
+ * What a trip does to a clutter category's photos taken on it (search/clutterTrips.ts): 'keep', never offered;
+ * a number, the lead it needs over everything that isn't clutter on top of its usual minimum lead.
+ */
+export type TripRule = 'keep' | number;
+
+/**
+ * The trip rules to start with, per scoring (docs/trip-detection.md, 2026-11-26, before any measuring). Kept:
+ * what abroad is mostly a hotel room, a souvenir or a market (Things to buy, sell or show; Flat viewings and
+ * moving; Food to buy or use up). A larger lead: what is mostly practical but often mistaken on a trip
+ * (goods on a shelf, a sign, a menu, an old wall, a dark church, a screen at a show). Paper, tickets, codes,
+ * parking, parcels, memes and screenshots: unchanged, clutter wherever they are taken.
+ */
+export const STARTING_TRIP_RULES: Record<Scoring, Record<string, TripRule>> = {
+  raw: { homeitems: 'keep', viewings: 'keep', groceries: 'keep', products: 0.02, signs: 0.02, menus: 0.02, repairs: 0.02, screens: 0.02, accidental: 0.02 },
+  evened: { homeitems: 'keep', viewings: 'keep', groceries: 'keep', products: 0.3, signs: 0.3, menus: 0.3, repairs: 0.3, screens: 0.3, accidental: 0.3 },
+};
 
 /**
  * Each scoring's settings with nothing tuned: no category's own lead, no weights, no pooling, no floor;
@@ -314,8 +337,8 @@ export interface AxisSettings {
  * run larger; for them a minimum score of 0 means at least the description's average.
  */
 export const PLAIN_AXIS_SETTINGS: Record<Scoring, AxisSettings> = {
-  raw: { subject: { minScore: 0, margin: 0.02 }, setting: { minScore: 0, margin: 0.02 }, form: { minScore: 0, margin: 0.02 }, margins: {}, categoryWeights: {}, descriptionWeights: {}, pooling: 0, baseline: null },
-  evened: { subject: { minScore: 0, margin: 0.3 }, setting: { minScore: 0, margin: 0.3 }, form: { minScore: 0, margin: 0.3 }, margins: {}, categoryWeights: {}, descriptionWeights: {}, pooling: 0, baseline: null },
+  raw: { subject: { minScore: 0, margin: 0.02 }, setting: { minScore: 0, margin: 0.02 }, form: { minScore: 0, margin: 0.02 }, margins: {}, categoryWeights: {}, descriptionWeights: {}, pooling: 0, baseline: null, trips: STARTING_TRIP_SETTINGS, tripRules: {} },
+  evened: { subject: { minScore: 0, margin: 0.3 }, setting: { minScore: 0, margin: 0.3 }, form: { minScore: 0, margin: 0.3 }, margins: {}, categoryWeights: {}, descriptionWeights: {}, pooling: 0, baseline: null, trips: STARTING_TRIP_SETTINGS, tripRules: {} },
 };
 
 /** What the page starts with: the plain settings, raw ones tuned with the shipped list ([AXIS_LIST]), whose ids and descriptions they name. */
@@ -336,9 +359,11 @@ export const STARTING_AXIS_SETTINGS: Record<Scoring, AxisSettings> = {
     descriptionWeights: { 'a page of printed text': 0.0034, 'a child playing': 0.0335 },
     pooling: 0.02,
     baseline: null,
+    trips: STARTING_TRIP_SETTINGS,
+    tripRules: STARTING_TRIP_RULES.raw,
   },
   // Not in use (raw is): as left on the developer page (2026-11-26), for whoever tries evened-out scores next.
-  evened: { ...PLAIN_AXIS_SETTINGS.evened, margins: { products: 0.1 }, pooling: 0.3, baseline: 0.3 },
+  evened: { ...PLAIN_AXIS_SETTINGS.evened, margins: { products: 0.1 }, pooling: 0.3, baseline: 0.3, tripRules: STARTING_TRIP_RULES.evened },
 };
 
 /** Where pooling starts when it is turned on, per scoring. */
@@ -1322,7 +1347,43 @@ export function readAxisTuning(text: string | null, categories: readonly AxisCat
       descriptionWeights: known(s.descriptionWeights, descriptions, 'weight'),
       pooling: s.pooling === undefined ? start.pooling : number(s.pooling, 'pooling'),
       baseline: floor,
+      trips: readTrips(s.trips, start.trips, scoring),
+      // Saved before trips came: the rules to start with, as trips are off until turned on.
+      tripRules: s.tripRules === undefined ? STARTING_TRIP_RULES[scoring] : readTripRules(s.tripRules),
     };
+  };
+  const readTrips = (saved: Partial<TripSettings> | undefined, start: TripSettings, scoring: Scoring): TripSettings => {
+    if (saved === undefined) return start;
+    const flag = (x: unknown, what: string): boolean => {
+      if (typeof x !== 'boolean') throw new Error(`The saved settings have no true or false for ${what}`);
+      return x;
+    };
+    const trips: TripSettings = {
+      on: flag(saved.on, 'trips'),
+      dayStartHour: number(saved.dayStartHour, 'the hour a day starts'),
+      awayPhotos: number(saved.awayPhotos, 'the photos away a keeper day needs'),
+      awayShare: number(saved.awayShare, 'the share away a keeper day needs'),
+      usualFactor: number(saved.usualFactor, 'times the usual share'),
+      usualWindowDays: number(saved.usualWindowDays, 'the days “usual” is measured over'),
+      bridgeDays: number(saved.bridgeDays, 'the days between trip days that join them'),
+      timeZones: flag(saved.timeZones, 'time zones'),
+      homeZoneShare: number(saved.homeZoneShare, 'the share of days a home time zone needs'),
+    };
+    const problem = tripSettingsProblem(trips);
+    if (problem !== null) throw new Error(`The saved ${scoring} trip settings can't be used: ${problem}`);
+    return trips;
+  };
+  const readTripRules = (saved: unknown): Record<string, TripRule> => {
+    const out: Record<string, TripRule> = {};
+    for (const [id, rule] of Object.entries((saved ?? {}) as Record<string, unknown>)) {
+      if (!ids.has(id)) {
+        notes.push(`Dropped the trip rule for “${id}”, no longer in the list.`);
+        continue;
+      }
+      if (rule !== 'keep' && number(rule, `the trip lead of ${id}`) < 0) throw new Error(`The saved trip lead of ${id} is below 0`);
+      out[id] = rule as TripRule;
+    }
+    return out;
   };
   if (saved.settings === undefined) {
     notes.push('The settings were saved before evening out came to subject and setting: they are the raw settings now, and the evened-out ones start afresh.');

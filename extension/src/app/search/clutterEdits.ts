@@ -364,13 +364,13 @@ export function weightEdits(before: DraftWeights, after: DraftWeights, list: rea
  * scores: pooling off (was 0.02)". Weights and categories' own minimum leads are edited elsewhere
  * ([weightEdits]) and left out. None: nothing to save.
  */
-export function tuningEdits(before: AxisTuning, after: AxisTuning): string[] {
+export function tuningEdits(before: AxisTuning, after: AxisTuning, labelOf: (id: string) => string = (id) => id): string[] {
   const name = (s: Scoring) => (s === 'raw' ? 'raw scores' : 'evened out');
   const lines: string[] = [];
   if (before.scoring !== after.scoring) lines.push(`Scoring: ${name(after.scoring)} (was ${name(before.scoring)})`);
   for (const scoring of ['raw', 'evened'] as const) {
     const [was, now] = [before.settings[scoring], after.settings[scoring]];
-    const line = (what: string, a: number | null, b: number | null, off: string) => {
+    const line = (what: string, a: number | string | null, b: number | string | null, off: string) => {
       if (a !== b) lines.push(`${name(scoring)[0]!.toUpperCase()}${name(scoring).slice(1)}: ${what} ${b ?? off} (was ${a ?? off})`);
     };
     for (const axis of ['subject', 'setting', 'form'] as const) {
@@ -379,17 +379,34 @@ export function tuningEdits(before: AxisTuning, after: AxisTuning): string[] {
     }
     line('pooling', was.pooling === 0 ? null : was.pooling, now.pooling === 0 ? null : now.pooling, 'off');
     line('floor', was.baseline, now.baseline, 'off');
+    const onOff = (x: boolean) => (x ? 'on' : 'off');
+    const [t, u] = [was.trips, now.trips];
+    line('trips', onOff(t.on), onOff(u.on), '');
+    line('trips: the day starts at', t.dayStartHour, u.dayStartHour, '');
+    line('trips: photos away a keeper day needs', t.awayPhotos, u.awayPhotos, '');
+    line('trips: share away a keeper day needs', t.awayShare, u.awayShare, '');
+    line('trips: times the usual share', t.usualFactor, u.usualFactor, '');
+    line('trips: days either side for “usual”', t.usualWindowDays, u.usualWindowDays, '');
+    line('trips: days between trip days that join them', t.bridgeDays, u.bridgeDays, '');
+    line('trips: time zones', onOff(t.timeZones), onOff(u.timeZones), '');
+    line('trips: share of days a home time zone needs', t.homeZoneShare, u.homeZoneShare, '');
+    const rule = (r: AxisSettings['tripRules'][string] | undefined) => (r === undefined ? null : r === 'keep' ? 'kept' : `lead +${r}`);
+    for (const id of [...new Set([...Object.keys(was.tripRules), ...Object.keys(now.tripRules)])].sort()) {
+      line(`on a trip, ${labelOf(id)}`, rule(was.tripRules[id]), rule(now.tripRules[id]), 'unchanged');
+    }
   }
   return lines;
 }
 
 /**
  * [current] with the Settings card's fields of [draft]: its scoring, and per scoring the axes' minimum
- * scores and leads, pooling and the floor. Weights and categories' own minimum leads stay as [current]
- * has them, so a buff or the lab applied while the card was being edited is kept.
+ * scores and leads, pooling, the floor, trips and their rules. Weights and categories' own minimum leads
+ * stay as [current] has them, so a buff or the lab applied while the card was being edited is kept.
  */
 export function withCardSettings(current: AxisTuning, draft: AxisTuning): AxisTuning {
-  const card = (now: AxisSettings, from: AxisSettings): AxisSettings => ({ ...now, subject: from.subject, setting: from.setting, form: from.form, pooling: from.pooling, baseline: from.baseline });
+  const card = (now: AxisSettings, from: AxisSettings): AxisSettings => ({
+    ...now, subject: from.subject, setting: from.setting, form: from.form, pooling: from.pooling, baseline: from.baseline, trips: from.trips, tripRules: from.tripRules,
+  });
   return { scoring: draft.scoring, settings: { raw: card(current.settings.raw, draft.settings.raw), evened: card(current.settings.evened, draft.settings.evened) } };
 }
 

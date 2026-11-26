@@ -13,7 +13,7 @@ const at = (degrees: number) => Float32Array.from([Math.cos((degrees * Math.PI) 
 
 /** Photo [key] at [degrees] (the description "boxes" is at 0°), taken on day [day] of Oct 2026. */
 function photo(key: string, degrees: number, day: number, opts: Partial<LibraryPhoto> = {}): LibraryPhoto {
-  return { mediaKey: key, dedupKey: `d-${key}`, takenAtMs: new Date(2026, 9, day, 12).getTime(), thumbUrl: `thumb-${key}`, vector: at(degrees), eligible: true, approved: false, ...opts };
+  return { mediaKey: key, dedupKey: `d-${key}`, takenAtMs: new Date(2026, 9, day, 12).getTime(), takenOffsetMs: 3_600_000, thumbUrl: `thumb-${key}`, vector: at(degrees), eligible: true, approved: false, ...opts };
 }
 
 class Fakes implements SearchDeps {

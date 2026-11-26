@@ -10,6 +10,7 @@ import { OpPhotosSource, SourceError } from '../../src/app/scan/source';
 import { INCOMPATIBLE_TEXT, refusedText } from '../../src/app/shared/googleProblems';
 import { ScanStats } from '../../src/app/shared/runStats';
 import { runScan } from '../../src/app/scan/session';
+import type { InventoryItem } from '../../src/app/scan/model';
 import {
   classifyLatest,
   eligibilityOf,
@@ -26,6 +27,17 @@ import {
 } from './fakes';
 
 const photos = (c: Awaited<ReturnType<typeof classifyLatest>>) => c.report.counts.find((t) => t.mediaType === 'PHOTO')!;
+
+describe('time zones in the scan', () => {
+  it('keeps each photo time zone; photos saved before it was read have none (unknown)', async () => {
+    const store = newStore();
+    const run = await store.createRun('account-a', NOW);
+    const { takenOffsetMs: _, ...older } = fakeItem(1);
+    await store.savePage(run.id, { phase: 'LIBRARY', entries: [{ ...fakeItem(0), takenOffsetMs: -28_800_000 }, older as unknown as InventoryItem] }, null);
+    const items = (await store.snapshot(run.id)).items;
+    expect(Object.fromEntries(items.map((i) => [i.mediaKey, i.takenOffsetMs]))).toEqual({ 'lib-0': -28_800_000, 'lib-1': null });
+  });
+});
 
 describe('library scan', () => {
   it('enumerates every page and classifies by favourites and albums', async () => {

@@ -26,6 +26,7 @@ export function fakeItem(index: number, opts: Partial<Pick<InventoryItem, 'isFav
     mediaKey: `lib-${index}`,
     dedupKey: fakeDedupKey(index),
     takenAtMs: 10_000_000 - index * 1_000,
+    takenOffsetMs: 3_600_000,
     mediaType: 'mediaType' in opts ? opts.mediaType! : 'PHOTO',
     isFavourite: 'isFavourite' in opts ? opts.isFavourite! : false,
     isArchived: 'isArchived' in opts ? opts.isArchived! : false,

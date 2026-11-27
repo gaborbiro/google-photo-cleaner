@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as usage from '../../src/app/shared/usageClient';
 import { IDBFactory } from 'fake-indexeddb';
-import { MODEL_FAILED_TEXT, runAnalysis, type AnalysisProgress, type Embedder } from '../../src/app/ai/analysis';
+import { MODEL_FAILED_TEXT, NETWORK_PATIENCE_MS, OFFLINE_TEXT, runAnalysis, type AnalysisProgress, type Embedder } from '../../src/app/ai/analysis';
 import { PlainError } from '../../src/app/shared/errors';
 import { IndexedDbAnalysisStore } from '../../src/app/ai/analysisStore';
 import { modelKey, type Detail } from '../../src/app/ai/model';
@@ -204,6 +204,65 @@ describe('AI analysis', () => {
     const resumed = await analyse(env, new FakeEmbedder(clock, 100), clock);
     expect(resumed.outcome.kind).toBe('completed');
     expect((await env.store.analysedKeys(modelKey(140), 'account-a')).size).toBe(60);
+  });
+
+  it('after a laptop sleeps, expired preview links are read again once instead of pausing', async () => {
+    const env = await setup(Array.from({ length: 60 }, (_, i) => fakeItem(i)));
+    env.source.libraryPageSize = 100;
+    // Previews 12 to 36 are refused (links expired while asleep); the page read again gives working ones.
+    let previews = 0;
+    let pages = 0;
+    env.source.failure = (op) => {
+      if (op === 'library') pages++;
+      return op === 'preview' && ++previews > 11 && previews <= 36 ? new SourceError('PREVIEW_UNAVAILABLE', 'HTTP 403 fetching preview', 403) : null;
+    };
+    const clock = { now: 0 };
+    const quiet = await analyse(env, new FakeEmbedder(clock, 100), clock);
+    expect(quiet.outcome.kind).toBe('completed');
+    expect((await env.store.analysedKeys(modelKey(140), 'account-a')).size).toBe(60);
+    // Nothing counted as failed: they all came with fresh links.
+    expect(quiet.progress.at(-1)!.failed).toBe(0);
+    // The speed check's page, the first page, and that page again for fresh links.
+    expect(pages).toBe(3);
+  });
+
+  it('waits for the network to come back after a laptop wakes, counting nothing as failed', async () => {
+    const env = await setup(Array.from({ length: 40 }, (_, i) => fakeItem(i)));
+    // 30 network errors in a row on previews (more than the 25 that used to pause it), then a page read fails 10 times.
+    let previews = 0;
+    let pages = 0;
+    env.source.failure = (op) => {
+      if (op === 'preview' && ++previews > 11 && previews <= 41) return new SourceError('TRANSIENT', 'Network error fetching preview');
+      if (op === 'library' && ++pages > 1 && pages <= 11) return new SourceError('TRANSIENT', 'Network error calling the library');
+      return null;
+    };
+    const clock = { now: 0 };
+    const stats = new AnalysisStats();
+    const { outcome, progress } = await analyse(env, new FakeEmbedder(clock, 100), clock, { stats });
+    expect(outcome).toEqual({ kind: 'completed' });
+    expect(progress.at(-1)!.failed).toBe(0);
+    expect((await env.store.analysedKeys(modelKey(140), 'account-a')).size).toBe(40);
+    // It said it was waiting, and the diagnostics count the waits.
+    expect(progress.some((p) => p.waiting === 'Waiting for the connection to come back…')).toBe(true);
+    expect(stats.stats.networkWaits).toBe(40);
+  });
+
+  it('pauses after half an hour without a network, saying so, and resumes where it was', async () => {
+    const env = await setup(Array.from({ length: 30 }, (_, i) => fakeItem(i)));
+    let previews = 0;
+    env.source.failure = (op) => (op === 'preview' && ++previews > 11 ? new SourceError('TRANSIENT', 'Network error fetching preview') : null);
+    const clock = { now: 0 };
+    const stats = new AnalysisStats();
+    const { outcome, progress } = await analyse(env, new FakeEmbedder(clock, 100), clock, { stats });
+    expect(outcome).toEqual({ kind: 'paused', reason: OFFLINE_TEXT, untilPhotosOpen: false });
+    expect(progress.at(-1)!.failed).toBe(0);
+    expect(stats.stats.networkWaitMs).toBeLessThanOrEqual(NETWORK_PATIENCE_MS);
+    expect(stats.stats.networkWaitMs).toBeGreaterThan(NETWORK_PATIENCE_MS - 60_000);
+
+    env.source.failure = () => null;
+    const resumed = await analyse(env, new FakeEmbedder(clock, 100), clock);
+    expect(resumed.outcome.kind).toBe('completed');
+    expect((await env.store.analysedKeys(modelKey(140), 'account-a')).size).toBe(30);
   });
 
   it('when no preview works at all, the speed check gives up after 25 tries instead of trying the whole library', async () => {

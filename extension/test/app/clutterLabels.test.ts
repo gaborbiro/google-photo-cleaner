@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { apart, countAxes, kindOf, matchAxes, PLAIN_AXIS_SETTINGS, type AxisCategory, type ScoredAxis } from '../../src/app/search/clutterAxes';
-import { copiedLine, earlierAnswer, edgeLines, edgeScores, kindChoices, kindGuesses, moveInGrid, oneOfEachMoment, withDuplicates, labelAgainQueue, labelExamples, labelLine, labelMetrics, labelParts, labelSample, OTHER_KIND, offeredIn, randomSample, readLabels, reviewedLabel, reviewQueue, kindAgainChoices, blindSample, blindDrawOf, BLIND_DRAWS_KEPT, relabelBlind, rememberBlindDraw, sameBlindDraw, reviewStartedOver, saveLabels, scoreLabels, scoresChange, scoresLine, scoresReport, type LabelScores, type Labels } from '../../src/app/search/clutterLabels';
+import { copiedLine, earlierAnswer, edgeLines, edgeScores, kindChoices, kindGuesses, moveInGrid, oneOfEachMoment, withDuplicates, labelAgainQueue, labelExamples, labelLine, labelMetrics, labelParts, labelSample, OTHER_KIND, offeredIn, randomSample, readLabels, reviewedLabel, reviewQueue, kindAgainChoices, blindSample, blindDrawOf, BLIND_DRAWS_KEPT, relabelBlind, rememberBlindDraw, sameBlindDraw, agentSample, agentLine, bothLabels, isRandomDraw, withoutRandom, reviewStartedOver, saveLabels, scoreLabels, scoresChange, scoresLine, scoresReport, type LabelScores, type Labels } from '../../src/app/search/clutterLabels';
 
 const v = (...xs: number[]) => Float32Array.from(xs);
 const cat = (id: string, axis: 'subject' | 'setting' | 'form', verdict: 'clutter' | 'keep' | 'neutral', descriptions: string[]): AxisCategory => ({ id, label: id[0]!.toUpperCase() + id.slice(1), kind: kindOf(verdict), axis, verdict, descriptions });
@@ -218,6 +218,38 @@ describe('labels: the user’s verdict on photos, to score the suggestions again
     expect(blindDrawOf(text, 'b1')).toBeNull();
     expect(blindDrawOf(text, `x${BLIND_DRAWS_KEPT - 1}`)).toEqual(['tag']);
     expect(() => blindDrawOf('{"b1":[]}', 'b1')).toThrow('The blind draws kept in this browser aren’t a list of { id, keys }');
+  });
+
+  it('draws photos for the agent to label: at random from the library or at the edges, never one it labelled', () => {
+    const counts = countAxes(matches, list, [], photos, settings);
+    // At random: every photo that may be trashed, the same order for the same seed, at most the size asked.
+    const all = agentSample(matches, counts, photos, {}, 'random', 50, 'd1');
+    expect(new Set(all)).toEqual(new Set(rows.map(([k]) => k)));
+    expect(agentSample(matches, counts, photos, {}, 'random', 50, 'd1')).toEqual(all);
+    expect(agentSample(matches, counts, photos, {}, 'random', 2, 'd1')).toEqual(all.slice(0, 2));
+    // Not what the agent labelled, nor what can't be trashed.
+    const some = agentSample(matches, counts, new Map([...photos, ['blur', { eligible: false, approved: false }]]), { tag: { verdict: 'clutter', kind: 'products' } }, 'random', 50, 'd1');
+    expect(new Set(some)).toEqual(new Set(['till', 'selfie', 'shot', 'vague']));
+    // At the edges: each clutter category's and form's riskiest offered, and its just missed.
+    const edges = new Set([...counts.forms, ...counts.clutter].flatMap((c) => [...c.trashable, ...c.justMissed].map((p) => p.mediaKey)));
+    expect(new Set(agentSample(matches, counts, photos, {}, 'edge', 50, 'd2'))).toEqual(edges);
+    expect(agentSample(matches, counts, photos, { tag: { verdict: 'keep', kind: null } }, 'edge', 50, 'd2')).not.toContain('tag');
+  });
+
+  it('keeps the agent’s labels apart, random when its draw was, and leaves the user’s random ones out while held back', () => {
+    const draws = rememberBlindDraw(rememberBlindDraw(null, 'd1', ['tag', 'shot'], true), 'd2', ['blur']);
+    expect(isRandomDraw(draws, 'd1')).toBe(true);
+    expect(isRandomDraw(draws, 'd2')).toBe(false);
+    expect(isRandomDraw(draws, 'd3')).toBe(false);
+    expect(blindDrawOf(draws, 'd1')).toEqual(['tag', 'shot']);
+    expect(relabelBlind(['tag', 'shot'], [{ number: 2, verdict: 'clutter', kind: 'screenshots' }], {}, list, { random: true })).toEqual({ labels: { shot: { verdict: 'clutter', kind: 'screenshots', random: true } } });
+    const user: Labels = { tag: { verdict: 'keep', kind: null, random: true }, shot: { verdict: 'unsure', kind: null } };
+    const agent: Labels = { tag: { verdict: 'clutter', kind: 'products' }, blur: { verdict: 'clutter', kind: 'products', random: true } };
+    expect(withoutRandom(user)).toEqual({ shot: user.shot });
+    // Together, the user's answer wins where both labelled a photo.
+    expect(bothLabels(agent, user)).toEqual({ tag: user.tag, shot: user.shot, blur: agent.blur });
+    expect(agentLine(agent)).toBe('The agent’s labels: 2, 1 of them random. Kept apart from yours; the lab scores them on their own.');
+    expect(agentLine({})).toBe('The agent hasn’t labelled any photos.');
   });
 
   it('offers the keep settings as kinds under Keep only: what should have kept a photo is sometimes where it was', () => {

@@ -24,6 +24,10 @@ import type { BlindEdit, EdgeScore, LabelScores } from './clutterLabels';
  * at what a 192 px sheet hides (a cat in a dark window). Null for none.
  * [exportList]: write the page's list (list.json, as AXIS_LIST) and tuning (tuning.json, as STARTING_AXIS_TUNING) as
  * they are in this browser, to ship them; only descriptions and numbers, nothing about photos.
+ * [draw]: photos for the agent to label (clutterLabels.ts agentSample), none it labelled yet: [kind] "random" from the
+ * whole library or "edge" from each category's edge, as numbered sheets draw-NN.png; no answers, no keys. Null for none.
+ * [agentLabel]: the agent's answers for a draw ([from]) by number, kept apart from the user's labels. Null for none.
+ * [holdout]: leave the user's random labels out of everything the result says, so tuning can't be fitted to them.
  */
 export interface LabRequest {
   id: string;
@@ -37,6 +41,9 @@ export interface LabRequest {
   relabel: { from: string; labels: BlindEdit[] } | null;
   zoom: { from: string; numbers: number[]; size: number } | null;
   exportList: boolean;
+  draw: { kind: 'random' | 'edge'; size: number } | null;
+  agentLabel: { from: string; labels: BlindEdit[] } | null;
+  holdout: boolean;
 }
 
 /** [text] (request.json) as a request, or why it can't be one, as the result file says it. */
@@ -55,6 +62,13 @@ export function readLabRequest(text: string): { request: LabRequest } | { proble
   if (r.apply !== undefined && typeof r.apply !== 'boolean') return { problem: '"apply" must be true or false' };
   if (r.labelSheets !== undefined && typeof r.labelSheets !== 'boolean') return { problem: '"labelSheets" must be true or false' };
   if (r.exportList !== undefined && typeof r.exportList !== 'boolean') return { problem: '"exportList" must be true or false' };
+  if (r.holdout !== undefined && typeof r.holdout !== 'boolean') return { problem: '"holdout" must be true or false' };
+  const draw = r.draw as Record<string, unknown> | null | undefined;
+  if (draw !== undefined && draw !== null && (typeof draw !== 'object' || (draw.kind !== 'random' && draw.kind !== 'edge') || !Number.isInteger(draw.size) || (draw.size as number) < 1 || (draw.size as number) > BLIND_MAX)) {
+    return { problem: `"draw" must be { "kind": "random" or "edge", "size": 1 to ${BLIND_MAX} }` };
+  }
+  const agentLabel = r.agentLabel === undefined || r.agentLabel === null ? null : readRelabel(r.agentLabel, 'agentLabel');
+  if (typeof agentLabel === 'string') return { problem: agentLabel };
   if (r.blind !== undefined && !(Number.isInteger(r.blind) && (r.blind as number) >= 0 && (r.blind as number) <= BLIND_MAX)) return { problem: `"blind" must be a whole number from 0 to ${BLIND_MAX}` };
   const relabel = r.relabel === undefined || r.relabel === null ? null : readRelabel(r.relabel);
   if (typeof relabel === 'string') return { problem: relabel };
@@ -76,6 +90,9 @@ export function readLabRequest(text: string): { request: LabRequest } | { proble
       relabel,
       zoom,
       exportList: r.exportList === true,
+      draw: draw ? { kind: draw.kind as 'random' | 'edge', size: draw.size as number } : null,
+      agentLabel,
+      holdout: r.holdout === true,
     },
   };
 }
@@ -96,8 +113,8 @@ function readZoom(raw: unknown): LabRequest['zoom'] | string {
 }
 
 /** [raw] as a request's relabel, or why it can't be one. */
-function readRelabel(raw: unknown): LabRequest['relabel'] | string {
-  const shape = '"relabel" must be { "from": the id of a blind request, "labels": [{ "number", "verdict": "keep", "clutter" or "unsure", "kind": an id or null }] }';
+function readRelabel(raw: unknown, field = 'relabel'): LabRequest['relabel'] | string {
+  const shape = `"${field}" must be { "from": the id of a blind request, "labels": [{ "number", "verdict": "keep", "clutter" or "unsure", "kind": an id or null }] }`;
   const r = raw as Record<string, unknown>;
   if (typeof r !== 'object' || r === null || Array.isArray(r) || typeof r.from !== 'string' || !/^[\w.-]+$/.test(r.from) || !Array.isArray(r.labels) || r.labels.length === 0) return shape;
   const labels: BlindEdit[] = [];
@@ -108,7 +125,7 @@ function readRelabel(raw: unknown): LabRequest['relabel'] | string {
     if (e.kind !== undefined && e.kind !== null && typeof e.kind !== 'string') return shape;
     labels.push({ number: e.number as number, verdict: e.verdict, kind: (e.kind as string | undefined) ?? null });
   }
-  if (new Set(labels.map((l) => l.number)).size !== labels.length) return '"relabel" names a number twice';
+  if (new Set(labels.map((l) => l.number)).size !== labels.length) return `"${field}" names a number twice`;
   return { from: r.from, labels };
 }
 
@@ -212,6 +229,13 @@ export interface LabResult {
   labelParts: { random: LabelPart; a: LabelPart; b: LabelPart } | null;
   /** Each clutter category and form at its edge after the change (clutterLabels.ts edgeScores); null with no labels yet. */
   edge: EdgeScore[] | null;
+  /** Whether the user's random labels were left out of [labels], [labelParts], [edge] and [both] ([LabRequest.holdout]). */
+  holdout: boolean;
+  /** The same scores against the agent's labels, all and random; null with none. */
+  agent: { all: LabelPart; random: LabelPart } | null;
+  /** Against both labellers' together (the user's answer where both labelled a photo), and the edges by them. */
+  both: LabelPart | null;
+  edgeBoth: EdgeScore[] | null;
 }
 
 /** A part of the labels scored before and after a change. */
@@ -222,5 +246,5 @@ export interface LabelPart {
 
 /** A refused request's result. */
 export function labRefusal(id: string, problems: string[]): LabResult {
-  return { id, state: 'refused', problems, notes: [], applied: false, scoring: null, totals: null, categories: [], moves: [], reviews: [], labels: null, labelGroups: [], labelParts: null, edge: null };
+  return { id, state: 'refused', problems, notes: [], applied: false, scoring: null, totals: null, categories: [], moves: [], reviews: [], labels: null, labelGroups: [], labelParts: null, edge: null, holdout: false, agent: null, both: null, edgeBoth: null };
 }

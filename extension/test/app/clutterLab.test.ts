@@ -7,8 +7,8 @@ const cat = (id: string, axis: 'subject' | 'setting', verdict: 'clutter' | 'keep
 
 describe('the lab folder: requests an agent writes for the developer page', () => {
   it('reads a request, with what it leaves out kept as it is', () => {
-    expect(readLabRequest('{"id":"r1"}')).toEqual({ request: { id: 'r1', list: null, scoring: null, settings: null, apply: false, review: [], labelSheets: false, blind: 0, relabel: null, zoom: null, exportList: false } });
-    const full = { id: 'r2', scoring: 'raw', settings: { margins: { screenshots: 0.03 } }, apply: true, review: 'all', labelSheets: true, blind: 40, relabel: { from: 'bl05', labels: [{ number: 3, verdict: 'unsure', kind: null }, { number: 82, verdict: 'clutter', kind: 'other' }] }, zoom: { from: 'bl05', numbers: [90, 7], size: 512 }, exportList: true, list: AXIS_LIST };
+    expect(readLabRequest('{"id":"r1"}')).toEqual({ request: { id: 'r1', list: null, scoring: null, settings: null, apply: false, review: [], labelSheets: false, blind: 0, relabel: null, zoom: null, exportList: false, draw: null, agentLabel: null, holdout: false } });
+    const full = { id: 'r2', scoring: 'raw', settings: { margins: { screenshots: 0.03 } }, apply: true, review: 'all', labelSheets: true, blind: 40, relabel: { from: 'bl05', labels: [{ number: 3, verdict: 'unsure', kind: null }, { number: 82, verdict: 'clutter', kind: 'other' }] }, zoom: { from: 'bl05', numbers: [90, 7], size: 512 }, exportList: true, draw: { kind: 'edge', size: 200 }, agentLabel: { from: 'ag01', labels: [{ number: 1, verdict: 'keep', kind: 'people' }] }, holdout: true, list: AXIS_LIST };
     expect(readLabRequest(JSON.stringify(full))).toEqual({ request: full });
   });
 
@@ -22,6 +22,13 @@ describe('the lab folder: requests an agent writes for the developer page', () =
     expect(problem('{"id":"r","apply":"yes"}')).toBe('"apply" must be true or false');
     expect(problem('{"id":"r","labelSheets":1}')).toBe('"labelSheets" must be true or false');
     expect(problem('{"id":"r","exportList":"yes"}')).toBe('"exportList" must be true or false');
+    expect(problem('{"id":"r","holdout":1}')).toBe('"holdout" must be true or false');
+    const draw = '"draw" must be { "kind": "random" or "edge", "size": 1 to 500 }';
+    expect(problem('{"id":"r","draw":{"kind":"near","size":10}}')).toBe(draw);
+    expect(problem('{"id":"r","draw":{"kind":"random","size":0}}')).toBe(draw);
+    expect(problem('{"id":"r","draw":{"kind":"random","size":501}}')).toBe(draw);
+    expect(problem('{"id":"r","agentLabel":{"from":"ag01","labels":[]}}')).toMatch(/^"agentLabel" must be/);
+    expect(problem('{"id":"r","agentLabel":{"from":"ag01","labels":[{"number":1,"verdict":"keep"},{"number":1,"verdict":"keep"}]}}')).toBe('"agentLabel" names a number twice');
     expect(problem('{"id":"r","blind":2.5}')).toBe('"blind" must be a whole number from 0 to 500');
     expect(problem('{"id":"r","blind":501}')).toBe('"blind" must be a whole number from 0 to 500');
     const shape = '"relabel" must be { "from": the id of a blind request, "labels": [{ "number", "verdict": "keep", "clutter" or "unsure", "kind": an id or null }] }';

@@ -185,6 +185,19 @@ folder `lab/<id>/` already has a `result.json` is done and is not run again.
 - `zoom` (optional): `{ "from": "<a blind request's id>", "numbers": [90, 7], "size": 512 }` draws those photos of
   that draw (up to 24) at `size` px a side (192 to 1024), four to a sheet, as `zoom-01.png`…: a closer look at
   what the 192 px sheets hide. The agent labels from the sheets, and zooms only on the ones it doubts.
+- `draw` (optional): `{ "kind": "random" | "edge", "size": 1–500 }` draws photos for the agent to label, none it
+  labelled yet, as numbered sheets `draw-01.png`… with nothing else: no answers, no categories, no keys. `random`
+  is any photo of the library (those the user labelled too, so the close calls stay in), for honest precision
+  and recall; `edge` is each clutter category's and form's 24 riskiest and its just missed, where tuning
+  happens. The page keeps the draw in the browser, like a blind one.
+- `agentLabel` (optional): `{ "from": "<a draw's id>", "labels": [...] }`, as `relabel`, saves the agent's
+  answers by number in a store of its own, apart from the user's labels, which stay the reference. A random
+  draw's answers count as random. The page says how many the agent has labelled.
+- `holdout` (optional, default false): leaves the user's random labels out of everything the result says
+  (`labels`, `labelParts`, `edge`, `both`, the label sheets and blind draws), so the list can't be tuned to them.
+  Tuning runs with it on; a run with it off, at the end, checks the tuning on them.
+- The result also scores the change against the agent's labels (`agent`: all and random) and against both
+  labellers together (`both`, the user's answer where both labelled a photo, and `edgeBoth`).
 - `exportList` (optional, default false): writes the list in use (`list.json`, as `AXIS_LIST`) and its tuning
   (`tuning.json`, as `STARTING_AXIS_TUNING`), to make what the page has the shipped list. Descriptions and
   numbers only.

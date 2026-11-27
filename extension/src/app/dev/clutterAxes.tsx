@@ -91,7 +91,7 @@ import {
   type Draft,
   type DraftWeights,
 } from '../search/clutterEdits';
-import { edgeLines, edgeScores, kindGuesses, labelExamples, labelLine, labelParts, labelSample, OTHER_KIND, RANDOM_SAMPLE_SIZE, randomSample, readLabels, earlierAnswer, isLabelKind, labelAgainQueue, reviewQueue, reviewedLabel, reviewStartedOver, kindAgainChoices, blindSample, blindDrawOf, relabelBlind, rememberBlindDraw, sameBlindDraw, kindChoices, moveInGrid, withDuplicates, oneOfEachMoment, copiedLine, SAMPLE_SIZES, saveLabels, scoreLabels, scoresChange, scoresLine, scoresReport, type BlindAnswer, type LabelScorePair, type LabelMode, type Labels, type PhotoLabel } from '../search/clutterLabels';
+import { edgeLines, edgeScores, kindGuesses, labelExamples, labelLine, labelParts, labelSample, OTHER_KIND, RANDOM_SAMPLE_SIZE, randomSample, readLabels, earlierAnswer, isLabelKind, labelAgainQueue, reviewQueue, reviewedLabel, reviewStartedOver, kindAgainChoices, blindSample, blindDrawOf, relabelBlind, rememberBlindDraw, sameBlindDraw, agentSample, agentLine, bothLabels, isRandomDraw, withoutRandom, kindChoices, moveInGrid, withDuplicates, oneOfEachMoment, copiedLine, SAMPLE_SIZES, saveLabels, scoreLabels, scoresChange, scoresLine, scoresReport, type BlindAnswer, type LabelScorePair, type LabelMode, type Labels, type PhotoLabel } from '../search/clutterLabels';
 import { LAB_SHEET_MAX, labCategoryLines, labRefusal, labReviewIds, labTarget, readLabRequest, type LabMoveGroup, type LabRequest, type LabResult } from '../search/clutterLab';
 import { matchLibrary, tripRuleRows, withTripRule, withTrips, type TripRuleRow } from '../search/clutterTrips';
 import type { LibraryPhoto } from '../search/searchModel';
@@ -112,6 +112,8 @@ const LABELS_KEY = 'dev-clutter-labels';
 const LABEL_MODE_KEY = 'dev-clutter-label-mode';
 /** Where the page keeps the photos of its latest blind draws (rememberBlindDraw), for relabelling by number. */
 const BLIND_DRAWS_KEY = 'dev-clutter-blind-draws';
+/** Where the page keeps the agent's labels (lab requests' agentLabel), apart from the user's. */
+const AGENT_LABELS_KEY = 'dev-clutter-agent-labels';
 /** Rows of each axis in a photo's hover card, best first. */
 const SIDE_ROWS = 7;
 /** Pairs listed in the grid of subject and setting, most photos first. */
@@ -1203,6 +1205,9 @@ export function AxesPage() {
     const afterCounts = countAxes(afterMatches, target.list.categories, target.list.exceptions, photos, afterSettings);
     const lists: AxisLists = { before: inUse, after: target.list.categories, exceptions: { before: list.exceptions, after: target.list.exceptions } };
     const effects = axisEffects(matches, afterMatches, lists, photos);
+    // The user's labels the result may speak of: without the random ones while they are held back (holdout), so the
+    // tuning can't be fitted to them; they check it afterwards.
+    const reported = request.holdout ? withoutRandom(seen) : seen;
     // The photos it moves: a numbered contact sheet per group, and their scores after the change as text.
     const afterLine = `${scoringName(afterScoring)}: subjects need a lead of ${afterSettings.subject.margin}, settings ${afterSettings.setting.margin}${afterSettings.pooling > 0 ? `, pooling ${afterSettings.pooling}` : ''}${afterSettings.baseline !== null ? `, floor ${afterSettings.baseline}` : ''}`;
     const groups = [
@@ -1231,8 +1236,8 @@ export function AxesPage() {
     if (moved.length > 0) await writeFile(out, 'moves.txt', reviewText(`What ${request.id} moves`, afterLine, moved));
     // The labelled photos behind the scores, with the change: offered though kept, and clutter missed, by kind (most first).
     const labelGroups: LabMoveGroup[] = [];
-    if (request.labelSheets && Object.keys(seen).length > 0) {
-      const examples = labelExamples(afterMatches, target.list.categories, target.list.exceptions, photos, seen);
+    if (request.labelSheets && Object.keys(reported).length > 0) {
+      const examples = labelExamples(afterMatches, target.list.categories, target.list.exceptions, photos, reported);
       const kindName = (kind: string) => target.list.categories.find((c) => c.id === kind)?.label ?? (kind === OTHER_KIND ? 'kind missing' : 'kind unspecified');
       const sheets = [
         { key: 'label-wrong', title: 'Offered, labelled keep', keys: examples.wrong },
@@ -1310,8 +1315,8 @@ export function AxesPage() {
       notes.push(`Relabelled ${request.relabel.labels.length} photos of ${from}; the scores here are from before.`);
     }
     // Labelled photos for the agent to label blind: numbered sheets, and the user's answers in a file apart.
-    if (request.blind > 0 && Object.keys(seen).length > 0) {
-      const blind = blindSample(afterMatches, target.list.categories, target.list.exceptions, photos, seen, request.blind, request.id);
+    if (request.blind > 0 && Object.keys(reported).length > 0) {
+      const blind = blindSample(afterMatches, target.list.categories, target.list.exceptions, photos, reported, request.blind, request.id);
       localStorage.setItem(BLIND_DRAWS_KEY, rememberBlindDraw(localStorage.getItem(BLIND_DRAWS_KEY), request.id, blind.keys));
       for (let start = 0; start < blind.keys.length; start += LAB_SHEET_MAX) {
         const page = start / LAB_SHEET_MAX + 1;
@@ -1325,6 +1330,33 @@ export function AxesPage() {
       }
       await writeFile(out, 'blind-answers.json', JSON.stringify(blind.answers, null, 2));
     }
+    // The agent's answers for one of its draws, by number, into its own labels.
+    if (request.agentLabel) {
+      const from = request.agentLabel.from;
+      const keys = await drawnKeys(from);
+      if (typeof keys === 'string') return refuse([`"agentLabel": ${keys}`]);
+      const random = isRandomDraw(localStorage.getItem(BLIND_DRAWS_KEY), from);
+      const done = relabelBlind(keys, request.agentLabel.labels, agentLabels, inUse, random ? { random: true } : {});
+      if ('problem' in done) return refuse([`"agentLabel": ${done.problem}`]);
+      setAgentLabels(done.labels);
+      notes.push(`The agent labelled ${request.agentLabel.labels.length} photos of ${from}${random ? ', drawn at random' : ''}; the scores here are from before.`);
+    }
+    // Photos for the agent to label: numbered sheets, and nothing else (no answers, no categories, no keys).
+    if (request.draw) {
+      const keys = agentSample(afterMatches, afterCounts, photos, agentSeen, request.draw.kind, request.draw.size, request.id);
+      localStorage.setItem(BLIND_DRAWS_KEY, rememberBlindDraw(localStorage.getItem(BLIND_DRAWS_KEY), request.id, keys, request.draw.kind === 'random'));
+      for (let start = 0; start < keys.length; start += LAB_SHEET_MAX) {
+        const page = start / LAB_SHEET_MAX + 1;
+        setLab((l) => ({ ...l, message: `${request.id}: drawing sheet ${page}…` }));
+        const sheet = [];
+        for (const [i, k] of keys.slice(start, start + LAB_SHEET_MAX).entries()) {
+          const thumbUrl = worked.photos.get(k)?.thumbUrl ?? null;
+          sheet.push({ number: start + i + 1, url: thumbUrl ? await preview(thumbUrl, SHEET_CELL) : null });
+        }
+        await writeFile(out, `draw-${String(page).padStart(2, '0')}.png`, await contactSheet(sheet));
+      }
+      notes.push(`Drew ${keys.length} photos (${request.draw.kind}) for the agent to label.`);
+    }
     // Review files of the categories asked for, with the change.
     let reviews: string[] = [];
     try {
@@ -1337,6 +1369,8 @@ export function AxesPage() {
       const count = [...afterCounts.forms, ...afterCounts.clutter].find((c) => c.category.id === id)!;
       for (const file of await reviewFiles(count, afterWorked, afterRows, afterSettings, afterLine, target.list.exceptions, preview)) await writeFile(out, file.name, file.blob);
     }
+    // Labels scored before the change and after it.
+    const pair = (part: Labels) => ({ before: scoreLabels(matches, inUse, list.exceptions, photos, part), after: scoreLabels(afterMatches, target.list.categories, target.list.exceptions, photos, part) });
     const result: LabResult = {
       id: request.id,
       state: 'done',
@@ -1348,14 +1382,17 @@ export function AxesPage() {
       categories: labCategoryLines(counts, afterCounts),
       moves,
       reviews,
-      labels: Object.keys(seen).length === 0 ? null : { before: scoreLabels(matches, inUse, list.exceptions, photos, seen), after: scoreLabels(afterMatches, target.list.categories, target.list.exceptions, photos, seen) },
+      labels: Object.keys(reported).length === 0 ? null : pair(reported),
       labelGroups,
-      labelParts: Object.keys(seen).length === 0 ? null : (() => {
-        const parts = labelParts(seen);
-        const both = (part: Labels) => ({ before: scoreLabels(matches, inUse, list.exceptions, photos, part), after: scoreLabels(afterMatches, target.list.categories, target.list.exceptions, photos, part) });
-        return { random: both(parts.random), a: both(parts.a), b: both(parts.b) };
+      labelParts: Object.keys(reported).length === 0 ? null : (() => {
+        const parts = labelParts(reported);
+        return { random: pair(parts.random), a: pair(parts.a), b: pair(parts.b) };
       })(),
-      edge: Object.keys(seen).length === 0 ? null : edgeScores(afterCounts, seen),
+      edge: Object.keys(reported).length === 0 ? null : edgeScores(afterCounts, reported),
+      holdout: request.holdout,
+      agent: Object.keys(agentSeen).length === 0 ? null : { all: pair(agentSeen), random: pair(labelParts(agentSeen).random) },
+      both: Object.keys(agentSeen).length + Object.keys(reported).length === 0 ? null : pair(bothLabels(agentSeen, reported)),
+      edgeBoth: Object.keys(agentSeen).length + Object.keys(reported).length === 0 ? null : edgeScores(afterCounts, bothLabels(agentSeen, reported)),
     };
     await writeFile(out, 'result.json', JSON.stringify(result, null, 2));
     if (request.apply) {
@@ -1440,6 +1477,24 @@ export function AxesPage() {
   // The labels with near-duplicates' copied in (withDuplicates): what the scores, the edges and the samples count; the
   // labelling screen and Label again use the labeller's own.
   const seen = useMemo(() => withDuplicates(labels, moments), [labels, moments]);
+  // The agent's labels (2026-11-27), given through the lab, kept apart: the user's stay the reference.
+  const [agentLabels, setAgentLabels] = useState<Labels>(() => {
+    try {
+      return readLabels(localStorage.getItem(AGENT_LABELS_KEY));
+    } catch (error) {
+      console.warn('Photo Cleaner: the agent’s labels kept in this browser couldn’t be read; they start afresh', error);
+      return {};
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(AGENT_LABELS_KEY, saveLabels(agentLabels));
+    } catch (error) {
+      setSaveProblem(`The agent’s labels couldn't be kept in this browser (${String(error)}).`);
+    }
+  }, [agentLabels]);
+  const agentSeen = useMemo(() => withDuplicates(agentLabels, moments), [agentLabels, moments]);
+  const agentText = useMemo(() => agentLine(agentLabels), [agentLabels]);
   const copiedText = useMemo(() => copiedLine(seen), [seen]);
   // The labels scored against suggestions [m] from a list: all of them and the random ones; null with no labels yet.
   const scored = useCallback((m: AxisMatch[] | null, categories: readonly AxisCategory[], exceptions: readonly PairException[]): LabelScorePair | null => {
@@ -1814,6 +1869,7 @@ export function AxesPage() {
               {copiedText && <>{copiedText}. </>}
               {labelText ?? 'Your verdict on a sample of photos (keep, clutter and which kind, unsure), which the lab scores every change against. Random photos, drawn from the whole library, show its precision and recall.'}
             </span>
+            <span className="muted small">{agentText}</span>
           </div>
           {edge && (
             <details className="clutter-edge">

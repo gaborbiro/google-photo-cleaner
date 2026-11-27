@@ -530,10 +530,10 @@ export interface BlindEdit {
 
 /**
  * [labels] with the photos of a blind draw ([keys], numbered from 1) answered as [edits] say, for the user who asked the
- * agent to: random and reviewed stay as they were. Refused, changing nothing, when a number isn't in the draw or a kind
+ * agent to: random and reviewed stay as they were, with [extra] added (random, for the agent's labels of a random draw). Refused, changing nothing, when a number isn't in the draw or a kind
  * can't go with its verdict (unsure has none; keep and clutter take one of their side's kinds, Other or none).
  */
-export function relabelBlind(keys: readonly string[], edits: readonly BlindEdit[], labels: Labels, categories: readonly AxisCategory[]): { labels: Labels } | { problem: string } {
+export function relabelBlind(keys: readonly string[], edits: readonly BlindEdit[], labels: Labels, categories: readonly AxisCategory[], extra: Partial<PhotoLabel> = {}): { labels: Labels } | { problem: string } {
   const problems: string[] = [];
   const next = { ...labels };
   for (const e of edits) {
@@ -548,21 +548,26 @@ export function relabelBlind(keys: readonly string[], edits: readonly BlindEdit[
       continue;
     }
     const old = labels[key];
-    next[key] = { ...(old ?? {}), verdict: e.verdict, kind: e.kind };
+    next[key] = { ...(old ?? {}), ...extra, verdict: e.verdict, kind: e.kind };
   }
   return problems.length > 0 ? { problem: problems.join(' ') } : { labels: next };
 }
 
 /** How many blind draws the page remembers ([rememberBlindDraw]), the latest kept. */
-export const BLIND_DRAWS_KEPT = 10;
+export const BLIND_DRAWS_KEPT = 30;
 
 /**
  * [text] (the page's kept blind draws, in this browser only, never the lab folder) with draw [id]'s photos
  * ([keys], in their numbered order) added, so a later relabel finds them whatever changed since.
  */
-export function rememberBlindDraw(text: string | null, id: string, keys: readonly string[]): string {
+export function rememberBlindDraw(text: string | null, id: string, keys: readonly string[], random = false): string {
   const draws = readBlindDraws(text).filter((d) => d.id !== id);
-  return JSON.stringify([...draws, { id, keys: [...keys] }].slice(-BLIND_DRAWS_KEPT));
+  return JSON.stringify([...draws, { id, keys: [...keys], ...(random ? { random: true } : {}) }].slice(-BLIND_DRAWS_KEPT));
+}
+
+/** Whether draw [id] in [text] was drawn at random from the library ([agentSample] "random"), so its labels count as random. */
+export function isRandomDraw(text: string | null, id: string): boolean {
+  return readBlindDraws(text).find((d) => d.id === id)?.random === true;
 }
 
 /** The photos of blind draw [id] in [text] ([rememberBlindDraw]), or null when it isn't kept (drawn before 2026-11-26, or long ago). */
@@ -570,13 +575,52 @@ export function blindDrawOf(text: string | null, id: string): string[] | null {
   return readBlindDraws(text).find((d) => d.id === id)?.keys ?? null;
 }
 
-function readBlindDraws(text: string | null): { id: string; keys: string[] }[] {
+function readBlindDraws(text: string | null): { id: string; keys: string[]; random?: boolean }[] {
   if (text === null) return [];
   const raw: unknown = JSON.parse(text);
   if (!Array.isArray(raw) || !raw.every((d) => typeof d === 'object' && d !== null && typeof d.id === 'string' && Array.isArray(d.keys) && d.keys.every((k: unknown) => typeof k === 'string'))) {
     throw new Error('The blind draws kept in this browser aren’t a list of { id, keys }');
   }
-  return raw as { id: string; keys: string[] }[];
+  return raw as { id: string; keys: string[]; random?: boolean }[];
+}
+
+/**
+ * Photos for the agent to label (2026-11-27), none it has labelled ([agent]), only photos that may be trashed, in an
+ * order fixed by [seed]. "random": any photo of the library, those the user labelled too (skipping them would leave
+ * out the close calls they labelled), for honest precision and recall. "edge": each clutter category's and form's
+ * [EDGE_SIZE] riskiest and its just missed, where tuning happens. At most [size].
+ */
+export function agentSample(matches: AxisMatch[], counts: AxisCounts, photos: Map<string, ClutterPhoto>, agent: Labels, kind: 'random' | 'edge', size: number, seed: string): string[] {
+  const open = (key: string) => {
+    const p = photos.get(key);
+    return p !== undefined && p.eligible && !p.approved && agent[key] === undefined;
+  };
+  const next = random(hash(seed));
+  if (kind === 'random') return shuffled(matches.map((m) => m.mediaKey).filter(open), next).slice(0, size);
+  const chosen = new Set<string>();
+  for (const c of [...counts.forms, ...counts.clutter]) {
+    for (const p of riskiest(c.trashable)) if (open(p.mediaKey)) chosen.add(p.mediaKey);
+    for (const p of c.justMissed.slice(0, SAMPLE_SIZES.justMissed)) if (open(p.mediaKey)) chosen.add(p.mediaKey);
+  }
+  return shuffled([...chosen], next).slice(0, size);
+}
+
+/** [labels] without those drawn at random: what the lab reports while the user's random labels are held back to check the tuning with. */
+export function withoutRandom(labels: Labels): Labels {
+  return Object.fromEntries(Object.entries(labels).filter(([, l]) => l.random !== true));
+}
+
+/** [agent] and [user] together, the user's answer where both labelled a photo: what tuning is measured against. */
+export function bothLabels(agent: Labels, user: Labels): Labels {
+  return { ...agent, ...user };
+}
+
+/** The page's line on the agent's labels, kept apart from the user's. */
+export function agentLine(agent: Labels): string {
+  const all = Object.values(agent);
+  if (all.length === 0) return 'The agent hasn’t labelled any photos.';
+  const random = all.filter((l) => l.random === true).length;
+  return `The agent’s labels: ${all.length.toLocaleString()}, ${random.toLocaleString()} of them random. Kept apart from yours; the lab scores them on their own.`;
 }
 
 /** A whole number for [text], the same every time (FNV-1a). */

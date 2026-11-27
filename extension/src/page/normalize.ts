@@ -25,6 +25,8 @@ export interface LibraryItemDto {
   takenAtMs: number;
   /** The time zone the photo was taken in, as an offset from UTC in milliseconds; null when unknown ([offsetOrNull]). */
   takenOffsetMs: number | null;
+  /** Whether the photo comes with a location, and where in the field ([locationFieldOf]); never the location itself. */
+  locationField: LocationField | null;
   uploadedAtMs: number | null;
   mediaType: MediaType | null;
   isFavourite: boolean | null;
@@ -35,6 +37,12 @@ export interface LibraryItemDto {
   height: number | null;
   thumbUrl: string | null;
 }
+
+/**
+ * What a library row's location field holds, without its values: COORDINATES where GPTK reads them
+ * ([1][0] holds a number), ELSEWHERE (numbers only in another part of the field), EMPTY (no numbers).
+ */
+export type LocationField = 'COORDINATES' | 'ELSEWHERE' | 'EMPTY';
 
 export interface LibraryPageDto {
   items: LibraryItemDto[];
@@ -77,6 +85,8 @@ const FAVOURITE_EXT = 163238866;
 const DURATION_EXT = 76647426;
 const ALBUM_EXT = 72930366;
 const NOT_OWNED_FLAG = 27;
+/** The details field GPTK reads a photo's location from (geoLocation: coordinates at [1][0], place name at [1][4]). */
+const LOCATION_EXT = 129168200;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -213,6 +223,26 @@ function offsetOrNull(value: unknown): number | null {
   return typeof value === 'number' && Number.isInteger(value) && Math.abs(value) <= MAX_OFFSET_MS ? value : null;
 }
 
+/** Whether [value] is, or holds within a few levels, a finite number. */
+function holdsNumber(value: unknown, depth = 0): boolean {
+  if (typeof value === 'number') return Number.isFinite(value);
+  return Array.isArray(value) && depth < 6 && value.some((v) => holdsNumber(v, depth + 1));
+}
+
+/**
+ * Whether a photo comes with a location ([LocationField]), from its details' location field; null when
+ * the field is missing or of another form. Only whether: no value is kept, so nothing says where the
+ * photo was taken. Read to count how many photos have one (2026-11-27), before trips might use it; like
+ * the time zone, it never fails the scan.
+ */
+function locationFieldOf(ext: Record<string, unknown>): LocationField | null {
+  const field = ext[LOCATION_EXT];
+  if (!Array.isArray(field)) return null;
+  const where = field[1];
+  if (Array.isArray(where) && holdsNumber(where[0])) return 'COORDINATES';
+  return holdsNumber(field) ? 'ELSEWHERE' : 'EMPTY';
+}
+
 function requireTimestamp(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) throw protocol('Item without a taken timestamp');
   return value;
@@ -274,6 +304,7 @@ function libraryItem(raw: unknown[], parsed: { mediaKey?: unknown; dedupKey?: un
     dedupKey: requireKey(parsed.dedupKey, DEDUP_KEY, 'dedupKey'),
     takenAtMs: requireTimestamp(parsed.timestamp),
     takenOffsetMs: within([4], () => offsetOrNull(raw[4])),
+    locationField: within([raw.length - 1, String(LOCATION_EXT)], () => locationFieldOf(ext)),
     uploadedAtMs: numberOrNull(parsed.creationTimestamp),
     mediaType: mediaTypeOf(ext),
     isFavourite: favouriteOf(ext),

@@ -16,7 +16,8 @@
 // and of what, changes over the years (a 2008 camera isn't a 2024 phone; travelling more, or less, at some
 // times of life). It is the median of the days' shares, so the trips themselves don't raise it.
 
-import { count } from '../shared/format';
+import { count, n } from '../shared/format';
+import type { LocationField } from '../scan/model';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -284,4 +285,48 @@ export function tripsLine(trips: Trips, settings: TripSettings): string {
   const days = trips.trips.reduce((sum, t) => sum + t.lastDay - t.firstDay + 1, 0);
   const photos = trips.trips.reduce((sum, t) => sum + t.photos, 0);
   return `${count(trips.trips.length, 'trip', 'trips')} over ${count(days, 'day', 'days')}, ${count(photos, 'photo', 'photos')}`;
+}
+
+/** How many photos come with a location ([LocationField]): the check before trips might use where photos were taken. */
+export interface LocationCoverage {
+  photos: number;
+  coordinates: number;
+  /** Numbers elsewhere in the location field, not where coordinates are read. */
+  elsewhere: number;
+  /** Scanned before locations were read. */
+  unknown: number;
+  /** Each year with photos, oldest first, by the calendar where they were taken. */
+  years: { year: number; photos: number; coordinates: number }[];
+}
+
+export function locationCoverage(photos: Iterable<{ takenAtMs: number; takenOffsetMs: number | null; locationField: LocationField | null }>): LocationCoverage {
+  const c: LocationCoverage = { photos: 0, coordinates: 0, elsewhere: 0, unknown: 0, years: [] };
+  const years = new Map<number, { year: number; photos: number; coordinates: number }>();
+  for (const photo of photos) {
+    c.photos++;
+    if (photo.locationField === 'COORDINATES') c.coordinates++;
+    else if (photo.locationField === 'ELSEWHERE') c.elsewhere++;
+    else if (photo.locationField === null) c.unknown++;
+    const year = new Date(tripDayOf(photo, 0) * DAY_MS).getUTCFullYear();
+    let y = years.get(year);
+    if (!y) years.set(year, (y = { year, photos: 0, coordinates: 0 }));
+    y.photos++;
+    if (photo.locationField === 'COORDINATES') y.coordinates++;
+  }
+  c.years = [...years.values()].sort((a, b) => a.year - b.year);
+  return c;
+}
+
+const percent = (part: number, whole: number) => `${whole === 0 ? 0 : Math.round((part / whole) * 1000) / 10}%`;
+
+/**
+ * What [locationCoverage] found, in lines: "Locations: 1,234 of 5,678 photos (21.7%) come with one",
+ * numbers elsewhere in the field, photos to scan again, and "By year: 2008 0% of 512 · …".
+ */
+export function locationLines(c: LocationCoverage): string[] {
+  const lines = [`Locations: ${n(c.coordinates)} of ${count(c.photos, 'photo', 'photos')} (${percent(c.coordinates, c.photos)}) come with one`];
+  if (c.elsewhere > 0) lines.push(`${count(c.elsewhere, 'photo has', 'photos have')} numbers elsewhere in the location field, not where coordinates are read`);
+  if (c.unknown > 0) lines.push(`${count(c.unknown, 'photo was', 'photos were')} scanned before locations were read: scan again to count them`);
+  if (c.years.length > 0) lines.push(`By year: ${c.years.map((y) => `${y.year} ${percent(y.coordinates, y.photos)} of ${n(y.photos)}`).join(' · ')}`);
+  return lines;
 }

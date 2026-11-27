@@ -95,7 +95,7 @@ import { edgeLines, edgeScores, kindGuesses, labelExamples, labelLine, labelPart
 import { LAB_SHEET_MAX, labCategoryLines, labRefusal, labReviewIds, labTarget, readLabRequest, type LabMoveGroup, type LabRequest, type LabResult } from '../search/clutterLab';
 import { matchLibrary, tripRuleRows, withTripRule, withTrips, type TripRuleRow } from '../search/clutterTrips';
 import type { LibraryPhoto } from '../search/searchModel';
-import { tripSettingsProblem, tripsLine, type TripReason, type TripSettings } from '../search/trips';
+import { locationCoverage, locationLines, tripSettingsProblem, tripsLine, type TripReason, type TripSettings } from '../search/trips';
 import { searchDeps } from '../search/session';
 import { accountLabel } from '../shared/jobView';
 import { extensionVersion, openPhotos, useAccount } from '../ui/hooks';
@@ -909,6 +909,8 @@ export function AxesPage() {
   const matched = useMemo(() => (worked && rows ? matchLibrary(rows, worked.scored, worked.overlap, settings, worked.photos) : null), [worked, rows, settings]);
   const matches = matched?.matches ?? null;
   const tripsText = matched ? tripsLine(matched.trips, settings.trips) : null;
+  // How many photos come with a location (only whether, never where): the check before trips might use them.
+  const locationText = useMemo(() => (worked ? locationLines(locationCoverage(worked.photos.values())) : null), [worked]);
   const counts = useMemo(() => (worked && matches ? countAxes(matches, inUse, list.exceptions, worked.photos, settings) : null), [worked, matches, inUse, list.exceptions, settings]);
   const pairs = useMemo(() => (matches ? pairRows(matches, inUse, list.exceptions) : []), [matches, inUse, list.exceptions]);
   const preview: Preview = useCallback((thumbUrl: string, sizePx: number) => deps!.preview(thumbUrl, sizePx), [deps]);
@@ -1661,6 +1663,7 @@ export function AxesPage() {
             On a day spent away (a keeper day: many photos of views, sights, museums or nature, far more than usual around then; or a time zone rarely used around
             then), the clutter categories below are held back: kept, or offered only when clutter is further ahead. Trips only hold clutter back, never add any.
           </p>
+          {locationText !== null && locationText.map((line) => <p key={line} className="muted small">{line}</p>)}
           {cardSettings.trips.on && (
             <>
               <div className="row">

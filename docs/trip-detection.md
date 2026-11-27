@@ -12,6 +12,17 @@ Findings of an investigation (2026-11-26). No new requests were sent to Google.
 - The developer page's Settings card has a Trips section: on/off, every number, and each clutter category's
   rule. Save shows what a change does, and the precision and recall at the top of Results give the cost.
 
+**Checking locations (2026-11-27).** Trial runs showed that keeper days count a day out in one's own city
+(a Saturday at a Lisbon viewpoint, a London day with a few views) as a trip. A photo's location would tell
+these apart, so the user agreed to first check whether Google sends locations with the library listing. The
+scan now reads only *whether* each row's location field (`129168200`) holds coordinates: COORDINATES (a number
+at `[1][0]`, where GPTK reads them), ELSEWHERE (numbers only in another part of the field), or EMPTY. This is
+`locationField` in `page/normalize.ts` and `scan/model.ts`. No value is kept, logged or passed on. After a
+rescan, the developer page's Trips section shows how many photos have one, year by year
+(`locationCoverage` in `search/trips.ts`). Nothing uses it yet. If the listing carries locations for enough
+photos, the plan is for the scan to keep, per photo, only "taken far from your usual place" (coordinates in
+memory only), and for trips to use that first.
+
 **Known gaps:**
 - A photo held back by a trip shows among its category's "just missed", as if it were too close.
 - A single photo's score breakdown, and the buffs in a tab of finds, don't take trips into account.

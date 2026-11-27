@@ -6,6 +6,8 @@ import {
   AT_HOME,
   AWAY_CATEGORIES,
   findTrips,
+  locationCoverage,
+  locationLines,
   STARTING_TRIP_SETTINGS,
   suggestsAway,
   suggestsTravel,
@@ -187,5 +189,29 @@ describe('what suggests being away', () => {
     for (const d of AT_HOME) expect(awayDescriptions, d).toContain(d);
     const all = AXIS_LIST.categories.flatMap((c) => c.descriptions);
     for (const d of TRAVEL_DESCRIPTIONS) expect(all, d).toContain(d);
+  });
+});
+
+describe('how many photos come with a location', () => {
+  it('counts them, by year where they were taken, and those to scan again', () => {
+    const at = (y: number, field: 'COORDINATES' | 'ELSEWHERE' | 'EMPTY' | null, offset: number | null = 0) => ({
+      takenAtMs: offset === null ? new Date(y, 5, 1, 12).getTime() : Date.UTC(y, 5, 1, 12),
+      takenOffsetMs: offset,
+      locationField: field,
+    });
+    // New Year's Eve at 23:00 in Tokyo is already the new year there; by UTC it would still be the old one.
+    const tokyoNewYear = { takenAtMs: Date.UTC(2019, 11, 31, 15, 30), takenOffsetMs: 9 * HOUR, locationField: 'COORDINATES' as const };
+    const coverage = locationCoverage([at(2008, 'EMPTY'), at(2008, 'EMPTY', null), at(2019, 'COORDINATES'), at(2019, 'ELSEWHERE'), at(2019, null), tokyoNewYear]);
+    expect(coverage).toEqual({
+      photos: 6, coordinates: 2, elsewhere: 1, unknown: 1,
+      years: [{ year: 2008, photos: 2, coordinates: 0 }, { year: 2019, photos: 3, coordinates: 1 }, { year: 2020, photos: 1, coordinates: 1 }],
+    });
+    expect(locationLines(coverage)).toEqual([
+      'Locations: 2 of 6 photos (33.3%) come with one',
+      '1 photo has numbers elsewhere in the location field, not where coordinates are read',
+      '1 photo was scanned before locations were read: scan again to count them',
+      'By year: 2008 0% of 2 · 2019 33.3% of 3 · 2020 100% of 1',
+    ]);
+    expect(locationLines(locationCoverage([]))).toEqual(['Locations: 0 of 0 photos (0%) come with one']);
   });
 });

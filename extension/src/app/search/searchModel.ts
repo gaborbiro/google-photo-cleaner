@@ -12,6 +12,7 @@ import { previewProblem } from '../shared/googleProblems';
 import { PhotoSize, type SizeMemory, type SizeStep } from '../shared/photoSize';
 import { ViewRotations } from '../shared/viewRotation';
 import type { ProtectionChoices } from '../shared/preferences';
+import type { LocationField } from '../scan/model';
 import { rankSearch, type SearchHit } from './rules';
 
 /** The result sizes − and + step through; 160 px at first. */
@@ -30,6 +31,8 @@ export interface LibraryPhoto {
   takenAtMs: number;
   /** The time zone it was taken in, as an offset from UTC in milliseconds; null when unknown. */
   takenOffsetMs: number | null;
+  /** Whether Google sent a location with it (never the location); null when unknown. */
+  locationField: LocationField | null;
   thumbUrl: string | null;
   vector: Float32Array;
   eligible: boolean;

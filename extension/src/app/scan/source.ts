@@ -114,6 +114,7 @@ export class OpPhotosSource implements PhotosSource, AnalysisSource {
         dedupKey: i.dedupKey,
         takenAtMs: i.takenAtMs,
         takenOffsetMs: i.takenOffsetMs,
+        locationField: i.locationField,
         mediaType: i.mediaType,
         isFavourite: i.isFavourite,
         isArchived: i.isArchived,

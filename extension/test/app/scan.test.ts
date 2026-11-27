@@ -37,6 +37,15 @@ describe('time zones in the scan', () => {
     const items = (await store.snapshot(run.id)).items;
     expect(Object.fromEntries(items.map((i) => [i.mediaKey, i.takenOffsetMs]))).toEqual({ 'lib-0': -28_800_000, 'lib-1': null });
   });
+
+  it('keeps whether each photo came with a location; photos saved before it was read are unknown', async () => {
+    const store = newStore();
+    const run = await store.createRun('account-a', NOW);
+    const { locationField: _, ...older } = fakeItem(1);
+    await store.savePage(run.id, { phase: 'LIBRARY', entries: [{ ...fakeItem(0), locationField: 'COORDINATES' }, older as unknown as InventoryItem] }, null);
+    const items = (await store.snapshot(run.id)).items;
+    expect(Object.fromEntries(items.map((i) => [i.mediaKey, i.locationField]))).toEqual({ 'lib-0': 'COORDINATES', 'lib-1': null });
+  });
 });
 
 describe('library scan', () => {

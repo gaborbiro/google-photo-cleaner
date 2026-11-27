@@ -293,7 +293,8 @@ describe('clutter by subject and setting', () => {
     expect(AXIS_LIST.categories.every((c) => c.kind === kindOf(c.verdict))).toBe(true);
     // 2026-11-23: Everyday objects folded into Things to buy; Close-up, no clear place added; paper clutter in keep settings.
     // 2026-11-26: Accidental shots a form in a Quality check against Intended photos; Architecture and interiors added.
-    expect(axisListSummary(AXIS_LIST)).toBe('35 subjects, 14 settings, 4 forms in 2 checks and 1 baseline, 40 exceptions');
+    // 2026-11-27: Documents in a museum no longer an exception (a cuneiform tablet is an exhibit).
+    expect(axisListSummary(AXIS_LIST)).toBe('35 subjects, 14 settings, 4 forms in 2 checks and 1 baseline, 39 exceptions');
     // Each exception names a clutter subject and a keep setting of the list.
     const byId = new Map(AXIS_LIST.categories.map((c) => [c.id, c]));
     expect(AXIS_LIST.exceptions.every((e) => byId.get(e.subject)?.axis === 'subject' && byId.get(e.setting)?.axis === 'setting' && byId.get(e.setting)?.verdict === 'keep')).toBe(true);

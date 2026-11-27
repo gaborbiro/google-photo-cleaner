@@ -1236,9 +1236,12 @@ export function AxesPage() {
     if (moved.length > 0) await writeFile(out, 'moves.txt', reviewText(`What ${request.id} moves`, afterLine, moved));
     // The labelled photos behind the scores, with the change: offered though kept, and clutter missed, by kind (most first).
     const labelGroups: LabMoveGroup[] = [];
-    if (request.labelSheets && Object.keys(reported).length > 0) {
-      const examples = labelExamples(afterMatches, target.list.categories, target.list.exceptions, photos, reported);
+    // Both labellers' (the user's answer where both labelled a photo), as tuning is measured against both (2026-11-27).
+    const sheetLabels = bothLabels(agentSeen, reported);
+    if (request.labelSheets && Object.keys(sheetLabels).length > 0) {
+      const examples = labelExamples(afterMatches, target.list.categories, target.list.exceptions, photos, sheetLabels);
       const kindName = (kind: string) => target.list.categories.find((c) => c.id === kind)?.label ?? (kind === OTHER_KIND ? 'kind missing' : 'kind unspecified');
+      const numbered: string[] = [];
       const sheets = [
         { key: 'label-wrong', title: 'Offered, labelled keep', keys: examples.wrong },
         ...Object.entries(examples.missed).sort((a, b) => b[1].length - a[1].length).map(([kind, keys]) => ({ key: `label-missed-${kind}`, title: `Missed: ${kindName(kind)}`, keys })),
@@ -1255,9 +1258,12 @@ export function AxesPage() {
           looked.push({ number: num, sample: s.title, caption: '', breakdown: axisBreakdown(afterRows.get(k)!, afterWorked.scored, afterWorked.overlap, afterSettings, target.list.exceptions, SIDE_ROWS) });
         }
         await writeFile(out, `${s.key}.png`, await contactSheet(sheet));
+        numbered.push(...shown.map((x) => x.key));
         labelGroups.push({ key: s.key, title: s.title, sheet: `${s.key}.png`, photos: shown.map((x) => ({ number: x.number, caption: '' })), total: s.keys.length });
       }
       if (looked.length > 0) await writeFile(out, 'labels.txt', reviewText(`Labelled photos ${request.id} gets wrong or misses`, afterLine, looked));
+      // Kept like a blind draw, as "<id>-labels": its numbers can then be relabelled or opened (2026-11-27).
+      localStorage.setItem(BLIND_DRAWS_KEY, rememberBlindDraw(localStorage.getItem(BLIND_DRAWS_KEY), `${request.id}-labels`, numbered));
     }
     // New answers for an earlier blind draw's photos, by number, which the user asked the agent to give: by the draw
     // kept in this browser, or drawn again when it is exactly as recorded (drawn before draws were kept).
@@ -1304,6 +1310,15 @@ export function AxesPage() {
         await writeFile(out, `zoom-${String(page).padStart(2, '0')}.png`, await contactSheet(sheet, size, ZOOM_COLUMNS));
       }
       notes.push(`Drew ${numbers.length} photos of ${request.zoom.from} at ${size} px.`);
+    }
+    // One photo of a draw opened in Google Photos, in a new tab, for the user to find it (2026-11-27).
+    if (request.open) {
+      const keys = await drawnKeys(request.open.from);
+      if (typeof keys === 'string') return refuse([`"open": ${keys}`]);
+      const key = keys[request.open.number - 1];
+      if (key === undefined) return refuse([`"open": #${request.open.number} isn’t in the draw of ${keys.length}.`]);
+      await chrome.tabs.create({ url: `https://photos.google.com/photo/${key}` });
+      notes.push(`Opened #${request.open.number} of ${request.open.from} in Google Photos.`);
     }
     if (request.relabel) {
       const from = request.relabel.from;

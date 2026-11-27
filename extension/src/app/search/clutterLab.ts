@@ -27,6 +27,8 @@ import type { BlindEdit, EdgeScore, LabelScores } from './clutterLabels';
  * [draw]: photos for the agent to label (clutterLabels.ts agentSample), none it labelled yet: [kind] "random" from the
  * whole library or "edge" from each category's edge, as numbered sheets draw-NN.png; no answers, no keys. Null for none.
  * [agentLabel]: the agent's answers for a draw ([from]) by number, kept apart from the user's labels. Null for none.
+ * [open]: open photo [number] of a draw (blind, the agent's, or a label sheet's "<id>-labels") in Google Photos, for the
+ * user to find it there; the key goes only to the browser. Null for none.
  * [holdout]: leave the user's random labels out of everything the result says, so tuning can't be fitted to them.
  */
 export interface LabRequest {
@@ -44,6 +46,7 @@ export interface LabRequest {
   draw: { kind: 'random' | 'edge'; size: number } | null;
   agentLabel: { from: string; labels: BlindEdit[] } | null;
   holdout: boolean;
+  open: { from: string; number: number } | null;
 }
 
 /** [text] (request.json) as a request, or why it can't be one, as the result file says it. */
@@ -66,6 +69,10 @@ export function readLabRequest(text: string): { request: LabRequest } | { proble
   const draw = r.draw as Record<string, unknown> | null | undefined;
   if (draw !== undefined && draw !== null && (typeof draw !== 'object' || (draw.kind !== 'random' && draw.kind !== 'edge') || !Number.isInteger(draw.size) || (draw.size as number) < 1 || (draw.size as number) > BLIND_MAX)) {
     return { problem: `"draw" must be { "kind": "random" or "edge", "size": 1 to ${BLIND_MAX} }` };
+  }
+  const open = r.open as Record<string, unknown> | null | undefined;
+  if (open !== undefined && open !== null && (typeof open !== 'object' || typeof open.from !== 'string' || !/^[\w.-]+$/.test(open.from) || !Number.isInteger(open.number) || (open.number as number) < 1)) {
+    return { problem: '"open" must be { "from": the id of a draw, "number": its number on the sheet }' };
   }
   const agentLabel = r.agentLabel === undefined || r.agentLabel === null ? null : readRelabel(r.agentLabel, 'agentLabel');
   if (typeof agentLabel === 'string') return { problem: agentLabel };
@@ -93,6 +100,7 @@ export function readLabRequest(text: string): { request: LabRequest } | { proble
       draw: draw ? { kind: draw.kind as 'random' | 'edge', size: draw.size as number } : null,
       agentLabel,
       holdout: r.holdout === true,
+      open: open ? { from: open.from as string, number: open.number as number } : null,
     },
   };
 }

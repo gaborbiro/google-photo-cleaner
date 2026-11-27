@@ -170,7 +170,8 @@ folder `lab/<id>/` already has a `result.json` is done and is not run again.
 - `review` (optional): category ids, or `"all"`, to save review files for, with the change.
 - `labelSheets` (optional, default false): contact sheets of the labelled photos the change offers though
   they're labelled keep (`label-wrong.png`), and of the labelled clutter it misses, by kind
-  (`label-missed-<kind>.png`), with their scores in `labels.txt`.
+  (`label-missed-<kind>.png`), with their scores in `labels.txt`. By both labellers' labels (the user's answer where
+  both labelled a photo), without the user's random ones under `holdout`.
 - `blind` (optional, default 0, at most 500): that many labelled photos, drawn the same way for the same `id`,
   as numbered sheets `blind-01.png`… for the agent to label without seeing the answers. The user's answers
   (verdict, kind, random, and what the list offers it in) are in `blind-answers.json` by number, never a photo
@@ -193,6 +194,9 @@ folder `lab/<id>/` already has a `result.json` is done and is not run again.
 - `agentLabel` (optional): `{ "from": "<a draw's id>", "labels": [...] }`, as `relabel`, saves the agent's
   answers by number in a store of its own, apart from the user's labels, which stay the reference. A random
   draw's answers count as random. The page says how many the agent has labelled.
+- `open` (optional): `{ "from": "<a draw's id>", "number": 2 }` opens that photo in Google Photos in a new tab, for
+  the user to find it there. A draw is a blind one, the agent's, or a run's label sheets, kept as `<id>-labels`
+  (which `relabel` takes too). The key goes only to the browser, never to a file.
 - `holdout` (optional, default false): leaves the user's random labels out of everything the result says
   (`labels`, `labelParts`, `edge`, `both`, the label sheets and blind draws), so the list can't be tuned to them.
   Tuning runs with it on; a run with it off, at the end, checks the tuning on them.

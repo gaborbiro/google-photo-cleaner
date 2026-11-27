@@ -7,8 +7,8 @@ const cat = (id: string, axis: 'subject' | 'setting', verdict: 'clutter' | 'keep
 
 describe('the lab folder: requests an agent writes for the developer page', () => {
   it('reads a request, with what it leaves out kept as it is', () => {
-    expect(readLabRequest('{"id":"r1"}')).toEqual({ request: { id: 'r1', list: null, scoring: null, settings: null, apply: false, review: [], labelSheets: false, blind: 0, relabel: null, zoom: null, exportList: false, draw: null, agentLabel: null, holdout: false } });
-    const full = { id: 'r2', scoring: 'raw', settings: { margins: { screenshots: 0.03 } }, apply: true, review: 'all', labelSheets: true, blind: 40, relabel: { from: 'bl05', labels: [{ number: 3, verdict: 'unsure', kind: null }, { number: 82, verdict: 'clutter', kind: 'other' }] }, zoom: { from: 'bl05', numbers: [90, 7], size: 512 }, exportList: true, draw: { kind: 'edge', size: 200 }, agentLabel: { from: 'ag01', labels: [{ number: 1, verdict: 'keep', kind: 'people' }] }, holdout: true, list: AXIS_LIST };
+    expect(readLabRequest('{"id":"r1"}')).toEqual({ request: { id: 'r1', list: null, scoring: null, settings: null, apply: false, review: [], labelSheets: false, blind: 0, relabel: null, zoom: null, exportList: false, draw: null, agentLabel: null, holdout: false, open: null } });
+    const full = { id: 'r2', scoring: 'raw', settings: { margins: { screenshots: 0.03 } }, apply: true, review: 'all', labelSheets: true, blind: 40, relabel: { from: 'bl05', labels: [{ number: 3, verdict: 'unsure', kind: null }, { number: 82, verdict: 'clutter', kind: 'other' }] }, zoom: { from: 'bl05', numbers: [90, 7], size: 512 }, exportList: true, draw: { kind: 'edge', size: 200 }, agentLabel: { from: 'ag01', labels: [{ number: 1, verdict: 'keep', kind: 'people' }] }, holdout: true, open: { from: 'tn05-labels', number: 2 }, list: AXIS_LIST };
     expect(readLabRequest(JSON.stringify(full))).toEqual({ request: full });
   });
 
@@ -23,6 +23,9 @@ describe('the lab folder: requests an agent writes for the developer page', () =
     expect(problem('{"id":"r","labelSheets":1}')).toBe('"labelSheets" must be true or false');
     expect(problem('{"id":"r","exportList":"yes"}')).toBe('"exportList" must be true or false');
     expect(problem('{"id":"r","holdout":1}')).toBe('"holdout" must be true or false');
+    const open = '"open" must be { "from": the id of a draw, "number": its number on the sheet }';
+    expect(problem('{"id":"r","open":{"from":"tn05-labels","number":0}}')).toBe(open);
+    expect(problem('{"id":"r","open":{"from":"../x","number":1}}')).toBe(open);
     const draw = '"draw" must be { "kind": "random" or "edge", "size": 1 to 500 }';
     expect(problem('{"id":"r","draw":{"kind":"near","size":10}}')).toBe(draw);
     expect(problem('{"id":"r","draw":{"kind":"random","size":0}}')).toBe(draw);

@@ -180,6 +180,10 @@ export const AXIS_LIST: AxisList = {
       'a person eating or drinking', 'a selfie with a drink or food', 'friends at a table in a cafe or restaurant', 'a person sitting alone at a cafe table',
       'a person sitting on a train or bus', 'a person posing next to a car',
       'friends working together', 'a person working',
+      // 2026-11-27 (lab tn01–tn05, against both labellers): a school reunion's classroom went to Whiteboards, a selfie
+      // in front of a shop and a funny hat in a shop to Products. Not "people relaxing in a living room" or "a person
+      // cooking in a kitchen": they kept 45 unlabelled rooms, mostly flat viewings.
+      'people sitting in a classroom', 'a crowd of people at a school event', 'a selfie in front of a shop', 'a person wearing a funny hat',
     ]),
     // "A child using a tablet or computer": children at computers went to Photos of screens. "In a shopping trolley" (lab e03): to Products.
     subject('children', 'Children', 'keep', [
@@ -202,9 +206,14 @@ export const AXIS_LIST: AxisList = {
     subject('landmarks', 'Monuments and art', 'keep', [
       'a historic monument or statue', 'art in a museum', 'a sculpture', 'a painted ceiling or fresco', 'stained glass windows', 'street art or a mural', 'a historic object on display',
     ]),
-    subject('hobbies', 'Hobbies and things made', 'keep', ['a handmade craft project', 'knitting or sewing', 'a painting or drawing in progress', 'a Lego or model build', 'a musical instrument', 'a board game being played']),
+    subject('hobbies', 'Hobbies and things made', 'keep', ['a handmade craft project', 'knitting or sewing', 'a painting or drawing in progress', 'a Lego or model build', 'a musical instrument', 'a board game being played',
+      // 2026-11-27: soldering at a desk and a painted Gundam went to Things to buy, sell or show.
+      'a person soldering or building electronics', 'a painted model figure or toy robot']),
     subject('memories', 'Old photos and keepsakes', 'keep', [
       'a scanned old photograph', 'an old printed photo', 'a handwritten letter from family', 'an old paper document', 'an ultrasound scan picture', 'a page of an old photo album', 'a framed family photo',
+      // 2026-11-27: a certificate and an old ID portrait went to Documents, a framed collage of tickets to Things to show.
+      // Not "a printed invitation": a reunion invitation is clutter (the user).
+      'a framed certificate or diploma', 'a framed collection of tickets and souvenirs', 'an old portrait photo of a young person',
     ]),
     // Neutral (lab e01): as clutter it took meals with friends, a pizza night, cocktails with a view.
     subject('food', 'Food and drink', 'neutral', [
@@ -235,6 +244,8 @@ export const AXIS_LIST: AxisList = {
     // The stone wall: old walls went to "a damaged wall". The cloister: a cloister corridor nearly went to Accidental shots.
     setting('heritage', 'Museums and historic places', 'keep', [
       'a museum room', 'an ancient building, ruin or stone wall', 'an art gallery', 'inside a cathedral or church', 'a temple, mosque or synagogue', 'a castle or palace', 'a historic old town', 'a cloister or monastery courtyard',
+      // 2026-11-27: a forge's tools and a museum ship's pipes went to Things to buy and Things to fix.
+      'an old workshop or forge in a museum', "a ship's engine room in a museum",
     ]),
     setting('nature', 'Nature', 'keep', ['a beach', 'mountains', 'a forest', 'a lake', 'a garden', 'a river or waterfall', 'the open sea', 'countryside and farmland', 'deep snow in winter', 'a desert', 'a park with trees']),
     setting('occasions', 'Occasions', 'keep', ['a wedding', 'a Christmas celebration', 'a family dinner', 'a graduation', 'a funeral', 'a baby shower', 'a christening or baptism', 'a religious festival']),
@@ -280,9 +291,10 @@ export const AXIS_LIST: AxisList = {
   ],
   // Paper and readings are clutter wherever they are photographed: a receipt on holiday, a ticket at a museum
   // (lab e04: Documents 19 → 51, no new wrong). Not Screen photos: a screen at a concert or a match is a memory.
+  // Not Documents in a museum (2026-11-27): a cuneiform tablet is an exhibit, not paperwork.
   exceptions: ['documents', 'cards', 'receipts', 'readings', 'codes', 'notes', 'tickets', 'whiteboards'].flatMap((subject) =>
     ['travel', 'heritage', 'nature', 'occasions', 'adventures'].map((setting) => ({ subject, setting, verdict: 'clutter' as const })),
-  ),
+  ).filter((e) => !(e.subject === 'documents' && e.setting === 'heritage')),
 };
 
 /** What a subject, or a setting, needs to count: its score at least [minScore], its lead over the next of its axis at least [margin]; less is too close. */

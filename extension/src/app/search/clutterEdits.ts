@@ -18,7 +18,7 @@ export interface DraftCategory {
   label: string;
   axis: Axis;
   verdict: Verdict;
-  /** A form's check ([AxisCategory.check]); null for a subject, setting or baseline. Kept while it is moved to another axis and back. */
+  /** A form's check ([AxisCategory.check]); null for a subject or setting. Kept while it is moved to another axis and back. */
   check: string | null;
   descriptions: DraftDescription[];
 }
@@ -116,7 +116,7 @@ export function renameCategory(draft: Draft, id: string, label: string): Draft {
   return changed(draft, id, (c) => ({ ...c, label }));
 }
 
-/** A draft's category made [axis]: what a photo is of, where it is, what kind of image, or a baseline. A verdict the axis can't have is named at Save ([draftProblems]). */
+/** A draft's category made [axis]: what a photo is of, where it is, or what kind of image. A verdict the axis can't have is named at Save ([draftProblems]). */
 export function setAxis(draft: Draft, id: string, axis: Axis): Draft {
   return changed(draft, id, (c) => ({ ...c, axis, check: axis === 'form' && c.check === null ? firstCheck(draft) : c.check }));
 }
@@ -138,25 +138,24 @@ export function draftChecks(draft: Draft): string[] {
   return [...new Set(draft.filter((c) => c.axis === 'form').map((c) => c.check ?? DEFAULT_CHECK))];
 }
 
-/** The editor's parts: subjects, settings, each check's forms, the baseline. */
-export function draftSections(draft: Draft, headings: Record<'subject' | 'setting' | 'baseline', string>): { key: string; axis: Axis; title: string; categories: DraftCategory[] }[] {
+/** The editor's parts: subjects, settings, each check's forms. */
+export function draftSections(draft: Draft, headings: Record<'subject' | 'setting', string>): { key: string; axis: Axis; title: string; categories: DraftCategory[] }[] {
   const of = (axis: Axis) => draft.filter((c) => c.axis === axis);
   const checks = draftChecks(draft);
   return [
     { key: 'subject', axis: 'subject', title: headings.subject, categories: of('subject') },
     { key: 'setting', axis: 'setting', title: headings.setting, categories: of('setting') },
     ...(checks.length === 0 ? [{ key: 'form', axis: 'form' as const, title: 'Checks: none yet', categories: [] }] : checks.map((check) => ({ key: `check ${check}`, axis: 'form' as const, title: checkTitle(check), categories: of('form').filter((c) => (c.check ?? DEFAULT_CHECK) === check) }))),
-    { key: 'baseline', axis: 'baseline', title: headings.baseline, categories: of('baseline') },
   ];
 }
 
 /**
  * The verdicts a category of [axis] may have. Forms are a system of their own, apart from subjects and
  * settings: a form offers a photo (clutter) or is a counterweight (neutral), and keep means nothing there
- * (2026-11-25). A baseline decides nothing.
+ * (2026-11-25).
  */
 export function verdictsFor(axis: Axis): Verdict[] {
-  return axis === 'form' ? ['clutter', 'neutral'] : axis === 'baseline' ? ['neutral'] : ['clutter', 'keep', 'neutral'];
+  return axis === 'form' ? ['clutter', 'neutral'] : ['clutter', 'keep', 'neutral'];
 }
 
 /** The verdicts to pick from for a category of [axis] that has [current]: those it may have, and [current] too when it may not, so it shows until it is changed ([draftProblems] names it). */
@@ -184,35 +183,6 @@ export function addAxisCategory(draft: Draft, label: string, axis: Axis, verdict
   return last < 0 ? [...draft, category] : [...draft.slice(0, last + 1), category, ...draft.slice(last + 1)];
 }
 
-/** The baseline the floor measures by, when a list has none: "a photo", which is close to every photo. */
-export const BASELINE_DESCRIPTION = 'a photo';
-
-/**
- * [draft] with a baseline, for the floor: a category "Any photo" on the baseline side holding "a photo",
- * moved there from wherever it is in the list. Unchanged when the list already has a baseline.
- */
-export function withBaseline(draft: Draft): Draft {
-  if (draft.some((c) => c.axis === 'baseline')) return draft;
-  const ids = new Set(draft.map((c) => c.id));
-  let id = 'baseline';
-  for (let i = 2; ids.has(id); i++) id = `baseline-${i}`;
-  const same = (d: DraftDescription) => d.text.trim().toLowerCase() === BASELINE_DESCRIPTION;
-  const moved = draft.flatMap((c) => c.descriptions.filter(same));
-  const rest = draft.map((c) => ({ ...c, descriptions: c.descriptions.filter((d) => !same(d)) }));
-  return [...rest, { id, label: 'Any photo', axis: 'baseline', verdict: 'neutral', check: null, descriptions: moved.length > 0 ? [moved[0]!] : [{ text: BASELINE_DESCRIPTION, was: null }] }];
-}
-
-/**
- * Why the floor can't be turned on with [list], as the page says it, or null when it can: the floor reads
- * only categories on the baseline side, so "a photo" elsewhere in the list doesn't count.
- */
-export function floorHint(list: readonly AxisCategory[]): string | null {
-  if (list.some((c) => c.axis === 'baseline')) return null;
-  const holder = list.find((c) => c.descriptions.some((d) => d.trim().toLowerCase() === BASELINE_DESCRIPTION));
-  const where = holder ? `“${BASELINE_DESCRIPTION}” is in ${holder.label}, a ${holder.axis}, where it counts as one of its descriptions. ` : '';
-  return `${where}The floor needs a category on the baseline side (in Edit, Add with “baseline” chosen). “Add the baseline” does it for you${holder ? `, moving “${BASELINE_DESCRIPTION}” there` : ''}.`;
-}
-
 /**
  * What must be put right before [draft] can be saved, as the page says it; none when it can be. Nothing
  * is put right for the user: an empty or repeated description could only be guessed at.
@@ -226,7 +196,6 @@ export function draftProblems(draft: Draft): string[] {
     if (label === '') problems.push('A category has no name.');
     else labels.set(label.toLowerCase(), (labels.get(label.toLowerCase()) ?? 0) + 1);
     if (c.descriptions.length === 0) problems.push(`${label || 'A category'} has no descriptions.`);
-    if (c.axis === 'baseline' && c.verdict !== 'neutral') problems.push(`${label || 'A baseline'} is a baseline, which decides nothing: make it neutral.`);
     if (c.axis === 'form' && (c.check ?? DEFAULT_CHECK).trim() === '') problems.push(`${label || 'A form'} has no check: name the check it is in.`);
     if (c.axis === 'form' && !verdictsFor('form').includes(c.verdict)) problems.push(`${label || 'A form'} is a form, which offers a photo or holds others back, apart from subjects and settings: make it clutter or neutral.`);
     for (const d of c.descriptions) {
@@ -243,7 +212,7 @@ export function draftProblems(draft: Draft): string[] {
   for (const [label, count] of labels) if (count > 1) problems.push(`${count} categories are named “${draft.find((c) => c.label.trim().toLowerCase() === label)!.label.trim()}”.`);
   if (!draft.some((c) => c.axis === 'subject')) problems.push('The list needs at least one subject.');
   if (!draft.some((c) => c.axis === 'setting')) problems.push('The list needs at least one setting.');
-  if (!draft.some((c) => c.verdict === 'clutter' && c.axis !== 'baseline')) problems.push('The list needs at least one clutter category.');
+  if (!draft.some((c) => c.verdict === 'clutter')) problems.push('The list needs at least one clutter category.');
   return problems;
 }
 
@@ -378,7 +347,11 @@ export function tuningEdits(before: AxisTuning, after: AxisTuning, labelOf: (id:
       line(`${axis} minimum lead`, was[axis].margin, now[axis].margin, '');
     }
     line('pooling', was.pooling === 0 ? null : was.pooling, now.pooling === 0 ? null : now.pooling, 'off');
-    line('floor', was.baseline, now.baseline, 'off');
+    line('most votes per pool', was.pooledVotes, now.pooledVotes, '');
+    line('pooling stops at another verdict', was.pooledRuns ? 'on' : 'off', now.pooledRuns ? 'on' : 'off', '');
+    line('keepers close behind keep it', was.keepersCloseBehind ? 'on' : 'off', now.keepersCloseBehind ? 'on' : 'off', '');
+    line('checks offer on their own', was.checksAlone ? 'on' : 'off', now.checksAlone ? 'on' : 'off', '');
+    line('pooling keepers close behind', was.poolKeepers ? 'on' : 'off', now.poolKeepers ? 'on' : 'off', '');
     const onOff = (x: boolean) => (x ? 'on' : 'off');
     const [t, u] = [was.trips, now.trips];
     line('trips', onOff(t.on), onOff(u.on), '');
@@ -400,12 +373,12 @@ export function tuningEdits(before: AxisTuning, after: AxisTuning, labelOf: (id:
 
 /**
  * [current] with the Settings card's fields of [draft]: its scoring, and per scoring the axes' minimum
- * scores and leads, pooling, the floor, trips and their rules. Weights and categories' own minimum leads
+ * scores and leads, pooling and its votes, trips and their rules. Weights and categories' own minimum leads
  * stay as [current] has them, so a buff or the lab applied while the card was being edited is kept.
  */
 export function withCardSettings(current: AxisTuning, draft: AxisTuning): AxisTuning {
   const card = (now: AxisSettings, from: AxisSettings): AxisSettings => ({
-    ...now, subject: from.subject, setting: from.setting, form: from.form, pooling: from.pooling, baseline: from.baseline, trips: from.trips, tripRules: from.tripRules,
+    ...now, subject: from.subject, setting: from.setting, form: from.form, pooling: from.pooling, pooledVotes: from.pooledVotes, pooledRuns: from.pooledRuns, poolKeepers: from.poolKeepers, keepersCloseBehind: from.keepersCloseBehind, checksAlone: from.checksAlone, trips: from.trips, tripRules: from.tripRules,
   });
   return { scoring: draft.scoring, settings: { raw: card(current.settings.raw, draft.settings.raw), evened: card(current.settings.evened, draft.settings.evened) } };
 }
@@ -431,7 +404,7 @@ export function saveAxisList(list: AxisList, shipped: AxisList): string | null {
   return isShipped(list.categories, shipped.categories) && JSON.stringify(list.exceptions) === JSON.stringify(shipped.exceptions) ? null : JSON.stringify(list);
 }
 
-const AXES: readonly Axis[] = ['subject', 'setting', 'form', 'baseline'];
+const AXES: readonly Axis[] = ['subject', 'setting', 'form'];
 
 /**
  * The list the page works with: the one kept in this browser ([text], as [saveAxisList] wrote it), or
@@ -445,6 +418,15 @@ export function readAxisList(text: string | null, shipped: AxisList): { list: Ax
     saved = JSON.parse(text) as Partial<AxisList>;
   } catch (error) {
     return refuse(error instanceof Error ? error.message : String(error));
+  }
+  // A baseline ("Any photo") was for the floor, removed 2026-11-28: left out of a list kept from before, and said.
+  const notes: string[] = [];
+  if (Array.isArray(saved.categories)) {
+    const baselines = saved.categories.filter((c) => (c as { axis?: unknown } | null)?.axis === 'baseline');
+    if (baselines.length > 0) {
+      notes.push(`Left out ${baselines.map((c) => `“${(c as AxisCategory).label}”`).join(', ')}: it was the floor's baseline, and the floor is gone.`);
+      saved = { ...saved, categories: saved.categories.filter((c) => !baselines.includes(c)) };
+    }
   }
   const isCategory = (c: unknown): c is AxisCategory => {
     const x = c as Partial<AxisCategory> | null;
@@ -460,7 +442,7 @@ export function readAxisList(text: string | null, shipped: AxisList): { list: Ax
   const draft = draftOf(saved.categories);
   const problems = [...draftProblems(draft), ...exceptionProblems(draft, saved.exceptions)];
   if (problems.length > 0) return refuse(problems.join(' '));
-  return { list: { categories: saved.categories, exceptions: saved.exceptions }, notes: [] };
+  return { list: { categories: saved.categories, exceptions: saved.exceptions }, notes };
 }
 
 /**

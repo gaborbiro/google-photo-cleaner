@@ -8,8 +8,8 @@ import { categorySamples, countLine, descriptionScores, evenedRows, MAX_BUFFS, p
 import {
   AXIS_LIST,
   STARTING_AXIS_TUNING,
-  STARTING_FLOOR,
   STARTING_POOLING,
+  POOLED_MAX,
   axisBreakdown,
   axisComparison,
   categoryParts,
@@ -29,7 +29,6 @@ import {
   clutterIn,
   countAxes,
   descriptionOverlap,
-  floorProblem,
   groupPairs,
   matchAxes,
   pairRows,
@@ -66,7 +65,6 @@ import {
   draftWeights,
   exceptionChanges,
   exceptionProblems,
-  floorHint,
   listChanges,
   listOf,
   moveDescription,
@@ -86,7 +84,6 @@ import {
   tuningEdits,
   weightEdits,
   weightReworded,
-  withBaseline,
   withCardSettings,
   type Draft,
   type DraftWeights,
@@ -222,23 +219,31 @@ function named(cards: TitledBreakdown[], ...scored: ScoredAxis[][]): TitledBreak
   }));
 }
 
+/**
+ * A side's scoring under its name, which has a line of its own (2026-11-27): the lines below it then start at the
+ * same place, before and after a change alike. One title of two lines, so no more space between them than any two.
+ */
+function sideCards(s: BreakdownSide): TitledBreakdown[] {
+  return [{ title: `${s.name}:\n${s.detail}`, side: true, breakdown: { heading: '', rows: s.rows, more: s.more > 0 ? `and ${s.more.toLocaleString()} more, lower` : null } }];
+}
+
 /** A photo's hover card: its outcome, then its best subjects and best settings, under [title] when there are two. */
 function axisCards(row: Float32Array, scored: ScoredAxis[], overlap: Overlap, settings: AxisSettings, exceptions: readonly PairException[], title: string | null, shown: number | 'large' = SIDE_ROWS): TitledBreakdown[] {
   const b = axisBreakdown(row, scored, overlap, settings, exceptions, shown);
   // A part's name and its outcome on one line ("Now · Clutter: Products is clutter"); without a name, the outcome alone.
-  return named([{ title: title === null ? b.outcome : `${title} · ${b.outcome}`, breakdown: { heading: '', rows: [], more: null } }, ...b.sides.map((s) => ({ title: s.title, side: true, breakdown: { heading: '', rows: s.rows, more: s.more > 0 ? `and ${s.more.toLocaleString()} more, lower` : null } }))], scored);
+  return named([{ title: title === null ? b.outcome : `${title} · ${b.outcome}`, breakdown: { heading: '', rows: [], more: null } }, ...b.sides.flatMap(sideCards)], scored);
 }
 
 /** A photo's breakdown under two lists or settings ([names]), each part said once where they agree ([axisComparison]). */
 function comparedCards(before: BreakdownInput, after: BreakdownInput, names: readonly [string, string]): TitledBreakdown[] {
   const c = axisComparison(before, after, names, SIDE_ROWS);
-  const sideCard = (s: BreakdownSide): TitledBreakdown => ({ title: s.title, side: true, breakdown: { heading: '', rows: s.rows, more: s.more > 0 ? `and ${s.more.toLocaleString()} more, lower` : null } });
   const empty = { heading: '', rows: [], more: null };
   // Three sections: what each part comes to, each side that changed, and what didn't change; one divider between sections.
-  const changed = c.changed.flatMap((s): TitledBreakdown[] => [{ title: s.title, breakdown: empty }, { title: s.before, side: true, joined: true, breakdown: { heading: '', rows: s.beforeRows, more: null } }, { title: '↓', side: true, joined: true, breakdown: empty }, { title: s.after, side: true, joined: true, breakdown: { heading: '', rows: s.rows, more: null } }]);
-  const rest: TitledBreakdown[] = c.unchangedLine === null ? c.unchanged.map(sideCard) : [{ title: null, breakdown: empty, fold: { summary: c.unchangedLine, parts: c.unchanged.map(sideCard) } }];
-  const lines = (texts: string[], first: boolean) => texts.map((line, i): TitledBreakdown => ({ title: line, side: true, joined: !first || i > 0, breakdown: empty }));
-  const outcome = [...lines(c.summary.before, true), ...(c.summary.after ? [{ title: '↓', side: true, joined: true, breakdown: empty }, ...lines(c.summary.after, false)] : [])];
+  const changed = c.changed.flatMap((s): TitledBreakdown[] => [{ title: `${s.name}:\n${s.before}`, side: true, breakdown: { heading: '', rows: s.beforeRows, more: null } }, { title: '↓', side: true, joined: true, arrow: true, breakdown: empty }, { title: s.after, side: true, joined: true, breakdown: { heading: '', rows: s.rows, more: null } }]);
+  const rest: TitledBreakdown[] = c.unchangedLine === null ? c.unchanged.flatMap(sideCards) : [{ title: null, breakdown: empty, fold: { summary: c.unchangedLine, parts: c.unchanged.flatMap(sideCards) } }];
+  // An outcome's lines as one title, a line each, so they sit as close as any two lines (2026-11-27).
+  const lines = (texts: string[], first: boolean): TitledBreakdown[] => [{ title: texts.join('\n'), side: true, joined: !first, breakdown: empty }];
+  const outcome = [...lines(c.summary.before, true), ...(c.summary.after ? [{ title: '↓', side: true, joined: true, arrow: true, breakdown: empty }, ...lines(c.summary.after, false)] : [])];
   return named([...outcome, ...changed, ...rest], before.scored, after.scored);
 }
 
@@ -613,7 +618,6 @@ interface AxisEditing {
 const AXIS_HEADINGS = {
   subject: 'Subjects: what a photo is of',
   setting: 'Settings: where it is',
-  baseline: 'Baseline: what any photo scores (for the floor; decides nothing on its own)',
 };
 
 function AxisEditor({ editing, edited, onChange, settings, scoring, problems, working, canSave, onSave, onDiscard }: {
@@ -641,7 +645,6 @@ function AxisEditor({ editing, edited, onChange, settings, scoring, problems, wo
       <option value="subject">subject</option>
       <option value="setting">setting</option>
       <option value="form">form (in a check)</option>
-      <option value="baseline">baseline</option>
     </select>
   );
   const verdictSelect = (axis: Axis, value: Verdict, label: string, set: (v: Verdict) => void) => (
@@ -680,9 +683,7 @@ function AxisEditor({ editing, edited, onChange, settings, scoring, problems, wo
                 )}
                 {verdictSelect(c.axis, c.verdict, `${c.label}'s verdict`, (v) => list(setVerdict(draft, c.id, v)))}
                 <label className="small">weight <OptionalNumber value={weights.categoryWeights[c.id]} label={`${c.label} weight`} placeholder="0" onChange={(w) => weighted({ ...weights, categoryWeights: withWeightOrNone(weights.categoryWeights, c.id, w) })} /></label>
-                {c.axis !== 'baseline' && (
-                  <label className="small">minimum lead <OptionalNumber value={weights.margins[c.id]} label={`${c.label} minimum lead`} placeholder={String(settings[c.axis].margin)} onChange={(m) => weighted({ ...weights, margins: withLead(weights.margins, c.id, m) })} /></label>
-                )}
+                <label className="small">minimum lead <OptionalNumber value={weights.margins[c.id]} label={`${c.label} minimum lead`} placeholder={String(settings[c.axis].margin)} onChange={(m) => weighted({ ...weights, margins: withLead(weights.margins, c.id, m) })} /></label>
                 <button aria-label={`Remove ${c.label}`} onClick={() => list(removeCategory(draft, c.id))}>Remove</button>
               </div>
               <div className="clutter-edit-descriptions">
@@ -859,8 +860,8 @@ export function AxesPage() {
   const [minPhotos, setMinPhotos] = useState(20);
   // The pairs of subject and setting all in one list, or grouped by their subject or their setting.
   const [pairsBy, setPairsBy] = useState<ContentAxis | null>(null);
-  // Pooling and the floor turned off, per scoring, to bring back when they are turned on again.
-  const [lastOn, setLastOn] = useState<Partial<Record<`${Scoring} ${'pooling' | 'baseline'}`, number>>>({});
+  // Pooling turned off, per scoring, to bring back when it is turned on again.
+  const [lastOn, setLastOn] = useState<Partial<Record<`${Scoring} pooling`, number>>>({});
   useEffect(() => {
     try {
       localStorage.setItem(SAVED_KEY, JSON.stringify(tuning));
@@ -914,8 +915,6 @@ export function AxesPage() {
   const counts = useMemo(() => (worked && matches ? countAxes(matches, inUse, list.exceptions, worked.photos, settings) : null), [worked, matches, inUse, list.exceptions, settings]);
   const pairs = useMemo(() => (matches ? pairRows(matches, inUse, list.exceptions) : []), [matches, inUse, list.exceptions]);
   const preview: Preview = useCallback((thumbUrl: string, sizePx: number) => deps!.preview(thumbUrl, sizePx), [deps]);
-  const hasBaseline = inUse.some((c) => c.axis === 'baseline');
-  const floorHintText = useMemo(() => floorHint(inUse), [inUse]);
 
   // Tabs of finds ask for them, and send back buffs applied there.
   const handovers = useRef(new Map<string, AxisFinds>());
@@ -949,7 +948,7 @@ export function AxesPage() {
     handovers.current.set(id, { account, ...finds });
     window.open(`dev-clutter.html?all=${id}`, '_blank');
   };
-  const settingsLine = `${scoringName(scoring)}: subjects need a lead of ${settings.subject.margin}, settings ${settings.setting.margin}${settings.pooling > 0 ? `, pooling ${settings.pooling}` : ''}${settings.baseline !== null ? `, floor ${settings.baseline}` : ''}${settings.trips.on ? ', trips on' : ''}`;
+  const settingsLine = `${scoringName(scoring)}: subjects need a lead of ${settings.subject.margin}, settings ${settings.setting.margin}${settings.pooling > 0 ? `, pooling ${settings.pooling}` : ''}${settings.trips.on ? ', trips on' : ''}`;
   const photoOf = (mediaKey: string, caption: CaptionPart[]) => {
     const row = rows?.get(mediaKey);
     if (!worked || !row) throw new Error('A photo is missing from the scores');
@@ -973,19 +972,22 @@ export function AxesPage() {
   const [editProblems, setEditProblems] = useState<string[]>([]);
   const [editWorking, setEditWorking] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
-  const [pendingEdit, setPendingEdit] = useState<{ categories: AxisCategory[]; exceptions: PairException[]; edits: string[]; worked: AxisWorked; settings: Record<Scoring, AxisSettings>; balance: Record<string, number> } | null>(null);
+  // Saved edits waiting on Apply: the categories' and, with them, the Settings panel's (2026-11-28: either Save takes both).
+  const [pendingEdit, setPendingEdit] = useState<{ categories: AxisCategory[]; exceptions: PairException[]; edits: string[]; worked: AxisWorked; scoring: Scoring; settings: Record<Scoring, AxisSettings>; balance: Record<string, number> } | null>(null);
   const changesFromShipped = useMemo(() => [...listChanges(AXIS_LIST.categories, list.categories), ...exceptionChanges(AXIS_LIST.exceptions, list.exceptions, list.categories)], [list]);
   // The editor shows what is applied until something is changed; the edits ([editing]) count once saved and applied.
   const applied = useMemo<AxisEditing>(() => ({ draft: draftOf(inUse), weights: draftWeights(settings), exceptions: list.exceptions }), [inUse, settings, list.exceptions]);
-  const axisLead = (s: AxisSettings) => (c: AxisCategory) => (c.axis === 'baseline' ? 0 : s[c.axis].margin);
+  const axisLead = (s: AxisSettings) => (c: AxisCategory) => s[c.axis].margin;
+  // The categories' edits and the Settings panel's unsaved ones together, whichever Save was pressed (2026-11-28): what
+  // Apply would leave, worked out once. The weights and leads are the editor's; the rest of the settings the panel's.
   const saveEdits = async (edits = editing) => {
     if (!edits) throw new Error('No edits to save');
     const problems = [...draftProblems(edits.draft), ...exceptionProblems(edits.draft, edits.exceptions)];
     const { list: edited, renames } = listOf(edits.draft);
-    const other: Scoring = scoring === 'raw' ? 'evened' : 'raw';
-    const afterSettings = { [scoring]: settingsForList({ ...settings, ...edits.weights }, edited, {}), [other]: settingsForList(tuning.settings[other], edited, renames) } as Record<Scoring, AxisSettings>;
-    const floor = floorProblem(afterSettings, edited);
-    if (floor) problems.push(floor);
+    // The editor's weights are the applied scoring's: with the panel switching scoring as well, they'd land on the other one.
+    if (cardScoring !== scoring) problems.push('The Settings panel switches the scoring: save that on its own first, then the categories.');
+    const other: Scoring = cardScoring === 'raw' ? 'evened' : 'raw';
+    const afterSettings = { [cardScoring]: settingsForList({ ...cardSettings, ...edits.weights }, edited, {}), [other]: settingsForList(card.settings[other], edited, renames) } as Record<Scoring, AxisSettings>;
     setEditProblems(problems);
     if (problems.length > 0) return;
     if (!worked || !deps) throw new Error('Edits can only be saved once suggestions are worked out');
@@ -994,8 +996,8 @@ export function AxesPage() {
       // The same photos in the same order as the matches now, so before and after line up.
       const order = [...worked.rows.raw.keys()].map((key) => worked.photos.get(key)!);
       const after = await work(worked.photos, order, scored, setEditWorking);
-      const lines = [...listChanges(inUse, edited), ...exceptionChanges(list.exceptions, edits.exceptions, edited), ...weightEdits(settings, afterSettings[scoring], edited, axisLead(settings))];
-      setPendingEdit({ categories: edited, exceptions: edits.exceptions, edits: lines, worked: after, settings: afterSettings, balance: afterSettings[scoring].descriptionWeights });
+      const lines = [...listChanges(inUse, edited), ...exceptionChanges(list.exceptions, edits.exceptions, edited), ...weightEdits(settings, afterSettings[cardScoring], edited, axisLead(settings)), ...cardEdits];
+      setPendingEdit({ categories: edited, exceptions: edits.exceptions, edits: lines, worked: after, scoring: cardScoring, settings: afterSettings, balance: afterSettings[cardScoring].descriptionWeights });
     } catch (error) {
       setEditProblems([error instanceof Error ? error.message : String(error)]);
     } finally {
@@ -1004,29 +1006,25 @@ export function AxesPage() {
   };
   const editWeighed = useMemo(() => {
     if (!pendingEdit || !matches || !worked) return null;
-    const after: AxisSettings = { ...pendingEdit.settings[scoring], descriptionWeights: pendingEdit.balance };
-    const afterMatches = matchLibrary(pendingEdit.worked.rows[scoring], pendingEdit.worked.scored, pendingEdit.worked.overlap, after, worked.photos).matches;
+    const after: AxisSettings = { ...pendingEdit.settings[pendingEdit.scoring], descriptionWeights: pendingEdit.balance };
+    const afterMatches = matchLibrary(pendingEdit.worked.rows[pendingEdit.scoring], pendingEdit.worked.scored, pendingEdit.worked.overlap, after, worked.photos).matches;
     const lists: AxisLists = { before: inUse, after: pendingEdit.categories, exceptions: { before: list.exceptions, after: pendingEdit.exceptions } };
     const effects = axisEffects(matches, afterMatches, lists, new Map([...worked.photos].map(([k, p]) => [k, p as ClutterPhoto])));
-    const raised = weightChanges(pendingEdit.settings[scoring], after, pendingEdit.categories).map((c) => `${c.by > 0 ? '+' : '−'}${Math.abs(c.by).toFixed(4)} to “${c.description}”`);
+    const raised = weightChanges(pendingEdit.settings[pendingEdit.scoring], after, pendingEdit.categories).map((c) => `${c.by > 0 ? '+' : '−'}${Math.abs(c.by).toFixed(4)} to “${c.description}”`);
     const what = [...pendingEdit.edits, ...raised];
     return { after, afterMatches, lists, effects, summary: axisSummary(what.length === 0 ? 'No changes' : what.join(' · '), effects, lists) };
-  }, [pendingEdit, matches, worked, inUse, list.exceptions, scoring]);
+  }, [pendingEdit, matches, worked, inUse, list.exceptions]);
   const applyEdits = () => {
     if (!pendingEdit || !editWeighed) throw new Error('No edits to apply');
     setList({ categories: pendingEdit.categories, exceptions: pendingEdit.exceptions });
     setWorked(pendingEdit.worked);
-    setTuning((t) => ({ ...t, settings: { ...pendingEdit.settings, [t.scoring]: editWeighed.after } }));
+    setTuning({ scoring: pendingEdit.scoring, settings: { ...pendingEdit.settings, [pendingEdit.scoring]: editWeighed.after } });
     setPendingEdit(null);
     setEditing(null);
+    // The Settings panel's edits were saved with them.
+    setCardDraft(null);
+    setCardSaving(false);
     setCopied(null);
-  };
-  // The floor's baseline, added straight to what it does (nothing, while the floor is off); one Apply adds it.
-  const addBaseline = () => {
-    const edits = { draft: withBaseline(draftOf(inUse)), weights: draftWeights(settings), exceptions: list.exceptions };
-    setEditProblems([]);
-    setEditing(edits);
-    void saveEdits(edits);
   };
   const resetToShipped = () => {
     const edits = { draft: draftOf(AXIS_LIST.categories), weights: draftWeights(settings), exceptions: AXIS_LIST.exceptions };
@@ -1042,7 +1040,7 @@ export function AxesPage() {
     if (!worked || !pendingEdit || !editWeighed) return [];
     const { lists } = editWeighed;
     const tile = (c: AxisChange): Tile => {
-      const [before, after] = [worked.rows[scoring].get(c.mediaKey), pendingEdit.worked.rows[scoring].get(c.mediaKey)];
+      const [before, after] = [worked.rows[scoring].get(c.mediaKey), pendingEdit.worked.rows[pendingEdit.scoring].get(c.mediaKey)];
       if (!before || !after) throw new Error('A photo the edits change is missing from the scores');
       let nudge: Nudge | undefined;
       if (c.before.verdict === 'clutter' && c.after.verdict !== 'clutter' && c.fromDescription) {
@@ -1050,15 +1048,15 @@ export function AxesPage() {
         const at = lists.after.findIndex((x) => x.id === id);
         const description = c.fromDescription;
         if (at >= 0 && lists.after[at]!.descriptions.includes(description)) {
-          const raise = axisStayRaise(after, pendingEdit.worked.scored, pendingEdit.worked.overlap, editWeighed.after, pendingEdit.exceptions, at, description, MAX_BUFFS[scoring]);
+          const raise = axisStayRaise(after, pendingEdit.worked.scored, pendingEdit.worked.overlap, editWeighed.after, pendingEdit.exceptions, at, description, MAX_BUFFS[pendingEdit.scoring]);
           nudge = {
             description,
             category: lists.after[at]!.label,
             value: pendingEdit.balance[description],
             onChange: (value) => setPendingEdit((p) => (p ? { ...p, balance: withWeightOrNone(p.balance, description, value) } : p)),
             raise,
-            max: MAX_BUFFS[scoring],
-            onRaise: () => setPendingEdit((p) => (p && raise !== null ? { ...p, balance: withAxisBuff({ ...p.settings[scoring], descriptionWeights: p.balance }, description, raise).descriptionWeights } : p)),
+            max: MAX_BUFFS[pendingEdit.scoring],
+            onRaise: () => setPendingEdit((p) => (p && raise !== null ? { ...p, balance: withAxisBuff({ ...p.settings[p.scoring], descriptionWeights: p.balance }, description, raise).descriptionWeights } : p)),
           };
         }
       }
@@ -1098,20 +1096,32 @@ export function AxesPage() {
     setCardSaving(false);
   };
 
-  const number = (value: number, set: (n: number) => void, step: number, label: string) => (
-    <input type="number" aria-label={label} value={value} step={step} min={0} onChange={(e) => Number.isFinite(e.target.valueAsNumber) && e.target.valueAsNumber >= 0 && set(e.target.valueAsNumber)} />
+  // [whole]: a whole number from its min to its max (the votes a pool counts); otherwise any number from 0.
+  const number = (value: number, set: (n: number) => void, step: number, label: string, whole?: { min: number; max: number }) => (
+    <input
+      type="number"
+      aria-label={label}
+      value={value}
+      step={step}
+      min={whole?.min ?? 0}
+      max={whole?.max}
+      onChange={(e) => {
+        const x = e.target.valueAsNumber;
+        if (whole ? Number.isInteger(x) && x >= whole.min && x <= whole.max : Number.isFinite(x) && x >= 0) set(x);
+      }}
+    />
   );
   const leadField = (axis: SideAxis, key: 'minScore' | 'margin', label: string) => (
     <label>
       {label} {number(cardSettings[axis][key], (x) => setSettings((s) => ({ ...s, [axis]: { ...s[axis], [key]: x } })), cardScoring === 'raw' ? (key === 'margin' ? 0.002 : 0.005) : 0.05, `${axis} ${label}`)}
     </label>
   );
-  // A setting that can be off (null or 0): turned off, it is remembered to bring back.
-  const toggle = (key: 'pooling' | 'baseline', on: boolean) => {
+  // Pooling turned off is remembered, to bring back.
+  const toggle = (key: 'pooling', on: boolean) => {
     const now = cardSettings[key];
-    if (!on && now !== null && now > 0) setLastOn((l) => ({ ...l, [`${cardScoring} ${key}`]: now }));
-    const back = lastOn[`${cardScoring} ${key}`] ?? (key === 'pooling' ? STARTING_POOLING : STARTING_FLOOR)[cardScoring];
-    setSettings((s) => ({ ...s, [key]: on ? back : key === 'pooling' ? 0 : null }));
+    if (!on && now > 0) setLastOn((l) => ({ ...l, [`${cardScoring} ${key}`]: now }));
+    const back = lastOn[`${cardScoring} ${key}`] ?? STARTING_POOLING[cardScoring];
+    setSettings((s) => ({ ...s, [key]: on ? back : 0 }));
   };
   // Trips (search/trips.ts, search/clutterTrips.ts): their settings and each clutter category's rule, on the card like the rest.
   const setTrips = (change: (t: TripSettings) => TripSettings) => setSettings((s) => ({ ...s, trips: change(s.trips) }));
@@ -1209,7 +1219,7 @@ export function AxesPage() {
     // tuning can't be fitted to them; they check it afterwards.
     const reported = request.holdout ? withoutRandom(seen) : seen;
     // The photos it moves: a numbered contact sheet per group, and their scores after the change as text.
-    const afterLine = `${scoringName(afterScoring)}: subjects need a lead of ${afterSettings.subject.margin}, settings ${afterSettings.setting.margin}${afterSettings.pooling > 0 ? `, pooling ${afterSettings.pooling}` : ''}${afterSettings.baseline !== null ? `, floor ${afterSettings.baseline}` : ''}`;
+    const afterLine = `${scoringName(afterScoring)}: subjects need a lead of ${afterSettings.subject.margin}, settings ${afterSettings.setting.margin}${afterSettings.pooling > 0 ? `, pooling ${afterSettings.pooling}` : ''}`;
     const groups = [
       ...axisGroups(effects.leaves, lists.before, (c) => c.before.category!).map((g) => ({ key: `leave-${g.key}`, title: `Leave ${g.title}`, changes: g.changes })),
       ...axisGroups(effects.joins, lists.after, (c) => c.after.category!).map((g) => ({ key: `join-${g.key}`, title: `Join ${g.title}`, changes: g.changes })),
@@ -1621,7 +1631,6 @@ export function AxesPage() {
   };
   const suggested = counts ? counts.clutter.filter((c) => c.trashable.length >= minPhotos) : [];
   const tooFew = counts ? counts.clutter.filter((c) => c.trashable.length < minPhotos) : [];
-  const floorWords = inUse.filter((c) => c.axis === 'baseline').flatMap((c) => c.descriptions).map((d) => `“${d}”`).join(', ');
   return (
     <main className="review calibration">
       <header>
@@ -1696,32 +1705,45 @@ export function AxesPage() {
               {leadField('form', 'margin', 'minimum lead')}
             </div>
           )}
+          {/* The two votes beside the lead, each a switch to measure what it does (2026-11-28). */}
+          <div className="row">
+            <label className="clutter-toggle">
+              <input type="checkbox" checked={cardSettings.keepersCloseBehind} onChange={(e) => setSettings((s) => ({ ...s, keepersCloseBehind: e.target.checked }))} /> Keepers close behind keep it
+            </label>
+            <label className="clutter-toggle">
+              <input type="checkbox" checked={cardSettings.checksAlone} onChange={(e) => setSettings((s) => ({ ...s, checksAlone: e.target.checked }))} /> Checks offer on their own
+            </label>
+          </div>
+          <p className="muted small">
+            On each side the leader must lead the other verdicts by its minimum lead. Besides that: a keeper close enough behind the leader (within that lead)
+            keeps the photo, and the checks (Screenshots, Quality) offer a photo even when its subject or setting keeps it. Off: only a keeper that leads keeps
+            it; a keeper of the subject or setting stops the checks too.
+          </p>
           <div className="row">
             <label className="clutter-toggle">
               <input type="checkbox" checked={cardSettings.pooling > 0} onChange={(e) => toggle('pooling', e.target.checked)} /> Pooling
             </label>
             {cardSettings.pooling > 0 && number(cardSettings.pooling, (x) => setSettings((s) => ({ ...s, pooling: x })), cardScoring === 'raw' ? 0.005 : 0.05, 'Pooling')}
+            {cardSettings.pooling > 0 && <label>Most votes per pool {number(cardSettings.pooledVotes, (x) => setSettings((s) => ({ ...s, pooledVotes: x })), 1, 'Most votes per pool', { min: 1, max: POOLED_MAX })}</label>}
+            {cardSettings.pooling > 0 && (
+              <label className="clutter-toggle">
+                <input type="checkbox" checked={cardSettings.pooledRuns} onChange={(e) => setSettings((s) => ({ ...s, pooledRuns: e.target.checked }))} /> Stop at another verdict
+              </label>
+            )}
+            {cardSettings.pooling > 0 && cardSettings.keepersCloseBehind && (
+              <label className="clutter-toggle">
+                <input type="checkbox" checked={cardSettings.poolKeepers} onChange={(e) => setSettings((s) => ({ ...s, poolKeepers: e.target.checked }))} /> Pool keepers close behind
+              </label>
+            )}
           </div>
           <p className="muted small">
             On each side, the descriptions of one verdict (clutter, keep, or neither) close behind the best add to it, and the lead is measured between those pools.
             Each votes exp(−gap ÷ pooling), 1 when level with the best, then shrinks by how much it overlaps with one above it over the whole library: “a city view”, “a
-            landscape” and “a sky adventure” count about once, “a famous landmark” on its own. The best three votes count: pool = best + pooling × ln(sum). Off: only
-            the best counts.
+            landscape” and “a sky adventure” count about once, “a famous landmark” on its own. The best votes count, as many as “Most votes per pool” (3 to start with; 1 is the best alone): pool = best + pooling × ln(sum). With “Stop at
+            another verdict”, a pool counts its descriptions in score order only until the first of another verdict: two clutter, a keeper, two more clutter is two clutter
+            votes, not four. A keeper close behind the leader keeps the photo: with “Pool keepers close behind”, the keepers' pool is measured against
+            the leader's; without, their best description alone. Off: only the best counts.
           </p>
-          <div className="row">
-            <label className="clutter-toggle">
-              <input type="checkbox" disabled={!hasBaseline && cardSettings.baseline === null} checked={cardSettings.baseline !== null} onChange={(e) => toggle('baseline', e.target.checked)} /> Floor
-            </label>
-            {cardSettings.baseline !== null && number(cardSettings.baseline, (x) => setSettings((s) => ({ ...s, baseline: x })), cardScoring === 'raw' ? 0.002 : 0.05, 'Floor')}
-          </div>
-          {floorHintText === null ? (
-            <p className="muted small">Clutter counts only when it scores at least this far above the best of {floorWords}, which is close to every photo: a photo nothing in the list fits well stays out.</p>
-          ) : (
-            <div className="row">
-              <p className="warn small">{floorHintText}</p>
-              <button disabled={worked === null || progress !== null || editing !== null} onClick={addBaseline}>Add the baseline…</button>
-            </div>
-          )}
           <div className="row">
             <label className="clutter-toggle">
               <input type="checkbox" checked={cardSettings.trips.on} onChange={(e) => setTrips((t) => ({ ...t, on: e.target.checked }))} /> Trips
@@ -1770,7 +1792,7 @@ export function AxesPage() {
             </>
           )}
           <div className="buttons clutter-show-all">
-            <button className="primary" disabled={cardEdits.length === 0 || tripProblem !== null || worked === null || progress !== null} onClick={() => setCardSaving(true)}>Save settings…</button>
+            <button className="primary" disabled={cardEdits.length === 0 || tripProblem !== null || worked === null || progress !== null} onClick={() => (editing !== null ? void saveEdits(editing) : setCardSaving(true))}>Save settings…</button>
             <button disabled={cardDraft === null} onClick={() => setCardDraft(null)}>Discard</button>
             <span className="muted small">{cardEdits.length === 0 ? 'Changes here count only once saved and applied; the lab measures against what is applied.' : `Not applied yet: ${cardEdits.join(' · ')}`}</span>
           </div>

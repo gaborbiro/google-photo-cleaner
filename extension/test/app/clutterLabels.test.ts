@@ -448,15 +448,26 @@ describe('labels drawn at random, and the measures they give', () => {
     expect(move(2, 'left')).toBe(2);
   });
 
-  it('says precision and recall in short, random photos first, and what a change does to them', () => {
+  it('says precision and recall in short, random photos first, and what a change does to them in counts', () => {
     const score = (offered: number, wrong: number, clutter: number, found: number, judged: number): LabelScores => ({ categories: [], offered, wrong, clutter, found, otherKind: 0, notClutterKinds: [], keepersOffered: [], judged });
     const before = { all: score(1000, 94, 1200, 906, 2000), random: score(39, 2, 88, 37, 266) };
     const after = { all: score(1000, 45, 1200, 955, 2000), random: score(40, 1, 88, 39, 266) };
     expect(scoresLine(after)).toBe('Random photos: precision 97.5% · recall 44.3% (266 judged) · all labels: precision 95.5% · recall 79.6% (2,000 judged)');
-    expect(scoresChange(before, after)).toBe('Random photos: precision 94.9% → 97.5% · recall 42.0% → 44.3% · all labels: precision 90.6% → 95.5% · recall 75.5% → 79.6%');
+    // A change: keepers offered (what precision counts) and clutter caught (what recall counts), a line each.
+    expect(scoresChange(before, after)).toEqual([
+      'Random photos: keepers offered 2 → 1 · clutter caught 37 of 88 → 39 of 88',
+      'All labels: keepers offered 94 → 45 · clutter caught 906 of 1,200 → 955 of 1,200',
+    ]);
     // Unchanged says so; no random labels yet says that; no labels at all, nothing to say.
-    expect(scoresChange(after, after)).toBe('Random photos: precision 97.5% (no change) · recall 44.3% (no change) · all labels: precision 95.5% (no change) · recall 79.6% (no change)');
+    expect(scoresChange(after, after)).toEqual([
+      'Random photos: keepers offered 1 (no change) · clutter caught 39 of 88 (no change)',
+      'All labels: keepers offered 45 (no change) · clutter caught 955 of 1,200 (no change)',
+    ]);
     const none = score(0, 0, 0, 0, 0);
+    expect(scoresChange({ all: before.all, random: none }, { all: after.all, random: none })).toEqual([
+      'Random photos: none labelled yet',
+      'All labels: keepers offered 94 → 45 · clutter caught 906 of 1,200 → 955 of 1,200',
+    ]);
     expect(scoresLine({ all: after.all, random: none })).toBe('Random photos: none labelled yet · all labels: precision 95.5% · recall 79.6% (2,000 judged)');
     expect(scoresLine({ all: none, random: none })).toBeNull();
     expect(scoresChange({ all: none, random: none }, { all: none, random: none })).toBeNull();

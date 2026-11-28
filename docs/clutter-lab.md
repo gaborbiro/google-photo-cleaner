@@ -164,7 +164,8 @@ folder `lab/<id>/` already has a `result.json` is done and is not run again.
   model, which takes a while the first time.
 - `scoring` (optional): `raw` or `evened`; the settings below are that scoring's.
 - `settings` (optional): fields of `AxisSettings` to replace (`subject`, `setting`, `form`, `margins`,
-  `categoryWeights`, `descriptionWeights`, `pooling`, `baseline`); a field replaces the whole of it.
+  `categoryWeights`, `descriptionWeights`, `pooling`, `pooledVotes` (how many of a pool's votes count, 1 to 20; 3 to start with), `pooledRuns` (true: a pool counts only its run, down to the first description of another verdict), `poolKeepers` (false: a keeper close behind is judged by its best description alone, not pooled), `keepersCloseBehind` (false: only a keeper that leads keeps a photo), `checksAlone` (false: a keeper of the subject or setting stops the checks too)); a field replaces the whole of it.
+  The floor (`baseline`) is gone (2026-11-28), and a list with a baseline category is refused.
 - `apply` (optional, default false): keep the change on the page afterwards, as Apply does. Otherwise
   it is only measured against what the page has now.
 - `review` (optional): category ids, or `"all"`, to save review files for, with the change.

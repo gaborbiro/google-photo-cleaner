@@ -467,6 +467,7 @@ p.clutter-results-part-waiting { font-size: 18px; font-weight: 650; }
 /* Which categories the photos leave or join, after the count: smaller, so the counts read first. */
 .clutter-popup-where { font-size: 14px; color: var(--pc-muted); }
 .clutter-popup-scores { margin: var(--space-2) 0 0; }
+.clutter-popup-scores p { margin: 0; }
 .clutter-popup-details { margin-bottom: var(--space-3); }
 .clutter-popup-details p { margin: 2px 0; }
 /* The photo a buff was chosen for, at the top of the popup. */
@@ -500,7 +501,7 @@ details[open]:has(> .clutter-sample-title) { padding-bottom: var(--space-6); }
 .clutter-pair-group > table { margin: var(--space-2) 0 var(--space-2) var(--space-4); }
 .clutter-number { font-family: var(--font-data); font-weight: 650; color: var(--pc-text); }
 .clutter-card {
-  position: absolute; top: 0; z-index: 20; width: 380px; padding: 10px 12px; pointer-events: none;
+  position: fixed; top: 0; left: 0; z-index: 1000; width: 380px; padding: 10px 12px; pointer-events: none;
   border: 1px solid var(--pc-border); border-radius: var(--radius-control); background: var(--pc-surface);
   box-shadow: 0 8px 24px #00000033; font-size: 13px; line-height: 18px;
 }
@@ -592,8 +593,6 @@ button.clutter-answer.clutter { border: 2px solid var(--pc-trash); }
 .clutter-labeller .clutter-label-main, .clutter-labeller .clutter-label-side { flex: 1 1 0; }
 .clutter-labeller .viewer-photo { justify-content: flex-end; }
 @media (max-width: 760px) { .clutter-labeller .clutter-viewer-body { flex-direction: column; } .clutter-labeller .clutter-label-main { flex: 0 0 35%; } .clutter-labeller .clutter-label-side { flex: 1 1 auto; } .clutter-labeller .viewer-photo { justify-content: center; } }
-.clutter-card.right { left: calc(100% + 8px); }
-.clutter-card.left { right: calc(100% + 8px); }
 .clutter-card p { margin: 0; }
 .clutter-card p.clutter-card-heading { font-weight: 650; margin-bottom: 6px; }
 /* A title, set apart from the rows under it, which can be grey too: bold for a part ("Now", "With the buff"); plain
@@ -604,6 +603,10 @@ button.clutter-answer.clutter { border: 2px solid var(--pc-trash); }
 /* A part of the section above: no divider (comparedCards in dev/clutterAxes.tsx). */
 .clutter-card-scoring + .clutter-card-scoring.clutter-card-joined,
 .clutter-viewer-scores .clutter-card-scoring + .clutter-card-scoring.clutter-card-joined { margin-top: 4px; padding-top: 0; border-top: none; }
+/* A title of several lines (an outcome, a side's name and its scoring) breaks where it says, at the usual line height (2026-11-27). */
+.clutter-card-title.clutter-card-side { white-space: pre-line; }
+/* The ↓ between a side before and after a change, centred under both (2026-11-27). */
+.clutter-card-title.clutter-card-arrow { text-align: center; }
 .clutter-card table { border-collapse: collapse; margin-bottom: 6px; }
 .clutter-card td { padding: 1px 8px 1px 0; border-bottom: none; }
 .clutter-card .mono { font-size: 13px; }
@@ -611,6 +614,13 @@ button.clutter-answer.clutter { border: 2px solid var(--pc-trash); }
 .clutter-card tr.clutter td { color: var(--pc-trash); }
 .clutter-card tr.counterweight td { color: var(--pc-keep); }
 .clutter-card tr.neutral td { color: var(--pc-muted); }
+/* The descriptions counted in a pool stand out, so its votes are found at a glance (2026-11-27). */
+/* In the hover card and beside a photo opened large alike. */
+tr.voted td { background: var(--pc-hover); }
+tr.voted td:first-child { border-radius: 4px 0 0 4px; padding-left: 4px; }
+tr.voted td:last-child { border-radius: 0 4px 4px 0; }
+/* The vote as plain text beside its description: the row's background already sets it apart (2026-11-28). */
+.clutter-vote { color: var(--pc-muted); white-space: nowrap; }
 .show-more { display: flex; justify-content: center; padding: var(--space-2) 0 var(--space-6); }
 
 /* --- The viewer: one photo large, dark in both themes, framed in what will happen to it --- */

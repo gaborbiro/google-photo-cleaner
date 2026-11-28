@@ -83,7 +83,7 @@ export interface TripRuleRow {
 /** Every clutter category of [categories] with its rule in [rules], in the list's order. */
 export function tripRuleRows(categories: readonly AxisCategory[], rules: Readonly<Record<string, TripRule>>): TripRuleRow[] {
   return categories
-    .filter((c) => c.verdict === 'clutter' && c.axis !== 'baseline')
+    .filter((c) => c.verdict === 'clutter')
     .map((c) => {
       const rule = rules[c.id];
       return { id: c.id, label: c.label, choice: rule === undefined ? 'unchanged' : rule === 'keep' ? 'keep' : 'lead', lead: typeof rule === 'number' ? rule : null };

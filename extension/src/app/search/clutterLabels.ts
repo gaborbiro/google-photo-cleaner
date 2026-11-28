@@ -199,10 +199,10 @@ export function offeredIn(match: AxisMatch, categories: readonly AxisCategory[],
  * answer): every subject, clutter, neutral or keep, and the clutter forms and settings (Screenshots, Car parks),
  * and the keep settings (Adventures and events, Occasions): what should have kept a photo is sometimes where it
  * was (2026-11-25: a photo of the boat on a sailing trip). Not the neutral settings, which neither keep nor offer,
- * nor "Not a screenshot" or the baseline.
+ * nor "Not a screenshot".
  */
 export function isLabelKind(c: AxisCategory): boolean {
-  return c.axis === 'subject' || (c.verdict === 'clutter' && c.axis !== 'baseline') || (c.axis === 'setting' && c.verdict === 'keep');
+  return c.axis === 'subject' || c.verdict === 'clutter' || (c.axis === 'setting' && c.verdict === 'keep');
 }
 
 /** The kinds to label with ([isLabelKind]), best-scoring for this photo first, the first pre-selected. */
@@ -363,7 +363,7 @@ export function labelAgainQueue(matches: AxisMatch[], categories: readonly AxisC
 
 /** The suggestions [matches] make, scored against [labels]: per category, what it offers rightly, harmlessly and wrongly, and what it misses. */
 export function scoreLabels(matches: AxisMatch[], categories: readonly AxisCategory[], exceptions: readonly PairException[], photos: Map<string, ClutterPhoto>, labels: Labels): LabelScores {
-  const clutterIds = categories.filter((c) => c.verdict === 'clutter' && c.axis !== 'baseline');
+  const clutterIds = categories.filter((c) => c.verdict === 'clutter');
   const scores = new Map(clutterIds.map((c) => [c.id, { id: c.id, label: c.label, right: 0, harmless: 0, wrong: 0, missed: 0 }]));
   const tallies = () => new Map(categories.filter(isLabelKind).map((c) => [c.id, { id: c.id, label: c.label, offered: 0, missed: 0 }]));
   const notClutter = new Map([...tallies()].filter(([id]) => !scores.has(id)));
@@ -706,18 +706,18 @@ export function scoresLine(s: LabelScorePair): string | null {
 }
 
 /**
- * What a change does to the scores, for a Save popup: "Random photos: precision 94.9% → 97.5% · recall
- * 42.0% → 44.3% · all labels: precision 90.6% → 95.5% · recall 59.1% → 64.6%". Null with no labels.
+ * What a change does to the scores, for a Save popup, in counts rather than percentages, one line for the random
+ * photos and one for all labels: "Random photos: keepers offered 0 (no change) · clutter caught 18 of 28 → 17 of 28".
+ * Keepers offered is what precision counts, clutter caught what recall counts. Null with no labels.
  */
-export function scoresChange(before: LabelScorePair, after: LabelScorePair): string | null {
+export function scoresChange(before: LabelScorePair, after: LabelScorePair): string[] | null {
   if (before.all.judged === 0) return null;
-  const part = (b: LabelScores, a: LabelScores) => {
-    const [mb, ma] = [labelMetrics(b), labelMetrics(a)];
-    const step = (x: number | null, y: number | null) => (pct1(x) === pct1(y) ? `${pct1(y)} (no change)` : `${pct1(x)} → ${pct1(y)}`);
-    return `precision ${step(mb.precision, ma.precision)} · recall ${step(mb.recall, ma.recall)}`;
-  };
+  const n = (x: number) => x.toLocaleString();
+  const step = (x: string, y: string) => (x === y ? `${y} (no change)` : `${x} → ${y}`);
+  const part = (b: LabelScores, a: LabelScores) =>
+    `keepers offered ${step(n(b.wrong), n(a.wrong))} · clutter caught ${step(`${n(b.found)} of ${n(b.clutter)}`, `${n(a.found)} of ${n(a.clutter)}`)}`;
   const random = before.random.judged === 0 ? 'Random photos: none labelled yet' : `Random photos: ${part(before.random, after.random)}`;
-  return `${random} · all labels: ${part(before.all, after.all)}`;
+  return [random, `All labels: ${part(before.all, after.all)}`];
 }
 
 /** What "Copy scores" reports: the list and settings it was scored with, and the scores. */

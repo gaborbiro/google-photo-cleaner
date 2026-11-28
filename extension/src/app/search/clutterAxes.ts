@@ -16,8 +16,8 @@
 // counterweight holds back its own check only.
 // Decided 2026-11-20; see docs/cleanup-roadmap.md.
 // 2026-11-21: scores raw or evened out (each scoring with its own settings); pooling, where descriptions
-// that rise and fall together across the library share one vote ([Overlap]); and a floor: clutter must
-// score clearly above a plain "a photo" (the BASELINE), which is close to every photo.
+// that rise and fall together across the library share one vote ([Overlap]). (A floor, where clutter had to score
+// clearly above a plain "a photo", came then too; removed 2026-11-28: it only took screenshots away.)
 
 import { n } from '../shared/format';
 import {
@@ -42,8 +42,7 @@ import {
 } from './clutter';
 import { STARTING_TRIP_SETTINGS, tripSettingsProblem, type TripSettings } from './trips';
 
-/** baseline: no verdict and no side of its own; what any photo scores, for the floor ([AxisSettings.baseline]). */
-export type Axis = 'subject' | 'setting' | 'form' | 'baseline';
+export type Axis = 'subject' | 'setting' | 'form';
 /** The two sides whose verdicts decide keep or clutter; forms are decided in their checks ([checkOutcome]). */
 export type ContentAxis = 'subject' | 'setting';
 export type Verdict = 'clutter' | 'keep' | 'neutral';
@@ -98,7 +97,6 @@ export const kindOf = (verdict: Verdict): CategoryKind => (verdict === 'clutter'
 const subject = (id: string, label: string, verdict: Verdict, descriptions: string[]): AxisCategory => ({ id, label, kind: kindOf(verdict), axis: 'subject', verdict, descriptions });
 const setting = (id: string, label: string, verdict: Verdict, descriptions: string[]): AxisCategory => ({ id, label, kind: kindOf(verdict), axis: 'setting', verdict, descriptions });
 const form = (check: string, id: string, label: string, verdict: Verdict, descriptions: string[]): AxisCategory => ({ id, label, kind: kindOf(verdict), axis: 'form', verdict, descriptions, check });
-const baseline = (id: string, label: string, descriptions: string[]): AxisCategory => ({ id, label, kind: 'counterweight', axis: 'baseline', verdict: 'neutral', descriptions });
 
 /**
  * The shipped list (2026-11-21, reviewed for coverage of everyday life and photography). Clutter is
@@ -287,7 +285,6 @@ export const AXIS_LIST: AxisList = {
       'a city lit up at night', 'a sharp, well-lit photo', 'a clear photo of people', 'a clear photo of a place', 'a clear photo of an object', 'an ordinary everyday photo',
       'a person posing for the camera', 'people inside a room', 'the inside of a shop or office', 'a room with furniture', 'clear text',
     ]),
-    baseline('baseline', 'Any photo', ['a photo', 'a picture']),
   ],
   // Paper and readings are clutter wherever they are photographed: a receipt on holiday, a ticket at a museum
   // (lab e04: Documents 19 → 51, no new wrong). Not Screen photos: a screen at a concert or a match is a memory.
@@ -306,7 +303,7 @@ export interface AxisLead {
 /** The axes with a side of their own: each photo's best of each is picked ([AxisMatch]). */
 export type SideAxis = 'subject' | 'setting' | 'form';
 
-/** The settings of the subject-and-setting matching, for one scoring: what each axis needs to count, pooling, the floor and the weights. */
+/** The settings of the subject-and-setting matching, for one scoring: what each axis needs to count, pooling and the weights. */
 export interface AxisSettings {
   subject: AxisLead;
   setting: AxisLead;
@@ -317,8 +314,23 @@ export interface AxisSettings {
   descriptionWeights: Record<string, number>;
   /** How far behind the best a description still adds to its pool ([pooled]); 0: only the best counts. */
   pooling: number;
-  /** The floor: how far above the best baseline description ("a photo") clutter must score to count; null: no floor. */
-  baseline: number | null;
+  /** How many of a pool's largest votes count ([pooled]), the best's included; 1 is the best alone. */
+  pooledVotes: number;
+  /**
+   * Whether a pool counts only its run (2026-11-27): its descriptions from its best down, in score order on the
+   * axis, until the first of another verdict. Two clutter, a keeper, two more clutter: the clutter pool is two.
+   * Off: all of its verdict's descriptions near the best, wherever the others fall.
+   */
+  pooledRuns: boolean;
+  /**
+   * Whether the keepers are pooled too when asking if one is close enough behind to keep the photo ([AxisPick.keeper])
+   * (2026-11-28: a switch of its own, to measure). Off: their best description alone, against the leader's pool.
+   */
+  poolKeepers: boolean;
+  /** Whether a keeper close behind the leader keeps the photo ([AxisPick.keeper]); off, only a keeper that leads keeps it (2026-11-28). */
+  keepersCloseBehind: boolean;
+  /** Whether a check offers a photo on its own, though its subject or setting keeps it; off, a keeper stops the checks too (2026-11-28). */
+  checksAlone: boolean;
   /** Whether and how days away are found (search/trips.ts). */
   trips: TripSettings;
   /** What a trip does to each clutter category, by its id ([TripRule]); one not named is unchanged. */
@@ -343,14 +355,19 @@ export const STARTING_TRIP_RULES: Record<Scoring, Record<string, TripRule>> = {
   evened: { homeitems: 'keep', viewings: 'keep', groceries: 'keep', products: 0.3, signs: 0.3, menus: 0.3, repairs: 0.3, screens: 0.3, accidental: 0.3 },
 };
 
+/** How many of a pool's votes count to start with ([AxisSettings.pooledVotes]), the best's included: at most `pooling × ln 3` above the best. */
+export const POOLED = 3;
+/** The most votes a pool may count ([AxisSettings.pooledVotes]). */
+export const POOLED_MAX = 20;
+
 /**
- * Each scoring's settings with nothing tuned: no category's own lead, no weights, no pooling, no floor;
+ * Each scoring's settings with nothing tuned: no category's own lead, no weights, no pooling;
  * what a setting missing from saved settings falls back to. Evened-out scores count in spreads, so they
  * run larger; for them a minimum score of 0 means at least the description's average.
  */
 export const PLAIN_AXIS_SETTINGS: Record<Scoring, AxisSettings> = {
-  raw: { subject: { minScore: 0, margin: 0.02 }, setting: { minScore: 0, margin: 0.02 }, form: { minScore: 0, margin: 0.02 }, margins: {}, categoryWeights: {}, descriptionWeights: {}, pooling: 0, baseline: null, trips: STARTING_TRIP_SETTINGS, tripRules: {} },
-  evened: { subject: { minScore: 0, margin: 0.3 }, setting: { minScore: 0, margin: 0.3 }, form: { minScore: 0, margin: 0.3 }, margins: {}, categoryWeights: {}, descriptionWeights: {}, pooling: 0, baseline: null, trips: STARTING_TRIP_SETTINGS, tripRules: {} },
+  raw: { subject: { minScore: 0, margin: 0.02 }, setting: { minScore: 0, margin: 0.02 }, form: { minScore: 0, margin: 0.02 }, margins: {}, categoryWeights: {}, descriptionWeights: {}, pooling: 0, pooledVotes: POOLED, pooledRuns: false, poolKeepers: true, keepersCloseBehind: true, checksAlone: true, trips: STARTING_TRIP_SETTINGS, tripRules: {} },
+  evened: { subject: { minScore: 0, margin: 0.3 }, setting: { minScore: 0, margin: 0.3 }, form: { minScore: 0, margin: 0.3 }, margins: {}, categoryWeights: {}, descriptionWeights: {}, pooling: 0, pooledVotes: POOLED, pooledRuns: false, poolKeepers: true, keepersCloseBehind: true, checksAlone: true, trips: STARTING_TRIP_SETTINGS, tripRules: {} },
 };
 
 /** What the page starts with: the plain settings, raw ones tuned with the shipped list ([AXIS_LIST]), whose ids and descriptions they name. */
@@ -370,18 +387,22 @@ export const STARTING_AXIS_SETTINGS: Record<Scoring, AxisSettings> = {
     categoryWeights: { products: 0.02, homeitems: 0.015, viewings: 0.015, screens: 0.01, memes: 0.005 },
     descriptionWeights: { 'a page of printed text': 0.0034, 'a child playing': 0.0335 },
     pooling: 0.02,
-    baseline: null,
+    pooledVotes: POOLED,
+    pooledRuns: false,
+    poolKeepers: true,
+    // Off (2026-11-28, the user's trial on the page): a keeper close behind kept photos the clutter category was
+    // right about, and the categories they left were wrong for them anyway. Only a keeper that leads keeps.
+    keepersCloseBehind: false,
+    checksAlone: true,
     trips: STARTING_TRIP_SETTINGS,
     tripRules: STARTING_TRIP_RULES.raw,
   },
   // Not in use (raw is): as left on the developer page (2026-11-26), for whoever tries evened-out scores next.
-  evened: { ...PLAIN_AXIS_SETTINGS.evened, margins: { products: 0.1 }, pooling: 0.3, baseline: 0.3, tripRules: STARTING_TRIP_RULES.evened },
+  evened: { ...PLAIN_AXIS_SETTINGS.evened, margins: { products: 0.1 }, pooling: 0.3, tripRules: STARTING_TRIP_RULES.evened },
 };
 
 /** Where pooling starts when it is turned on, per scoring. */
 export const STARTING_POOLING: Record<Scoring, number> = { raw: 0.02, evened: 0.3 };
-/** Where the floor starts when it is turned on, per scoring. */
-export const STARTING_FLOOR: Record<Scoring, number> = { raw: 0.02, evened: 0.3 };
 
 export interface ScoredAxis {
   category: AxisCategory;
@@ -450,8 +471,6 @@ export function descriptionOverlap(rows: Float32Array[]): Overlap {
   return { width, values };
 }
 
-/** How many of a pool's votes count, the best's included: at most `pooling × ln 3` above the best. */
-export const POOLED = 3;
 /** A vote smaller than this is left out of a pool: more than 4.6 poolings behind the best. */
 const SMALLEST_VOTE = 0.01;
 
@@ -464,16 +483,19 @@ interface Pool {
 /**
  * Several descriptions' scores as one: the best, plus `pooling × ln(sum of votes)`. Taken best first,
  * each votes exp(−gap ÷ pooling) (1 level with the best, 0.37 one pooling behind) times what it doesn't
- * share with the most alike of those above it ([Overlap]); only the [POOLED] largest votes count, so a
- * photo nothing describes well gains little for their number. Pooling 0: the best alone.
+ * share with the most alike of those above it ([Overlap]); only the [counted] largest votes count, so a
+ * photo nothing describes well gains little for their number. Pooling 0: the best alone. With [run] (the
+ * descriptions of the whole axis), only the pool's run counts: from its best down until the first that isn't
+ * one of [at] ([AxisSettings.pooledRuns]).
  */
-function pooled(at: number[], scores: Float64Array, overlap: Overlap, pooling: number): Pool {
+function pooled(at: number[], scores: Float64Array, overlap: Overlap, pooling: number, counted: number, run: number[] | null = null): Pool {
   if (at.length === 0) return { score: -Infinity, votes: new Map() };
   let best = at[0]!;
   for (const i of at) if (scores[i]! > scores[best]!) best = i;
   if (pooling === 0) return { score: scores[best]!, votes: new Map() };
   const top = scores[best]!;
-  const near = at.filter((i) => Math.exp((scores[i]! - top) / pooling) >= SMALLEST_VOTE).sort((a, b) => scores[b]! - scores[a]! || a - b);
+  const members = run === null ? at : runFrom(best, new Set(at), run, scores);
+  const near = members.filter((i) => Math.exp((scores[i]! - top) / pooling) >= SMALLEST_VOTE).sort((a, b) => scores[b]! - scores[a]! || a - b);
   const above: number[] = [];
   const all: [number, number][] = [];
   for (const i of near) {
@@ -482,8 +504,19 @@ function pooled(at: number[], scores: Float64Array, overlap: Overlap, pooling: n
     all.push([i, Math.exp((scores[i]! - top) / pooling) * (1 - shared)]);
     above.push(i);
   }
-  const counted = all.sort((a, b) => b[1] - a[1]).slice(0, POOLED);
-  return { score: top + pooling * Math.log(counted.reduce((s, [, vote]) => s + vote, 0)), votes: new Map(counted) };
+  const largest = all.sort((a, b) => b[1] - a[1]).slice(0, counted);
+  return { score: top + pooling * Math.log(largest.reduce((s, [, vote]) => s + vote, 0)), votes: new Map(largest) };
+}
+
+/** [best]'s run among [axis] (all its descriptions): those of [members] from [best] down in score order, until the first that isn't one. */
+function runFrom(best: number, members: Set<number>, axis: number[], scores: Float64Array): number[] {
+  const order = [...axis].sort((a, b) => scores[b]! - scores[a]! || a - b);
+  const out: number[] = [];
+  for (const i of order.slice(order.indexOf(best))) {
+    if (!members.has(i)) break;
+    out.push(i);
+  }
+  return out;
 }
 
 /** A keep category heard on one axis: near the top, if not first. */
@@ -513,8 +546,9 @@ export interface AxisPick {
   /** Its verdict's pool, and the other verdicts' (null with none), which [lead] is the difference of. */
   ownScore: number;
   rivalScore: number | null;
-  /** How far [score] is above the best baseline description, or null when the list has none. */
-  baselineGap: number | null;
+  /** How many descriptions' votes each pool counted: 1 with no pooling, 0 with no rival. */
+  ownVotes: number;
+  rivalVotes: number;
   /** The votes of the descriptions counted in its pools, by their places in the row; empty with no pooling. */
   votes: ReadonlyMap<number, number>;
   /** Far enough ahead to count ([AxisLead]); otherwise it is too close, and has no say. */
@@ -533,6 +567,8 @@ export interface AxisMatch {
   setting: AxisPick;
   /** One per check ([checksOf]), in its order: its best form against its forms of another verdict. */
   checks: CheckPick[];
+  /** Whether the checks offer it whatever its subject and setting say ([AxisSettings.checksAlone]). */
+  checksAlone: boolean;
 }
 
 export interface CheckPick extends AxisPick {
@@ -548,15 +584,12 @@ export function matchAxes(mediaKey: string, row: Float32Array, scored: ScoredAxi
   const all = weightedDescriptionScores(row, scored as ScoredCategory[], settings);
   if (overlap.width !== all.length) throw new Error(`The overlaps (${overlap.width}) don't fit the descriptions (${all.length})`);
   if (!(settings.pooling >= 0)) throw new Error(`Pooling must be 0 or more (${settings.pooling})`);
+  if (!(Number.isInteger(settings.pooledVotes) && settings.pooledVotes >= 1 && settings.pooledVotes <= POOLED_MAX)) throw new Error(`The votes a pool counts must be a whole number from 1 to ${POOLED_MAX} (${settings.pooledVotes})`);
   const scores = weightedScores(row, scored as ScoredCategory[], settings);
   const starts = descriptionStarts(scored as ScoredCategory[]);
   const places = (categories: number[]) => categories.flatMap((k) => scored[k]!.vectors.map((_, i) => starts[k]! + i));
   // Strictly higher: on a tie the earlier category wins.
   const highest = (among: number[]) => among.reduce<number | null>((b, i) => (b === null || scores[i]!.score > scores[b]!.score ? i : b), null);
-  const baselines = scored.map((_, i) => i).filter((i) => scored[i]!.category.axis === 'baseline');
-  const floorAt = highest(baselines);
-  if (settings.baseline !== null && floorAt === null) throw new Error('The floor needs a baseline description (“a photo”) in the list');
-  const floor = floorAt === null ? null : scores[floorAt]!.score;
   const pick = (axis: SideAxis, check: string | null = null): AxisPick | null => {
     const on = scored.map((_, i) => i).filter((i) => scored[i]!.category.axis === axis && (check === null || checkOf(scored[i]!.category) === check));
     if (on.length === 0) return null;
@@ -565,18 +598,16 @@ export function matchAxes(mediaKey: string, row: Float32Array, scored: ScoredAxi
     const verdict = scored[best]!.category.verdict;
     const others = on.filter((i) => scored[i]!.category.verdict !== verdict);
     const rival = highest(others);
-    const own = pooled(places(on.filter((i) => scored[i]!.category.verdict === verdict)), all, overlap, settings.pooling);
-    const against = rival === null ? null : pooled(places(others), all, overlap, settings.pooling);
+    const own = pooled(places(on.filter((i) => scored[i]!.category.verdict === verdict)), all, overlap, settings.pooling, settings.pooledVotes, settings.pooledRuns ? places(on) : null);
+    const against = rival === null ? null : pooled(places(others), all, overlap, settings.pooling, settings.pooledVotes, settings.pooledRuns ? places(on) : null);
     const lead = against === null ? Infinity : own.score - against.score;
     const needs = settings[axis];
     const marginOf = (i: number) => settings.margins[scored[i]!.category.id] ?? needs.margin;
-    const baselineGap = floor === null ? null : score - floor;
-    const aboveFloor = verdict !== 'clutter' || settings.baseline === null || baselineGap! >= settings.baseline;
-    const counts = score >= needs.minScore && lead >= marginOf(best) && aboveFloor;
+    const counts = score >= needs.minScore && lead >= marginOf(best);
     const keepers = on.filter((i) => scored[i]!.category.verdict === 'keep');
     const keep = highest(keepers);
-    const keepPool = keep === null || verdict === 'keep' ? own : pooled(places(keepers), all, overlap, settings.pooling);
-    const heard = keep !== null && scores[keep]!.score >= needs.minScore && (keep === best || keepPool.score >= own.score - marginOf(keep));
+    const keepPool = keep === null || verdict === 'keep' ? own : pooled(places(keepers), all, overlap, settings.poolKeepers ? settings.pooling : 0, settings.pooledVotes, settings.pooledRuns ? places(on) : null);
+    const heard = keep !== null && scores[keep]!.score >= needs.minScore && (keep === best || (settings.keepersCloseBehind && keepPool.score >= own.score - marginOf(keep)));
     const votes = new Map([...(against?.votes ?? []), ...keepPool.votes, ...own.votes]);
     return {
       best,
@@ -586,7 +617,8 @@ export function matchAxes(mediaKey: string, row: Float32Array, scored: ScoredAxi
       lead,
       ownScore: own.score,
       rivalScore: against?.score ?? null,
-      baselineGap,
+      ownVotes: Math.max(1, own.votes.size),
+      rivalVotes: against === null ? 0 : Math.max(1, against.votes.size),
       votes,
       counts,
       keeper: heard ? { index: keep, description: scores[keep]!.description, score: scores[keep]!.score } : null,
@@ -596,7 +628,7 @@ export function matchAxes(mediaKey: string, row: Float32Array, scored: ScoredAxi
   const settingPick = pick('setting');
   if (!subjectPick || !settingPick) throw new Error(`Matching needs at least one ${subjectPick ? 'setting' : 'subject'} category`);
   const checks = checksOf(scored.map((s) => s.category)).map((check): CheckPick => ({ ...pick('form', check)!, check }));
-  return { mediaKey, subject: subjectPick, setting: settingPick, checks };
+  return { mediaKey, subject: subjectPick, setting: settingPick, checks, checksAlone: settings.checksAlone };
 }
 
 /** What a photo comes to: clutter (in [category], the one that made it so), kept (by [category]), or neither. */
@@ -635,7 +667,6 @@ export function axisOutcome(match: AxisMatch, categories: readonly AxisCategory[
 /** The pick of [match] on [category]'s axis. */
 function pickOf(match: AxisMatch, categories: readonly AxisCategory[], category: number): AxisPick {
   const axis = categories[category]!.axis;
-  if (axis === 'baseline') throw new Error(`${categories[category]!.label} is a baseline: it decides nothing on its own`);
   const pick = axis === 'form' ? match.checks.find((c) => c.check === checkOf(categories[category]!)) : match[axis];
   if (!pick) throw new Error(`The photo has no ${categories[category]!.axis} to measure ${categories[category]!.label} by`);
   return pick;
@@ -644,12 +675,15 @@ function pickOf(match: AxisMatch, categories: readonly AxisCategory[], category:
 /**
  * What a photo comes to in [check], on its own: clutter (a suggestion of its own) when the check's best form
  * counts (clearly ahead of every form of the check of another verdict) and is clutter; otherwise none, with
- * [Outcome.category] the best form, to name it, or null when the list has no such check. Keepers don't stop it.
+ * [Outcome.category] the best form, to name it, or null when the list has no such check. Keepers don't stop it,
+ * unless the checks don't offer alone ([AxisMatch.checksAlone]): then a keeper of the subject or setting does.
  */
 export function checkOutcome(match: AxisMatch, categories: readonly AxisCategory[], check: string): Outcome {
   const f = match.checks.find((c) => c.check === check);
   if (!f) return { verdict: 'none', category: null, reason: `no ${check} check in the list` };
   const label = categories[f.best]!.label;
+  const keeper = match.checksAlone ? null : (match.subject.keeper ?? match.setting.keeper);
+  if (keeper && f.counts && categories[f.best]!.verdict === 'clutter') return { verdict: 'none', category: f.best, reason: `${label}, but ${categories[keeper.index]!.label} keeps it` };
   if (f.counts && categories[f.best]!.verdict === 'clutter') return { verdict: 'clutter', category: f.best, reason: `${label} is clutter` };
   return { verdict: 'none', category: f.best, reason: f.counts ? label : `${label}, too close` };
 }
@@ -793,7 +827,7 @@ export interface BreakdownSide {
   more: number;
   /** 'Subject', 'Setting' or a check's ('Screenshots check'). */
   name: string;
-  /** Its best category's name, and whether it counts ('counts', 'too close', 'below the floor'). */
+  /** Its best category's name, and whether it counts ('counts', 'too close'). */
   best: string;
   status: string;
   /** The keep category heard on this side, or null. */
@@ -824,7 +858,6 @@ export function axisBreakdown(row: Float32Array, scored: ScoredAxis[], overlap: 
   // What a side lists: each category as its best description, or every description.
   const entries = (on: (c: AxisCategory) => boolean) =>
     categories.flatMap((c, i) => (!on(c) ? [] : shown === 'large' ? c.descriptions.map((_, d) => ({ i, description: d, score: all[starts[i]! + d]! })) : [{ i, description: scores[i]!.description, score: scores[i]!.score }]));
-  const floor = categories.map((c, i) => ({ c, i })).filter(({ c }) => c.axis === 'baseline').sort((a, b) => scores[b.i]!.score - scores[a.i]!.score)[0];
   const weight = (c: AxisCategory, d: string) => {
     const w = (settings.categoryWeights[c.id] ?? 0) + (settings.descriptionWeights[d] ?? 0);
     return w === 0 ? null : `${w > 0 ? '+' : '−'}${w.toFixed(3).replace('-', '')}`;
@@ -832,9 +865,13 @@ export function axisBreakdown(row: Float32Array, scored: ScoredAxis[], overlap: 
   const side = (pick: AxisPick, on: (c: AxisCategory) => boolean, name: string, check: string | null = null): BreakdownSide => {
     const listed = entries(on);
     const keep = shown === 'large' ? Math.max(LARGE_MIN_ROWS, Math.ceil(listed.length * LARGE_SHARE)) : shown;
-    const rows = listed
+    const top = listed.sort((a, b) => b.score - a.score).slice(0, keep);
+    // Every description that voted, also one under its category's best, which the card otherwise leaves out: so the
+    // votes shown are all the votes counted (2026-11-27).
+    const shownAt = new Set(top.map((e) => starts[e.i]! + e.description));
+    const voted = categories.flatMap((c, i) => (!on(c) ? [] : c.descriptions.flatMap((_, d) => (pick.votes.has(starts[i]! + d) && !shownAt.has(starts[i]! + d) ? [{ i, description: d, score: all[starts[i]! + d]! }] : []))));
+    const rows = [...top, ...voted]
       .sort((a, b) => b.score - a.score)
-      .slice(0, keep)
       .map((s): BreakdownRow => {
         const c = categories[s.i]!;
         const description = c.descriptions[s.description]!;
@@ -844,14 +881,17 @@ export function axisBreakdown(row: Float32Array, scored: ScoredAxis[], overlap: 
     // The lead, how it is measured (pooled scores, when pooling is on) and the minimum it needs, together (2026-11-25).
     const best = categories[pick.best]!;
     const needs = settings.margins[best.id] ?? settings[best.axis as SideAxis].margin;
-    const against = pick.rival === null ? 'nothing of another verdict' : `${leadText(pick.lead)} ahead of ${categories[pick.rival]!.label} (${settings.pooling > 0 ? 'pooled; ' : ''}needs ${needs})`;
-    const clutter = categories[pick.best]!.verdict === 'clutter';
-    const aboveFloor = clutter && settings.baseline !== null && pick.baselineGap !== null && floor ? ` · ${leadText(pick.baselineGap)} above “${floor.c.descriptions[scores[floor.i]!.description]}”, needs ${settings.baseline}` : '';
+    // A pool of more votes than its best's is said as such, not by the best's name alone, which read as if it led
+    // by itself (2026-11-27); the rows show whose the votes are.
+    // Each pool by its verdict (2026-11-27): "top 3 votes" twice didn't say which was which. The rival pool is every
+    // other verdict together, so it is "non-clutter" (or "non-keeper"…), not a verdict of its own.
+    const kindWord = { clutter: 'clutter', keep: 'keeper', neutral: 'neutral' }[categories[pick.best]!.verdict];
+    const against = pick.rival === null ? 'nothing of another verdict' : `${leadText(pick.lead)} ahead of ${pick.rivalVotes > 1 ? `the top ${pick.rivalVotes} non-${kindWord} votes` : categories[pick.rival]!.label} (${settings.pooling > 0 ? 'pooled; ' : ''}needs ${needs})`;
     const keeper = pick.keeper && pick.keeper.index !== pick.best ? ` · ${categories[pick.keeper.index]!.label} close behind, keeps` : '';
-    const belowFloor = clutter && settings.baseline !== null && pick.baselineGap !== null && pick.baselineGap < settings.baseline;
-    const status = pick.counts ? 'counts' : belowFloor ? 'below the floor' : 'too close';
+    const status = pick.counts ? 'counts' : 'too close';
     const say = pick.counts ? '' : ', no say';
-    const detail = `${categories[pick.best]!.label}, ${against}${aboveFloor} · ${status}${say}${keeper}`;
+    const ownName = pick.ownVotes > 1 ? `Top ${pick.ownVotes} ${kindWord} votes` : categories[pick.best]!.label;
+    const detail = `${ownName}, ${against} · ${status}${say}${keeper}`;
     return {
       title: `${name}: ${detail}`,
       detail,
@@ -906,7 +946,7 @@ export function categoryParts(text: string, categories: readonly AxisCategory[])
   const found = new Map<string, Omit<TextPart, 'text'>>();
   for (const c of categories) {
     for (const d of c.descriptions) found.set(d, { kind: null, term: true });
-    if (c.axis !== 'baseline') found.set(c.label, { kind: verdictKind(c.verdict), term: false });
+    found.set(c.label, { kind: verdictKind(c.verdict), term: false });
   }
   const names = [...found.keys()].filter((l) => l.length > 0).sort((a, b) => b.length - a.length);
   if (names.length === 0) return [{ text, kind: null, term: false }];
@@ -932,12 +972,17 @@ export interface BreakdownInput {
   exceptions: readonly PairException[];
 }
 
-/** A side that a change moved: what it came to before and after, and only its rows that moved. */
+/**
+ * A side that a change moved: what it came to before and after, and its rows. No heading of what changed
+ * (2026-11-27: it read as the line under it, and said what the two lines say).
+ */
 export interface ChangedSide {
-  /** What changed, under the side's name: "Screenshots check: Screenshots too close → counts", "Quality check: Accidental shots counts; was Screenshots counts". */
-  title: string;
-  /** What the side came to before and after, without its name, which the heading gives ("Accidental shots, 0.0086 ahead of … · too close, no say"), or "none". */
+  /** The side's name, shown on a line of its own above both (2026-11-27): "Subject", "Quality check". */
+  name: string;
+  /** What it came to before ("Accidental shots, 0.0086 ahead of … · too close, no say"; "before in the Form check: …"
+   * when it was another check's), or "none". */
   before: string;
+  /** And after; "none" when the side is gone. */
   after: string;
   /** Its whole scoring before and after, as the breakdown lists it: a side that changed is shown in full both times (2026-11-25). */
   beforeRows: BreakdownRow[];
@@ -961,8 +1006,6 @@ export interface AxisComparison {
   unchanged: BreakdownSide[];
 }
 
-const sideOutcomeText = (s: BreakdownSide) => `${s.best} ${s.status}${s.keeper && s.keeper !== s.best ? `, ${s.keeper} keeps` : ''}`;
-
 export function axisComparison(before: BreakdownInput, after: BreakdownInput, names: readonly [string, string], shown: number | 'large'): AxisComparison {
   const [a, b] = [before, after].map((x) => axisBreakdown(x.row, x.scored, x.overlap, x.settings, x.exceptions, shown)) as [AxisBreakdown, AxisBreakdown];
   const rowKey = (r: BreakdownRow) => `${r.label}\u0000${r.description}`;
@@ -985,7 +1028,6 @@ export function axisComparison(before: BreakdownInput, after: BreakdownInput, na
     const checks = a.sides.filter((x) => x.check !== null);
     return checks.find((x) => x.check === y.check) ?? checks.find((x) => shares(x, y, true)) ?? checks.find((x) => shares(x, y, false));
   };
-  const later = names[1].toLowerCase();
   for (const y of b.sides) {
     const x = partner(y);
     if (x) used.add(x);
@@ -993,21 +1035,13 @@ export function axisComparison(before: BreakdownInput, after: BreakdownInput, na
       unchanged.push(y);
       continue;
     }
-    // The heading says what changed, under the side's name with the change; the lines below say before and after (2026-11-25).
-    const moved = !x
-      ? sideOutcomeText(y)
-      : sideOutcomeText(x) === sideOutcomeText(y)
-        ? `${sideOutcomeText(y)}, unchanged`
-        : x.best === y.best && x.keeper === y.keeper
-          ? `${y.best} ${x.status} → ${y.status}`
-          : `${sideOutcomeText(y)}; was ${sideOutcomeText(x)}`;
     // From a check of another name (one split in two, a form moved): which check the line before is, since it isn't this one.
-    const beforeLine = !x ? 'none' : x.check !== null && x.check !== y.check ? `in the ${x.name}: ${x.detail}` : x.detail;
-    changed.push({ title: `${y.name}: ${moved}`, before: beforeLine, after: y.detail, beforeRows: x?.rows ?? [], rows: y.rows });
+    const beforeLine = !x ? 'none' : x.check !== null && x.check !== y.check ? `before in the ${x.name}: ${x.detail}` : x.detail;
+    changed.push({ name: y.name, before: beforeLine, after: y.detail, beforeRows: x?.rows ?? [], rows: y.rows });
   }
   // A check that is gone with the change, none of its categories in a check after it.
   for (const x of a.sides.filter((s) => !used.has(s))) {
-    changed.push({ title: `${x.name}: ${sideOutcomeText(x)}; gone ${later}`, before: x.detail, after: 'none', beforeRows: x.rows, rows: [] });
+    changed.push({ name: x.name, before: x.detail, after: 'none', beforeRows: x.rows, rows: [] });
   }
   const summary = { before: a.lines, after: a.outcome === b.outcome ? null : b.lines };
   const unchangedLine = changed.length === 0 || unchanged.length === 0 ? null : `Unchanged: ${unchanged.map((s) => `${s.name.toLowerCase()} ${s.best} (${s.status}${s.keeper ? `, ${s.keeper === s.best ? 'keeps' : `${s.keeper} keeps`}` : ''})`).join(' · ')}`;
@@ -1263,7 +1297,6 @@ export function axisSections(categories: readonly AxisCategory[]): { axis: Axis;
     { axis: 'subject', check: null, title: 'Subjects: what a photo is of', categories: categories.filter((c) => c.axis === 'subject') },
     { axis: 'setting', check: null, title: 'Settings: where it is', categories: categories.filter((c) => c.axis === 'setting') },
     ...checksOf(categories).map((check) => ({ axis: 'form' as const, check, title: checkTitle(check), categories: categories.filter((c) => c.axis === 'form' && checkOf(c) === check) })),
-    { axis: 'baseline', check: null, title: 'Baseline: what any photo scores, for the floor', categories: categories.filter((c) => c.axis === 'baseline') },
   ];
 }
 
@@ -1277,14 +1310,14 @@ export function axisDescriptionCount(list: AxisList): number {
   return new Set(list.categories.flatMap((c) => c.descriptions)).size;
 }
 
-/** "21 subjects, 7 settings, 2 forms in 1 check and 1 baseline, 1 exception"; an axis with none is left out, but for subjects and settings. */
+/** "21 subjects, 7 settings and 2 forms in 1 check, 1 exception"; forms are left out when there are none. */
 export function axisListSummary(list: AxisList): string {
   const count = (axis: Axis, one: string, many: string) => {
     const k = list.categories.filter((c) => c.axis === axis).length;
     return `${k} ${k === 1 ? one : many}`;
   };
   const has = (axis: Axis) => list.categories.some((c) => c.axis === axis);
-  const parts = [count('subject', 'subject', 'subjects'), count('setting', 'setting', 'settings'), ...(has('form') ? [`${count('form', 'form', 'forms')} in ${checksOf(list.categories).length === 1 ? '1 check' : `${checksOf(list.categories).length} checks`}`] : []), ...(has('baseline') ? [count('baseline', 'baseline', 'baselines')] : [])];
+  const parts = [count('subject', 'subject', 'subjects'), count('setting', 'setting', 'settings'), ...(has('form') ? [`${count('form', 'form', 'forms')} in ${checksOf(list.categories).length === 1 ? '1 check' : `${checksOf(list.categories).length} checks`}`] : [])];
   const exceptions = list.exceptions.length;
   return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]!}${exceptions > 0 ? `, ${exceptions} ${exceptions === 1 ? 'exception' : 'exceptions'}` : ''}`;
 }
@@ -1316,10 +1349,10 @@ export const STARTING_AXIS_TUNING: AxisTuning = { scoring: 'raw', settings: STAR
 
 /**
  * Saved tuning ([text], as JSON.stringify wrote an [AxisTuning]) fitted to [list]: weights and minimum
- * leads of what is no longer in it dropped, and a floor with no baseline left to measure it by turned
- * off, which [notes] says. Nothing saved (null): the starting tuning. Settings saved before 2026-11-21
- * were one [AxisSettings] for raw scores, without pooling or a floor: read as the raw settings, with
- * those off, and evened-out settings starting afresh.
+ * leads of what is no longer in it dropped, which [notes] says. A floor saved before it was removed (2026-11-28)
+ * is left out, said when it was on. Nothing saved (null): the starting tuning. Settings saved before 2026-11-21
+ * were one [AxisSettings] for raw scores, without pooling: read as the raw settings, with pooling off, and
+ * evened-out settings starting afresh.
  */
 export function readAxisTuning(text: string | null, categories: readonly AxisCategory[]): { tuning: AxisTuning; notes: string[] } {
   if (text === null) return { tuning: STARTING_AXIS_TUNING, notes: [] };
@@ -1331,7 +1364,6 @@ export function readAxisTuning(text: string | null, categories: readonly AxisCat
   };
   const ids = new Set(categories.map((c) => c.id));
   const descriptions = new Set(categories.flatMap((c) => c.descriptions));
-  const hasBaseline = categories.some((c) => c.axis === 'baseline');
   const fit = (s: Partial<AxisSettings> | undefined, scoring: Scoring): AxisSettings => {
     // A scoring with nothing saved starts as shipped; a setting missing from what was saved (saved before it existed) is off.
     if (!s) return STARTING_AXIS_SETTINGS[scoring];
@@ -1345,11 +1377,16 @@ export function readAxisTuning(text: string | null, categories: readonly AxisCat
       }
       return out;
     };
-    let floor = s.baseline === undefined || s.baseline === null ? null : number(s.baseline, 'the floor');
-    if (floor !== null && !hasBaseline) {
-      notes.push(`Turned the ${scoring} floor off: the list has no baseline description to measure it by.`);
-      floor = null;
-    }
+    const flagOf = (x: unknown, what: string): boolean => {
+      if (typeof x !== 'boolean') throw new Error(`The saved settings have no true or false for ${what}`);
+      return x;
+    };
+    const votes = (x: unknown): number => {
+      if (!(Number.isInteger(x) && (x as number) >= 1 && (x as number) <= POOLED_MAX)) throw new Error(`The saved settings have no whole number from 1 to ${POOLED_MAX} for the votes a pool counts`);
+      return x as number;
+    };
+    const saved = s as Partial<AxisSettings> & { baseline?: unknown };
+    if (saved.baseline !== undefined && saved.baseline !== null) notes.push(`The ${scoring} floor is gone (2026-11-28): it only took screenshots away.`);
     return {
       subject: lead(s.subject, 'subject'),
       setting: lead(s.setting, 'setting'),
@@ -1358,7 +1395,14 @@ export function readAxisTuning(text: string | null, categories: readonly AxisCat
       categoryWeights: known(s.categoryWeights, ids, 'weight'),
       descriptionWeights: known(s.descriptionWeights, descriptions, 'weight'),
       pooling: s.pooling === undefined ? start.pooling : number(s.pooling, 'pooling'),
-      baseline: floor,
+      // Saved before it could be set (2026-11-27): the 3 it always was.
+      pooledVotes: s.pooledVotes === undefined ? POOLED : votes(s.pooledVotes),
+      pooledRuns: s.pooledRuns === undefined ? false : flagOf(s.pooledRuns, 'runs only, in pooling'),
+      // Saved before it was a switch (2026-11-28): pooled, as keepers always were.
+      poolKeepers: s.poolKeepers === undefined ? true : flagOf(s.poolKeepers, 'pooling keepers'),
+      // Saved before they were switches (2026-11-28): on, as they always were.
+      keepersCloseBehind: s.keepersCloseBehind === undefined ? true : flagOf(s.keepersCloseBehind, 'keepers close behind'),
+      checksAlone: s.checksAlone === undefined ? true : flagOf(s.checksAlone, 'checks offering alone'),
       trips: readTrips(s.trips, start.trips, scoring),
       // Saved before trips came: the rules to start with, as trips are off until turned on.
       tripRules: s.tripRules === undefined ? STARTING_TRIP_RULES[scoring] : readTripRules(s.tripRules),
@@ -1404,15 +1448,6 @@ export function readAxisTuning(text: string | null, categories: readonly AxisCat
   return { tuning: { scoring: saved.scoring === 'evened' ? 'evened' : 'raw', settings: { raw: fit(saved.settings.raw, 'raw'), evened: fit(saved.settings.evened, 'evened') } }, notes };
 }
 
-/**
- * Whether [settings] can be used with [categories]: a floor needs a baseline description. The reason
- * as the page says it, or null when they can.
- */
-export function floorProblem(settings: Record<Scoring, AxisSettings>, categories: readonly AxisCategory[]): string | null {
-  if (categories.some((c) => c.axis === 'baseline')) return null;
-  const on = (['raw', 'evened'] as const).filter((s) => settings[s].baseline !== null);
-  return on.length === 0 ? null : `The floor is on (${on.join(' and ')}), and needs a baseline description such as “a photo”: keep one, or turn the floor off first.`;
-}
 
 /** Pairs of one subject (or one setting), with how many photos they hold in all. */
 export interface PairGroup {

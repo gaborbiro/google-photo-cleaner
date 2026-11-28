@@ -362,7 +362,8 @@ A shipped list of kinds of clutter, counted in the user's library, offered as su
         landmark" on its own. Only the best three votes count, and the lead is measured between pools. Off
         by default.
       - **A floor**: clutter counts only when it scores at least so far above a baseline description, "a
-        photo", which is close to every photo. Off by default.
+        photo", which is close to every photo. Off by default. Removed 2026-11-28, with the baseline: it only
+        ever took clutter away, and on a real library that was screenshots.
 - [x] **The list reviewed for coverage** (2026-11-21, 0.5.64; `AXIS_LIST` in `clutterAxes.ts`): 32 subjects, 14
       settings, a baseline. Clutter is specific objects photographed for a practical reason; keep is what must
       never be suggested; neutral is everything else common (vehicles, plants, clothes, health, everyday

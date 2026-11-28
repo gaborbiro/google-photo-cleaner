@@ -3,6 +3,7 @@
 // and the popup that shows what a change does before it is made.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { hoverCardTop, stayButton, stayTitle, typedNumber, type Breakdown, type CaptionPart, type CategoryKind, type ChangeSummary } from '../search/clutter';
 import type { TextPart } from '../search/clutterAxes';
 
@@ -53,6 +54,8 @@ export interface TitledBreakdown {
   joined?: boolean;
   /** Parts shown folded under [Fold.summary] (what a change left as it was). */
   fold?: Fold;
+  /** The ↓ between before and after, centred (2026-11-27). */
+  arrow?: boolean;
 }
 
 export interface Fold {
@@ -65,19 +68,25 @@ export interface Fold {
 /** The gap kept between a hover card and the window's edges. */
 const CARD_MARGIN = 8;
 
-export function BreakdownCard({ breakdowns, side }: { breakdowns: TitledBreakdown[]; side: 'right' | 'left' }) {
+/**
+ * A photo's hover card, beside [anchor] (the photo). Drawn on the page itself, in a fixed place, not inside the photo:
+ * a folded part (which clips what sticks out, to slide open) or a popup's scrolling box cut it off (2026-11-27).
+ */
+export function BreakdownCard({ breakdowns, side, anchor }: { breakdowns: TitledBreakdown[]; side: 'right' | 'left'; anchor: HTMLElement }) {
   const card = useRef<HTMLDivElement>(null);
-  // Before it shows: lifted so a photo low in the window opens its card upwards, not past the window's bottom.
+  // Before it shows: beside the photo, lifted so a photo low in the window opens its card upwards, not past the window's bottom.
   useLayoutEffect(() => {
     const element = card.current;
-    const photo = element?.parentElement;
-    if (!element || !photo) return;
-    element.style.top = `${hoverCardTop(photo.getBoundingClientRect().top, element.offsetHeight, window.innerHeight, CARD_MARGIN)}px`;
+    if (!element) return;
+    const photo = anchor.getBoundingClientRect();
+    element.style.top = `${photo.top + hoverCardTop(photo.top, element.offsetHeight, window.innerHeight, CARD_MARGIN)}px`;
+    element.style.left = `${side === 'right' ? photo.right + CARD_MARGIN : photo.left - CARD_MARGIN - element.offsetWidth}px`;
   });
-  return (
-    <div ref={card} className={`clutter-card ${side}`} role="tooltip">
+  return createPortal(
+    <div ref={card} className="clutter-card" role="tooltip">
       <Breakdowns breakdowns={breakdowns} />
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -90,7 +99,7 @@ function Parts({ parts }: { parts: TextPart[] }) {
 function Breakdowns({ breakdowns, legend = true }: { breakdowns: TitledBreakdown[]; legend?: boolean }) {
   return (
     <>
-      {breakdowns.map(({ title, titleParts, side, breakdown, fold, joined }, i) => (
+      {breakdowns.map(({ title, titleParts, side, breakdown, fold, joined, arrow }, i) => (
         <div key={`${i} ${title ?? ''}`} className={joined ? 'clutter-card-scoring clutter-card-joined' : 'clutter-card-scoring'}>
           {fold && (
             <details className="clutter-card-fold">
@@ -98,15 +107,15 @@ function Breakdowns({ breakdowns, legend = true }: { breakdowns: TitledBreakdown
               <Breakdowns breakdowns={fold.parts} legend={false} />
             </details>
           )}
-          {title && <p className={side ? 'clutter-card-title clutter-card-side' : 'clutter-card-title'}>{titleParts ? <Parts parts={titleParts} /> : title}</p>}
+          {title && <p className={`${side ? 'clutter-card-title clutter-card-side' : 'clutter-card-title'}${arrow ? ' clutter-card-arrow' : ''}`}>{titleParts ? <Parts parts={titleParts} /> : title}</p>}
           {breakdown.heading && <p className="clutter-card-heading">{breakdown.heading}</p>}
           {breakdown.rows.length > 0 && (
             <table>
               <tbody>
                 {breakdown.rows.map((r) => (
-                  <tr key={`${r.label} ${r.description}`} className={r.kind}>
+                  <tr key={`${r.label} ${r.description}`} className={r.vote ? `${r.kind} voted` : r.kind}>
                     <td className="mono">{r.score}</td>
-                    <td><span className={`clutter-name ${r.kind}`}>{r.label}</span><span className="muted"> · </span><span className="muted clutter-term">{r.description}</span><span className="muted">{r.weight && ` (weight ${r.weight})`}{r.vote && ` · vote ${r.vote}`}</span></td>
+                    <td><span className={`clutter-name ${r.kind}`}>{r.label}</span><span className="muted"> · </span><span className="muted clutter-term">{r.description}</span><span className="muted">{r.weight && ` (weight ${r.weight})`}</span>{r.vote && <span className="clutter-vote"> · vote {r.vote}</span>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -352,7 +361,7 @@ export function Thumb({ number, photo, preview, breakdowns, nudge, onZoom }: { n
           <button title={stayTitle(nudge.raise, nudge.description, nudge.category, nudge.max)} disabled={nudge.raise === null} onClick={nudge.onRaise}>{stayButton(nudge.raise)}</button>
         </div>
       )}
-      {card && <BreakdownCard breakdowns={breakdowns()} side={card} />}
+      {card && figure.current && <BreakdownCard breakdowns={breakdowns()} side={card} anchor={figure.current} />}
     </figure>
   );
 }
@@ -457,8 +466,8 @@ export function CommitField({ value, label, list, className, onCommit }: { value
 export function ChangePopup({ title, summary, scores = null, note, applyLabel, cancelLabel, chosen, grids, preview, problem, onApply, onCancel }: {
   title: string;
   summary: ChangeSummary;
-  /** What it does to precision and recall on the labels ("Random photos: precision 94.9% → 97.5% · …"); null without labels. */
-  scores?: string | null;
+  /** What it does on the labels, a line each ("Random photos: keepers offered 0 (no change) · …"); null without labels. */
+  scores?: string[] | null;
   note: string;
   applyLabel: string;
   cancelLabel: string;
@@ -490,7 +499,12 @@ export function ChangePopup({ title, summary, scores = null, note, applyLabel, c
           </p>
         )}
         {summary.move && <p className="clutter-popup-details small">{summary.move}</p>}
-        {scores && <p className="clutter-popup-scores">On your labels: {scores}</p>}
+        {scores && (
+          <div className="clutter-popup-scores">
+            <p>On your labels:</p>
+            {scores.map((line) => <p key={line}>{line}</p>)}
+          </div>
+        )}
         {chosen && (
           <div className="clutter-chosen">
             <PhotoGrid tiles={chosen.tiles} preview={preview} />

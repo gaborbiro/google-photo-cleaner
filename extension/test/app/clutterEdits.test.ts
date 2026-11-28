@@ -7,9 +7,7 @@ import {
   draftOf,
   draftWeights,
   draftProblems,
-  floorHint,
   isShipped,
-  withBaseline,
   withCardSettings,
   listChanges,
   listOf,
@@ -97,14 +95,11 @@ describe('editing the list of subjects and settings', () => {
     draft = addDescription(draft, 'memes', '   ');
     draft = addAxisCategory(draft, 'People', 'subject', 'keep');
     draft = renameCategory(draft, 'screens', ' ');
-    draft = addAxisCategory(draft, 'Any photo', 'baseline', 'keep');
-    draft = addDescription(draft, 'custom-any-photo', 'a photo');
     expect(draftProblems(draft)).toEqual([
       'A category has no name.',
       'Memes has an empty description.',
       '“a selfie” is in both Memes and People.',
       'People has no descriptions.',
-      'Any photo is a baseline, which decides nothing: make it neutral.',
       '2 categories are named “People”.',
     ]);
     expect(draftProblems(draftOf([screens, people]))).toEqual(['The list needs at least one setting.']);
@@ -142,22 +137,6 @@ describe('editing the list of subjects and settings', () => {
     expect(weightLabel(undefined)).toBeNull();
   });
 
-  it('adds a baseline for the floor, moving “a photo” there from wherever it was, and says why the floor can’t be turned on', () => {
-    // "a photo" added to People, where the floor doesn't read it.
-    const misplaced = listOf(addDescription(draftOf(list), 'people', 'a photo')).list;
-    expect(floorHint(misplaced)).toBe('“a photo” is in People, a subject, where it counts as one of its descriptions. The floor needs a category on the baseline side (in Edit, Add with “baseline” chosen). “Add the baseline” does it for you, moving “a photo” there.');
-    const fixed = listOf(withBaseline(draftOf(misplaced))).list;
-    expect(fixed.find((c) => c.id === 'people')!.descriptions).toEqual(['a selfie', 'a portrait of a person']);
-    expect(fixed.at(-1)).toEqual({ id: 'baseline', label: 'Any photo', kind: 'counterweight', axis: 'baseline', verdict: 'neutral', descriptions: ['a photo'] });
-    expect(draftProblems(draftOf(fixed))).toEqual([]);
-    expect(floorHint(fixed)).toBeNull();
-    // Nowhere in the list: added; a list with a baseline already: unchanged.
-    expect(floorHint(list)).toBe('The floor needs a category on the baseline side (in Edit, Add with “baseline” chosen). “Add the baseline” does it for you.');
-    expect(listOf(withBaseline(draftOf(list))).list.at(-1)!.descriptions).toEqual(['a photo']);
-    const draft = draftOf(fixed);
-    expect(withBaseline(draft)).toBe(draft);
-  });
-
   it('says how the weights and minimum leads change, for the summary of what the edits do', () => {
     const before = at({ categoryWeights: { people: 0.02 }, margins: { screens: 0.04 }, descriptionWeights: { 'a selfie': 0.03 } });
     const after = at({ categoryWeights: { people: -0.01 }, margins: { memes: 0.03 }, descriptionWeights: { 'a selfie': 0.03, 'a meme with text': 0.01 } });
@@ -191,13 +170,27 @@ describe('the Settings card, saved before it counts', () => {
 
   it('says what the card changes, one line each, and nothing when it is as applied', () => {
     expect(tuningEdits(STARTING_AXIS_TUNING, STARTING_AXIS_TUNING)).toEqual([]);
-    const after = tuning('evened', { ...raw, subject: { ...raw.subject, margin: raw.subject.margin + 0.01 }, pooling: 0, baseline: 0.03 });
+    const after = tuning('evened', { ...raw, subject: { ...raw.subject, margin: raw.subject.margin + 0.01 }, pooling: 0 });
     expect(tuningEdits(tuning('raw'), after)).toEqual([
       'Scoring: evened out (was raw scores)',
       `Raw scores: subject minimum lead ${raw.subject.margin + 0.01} (was ${raw.subject.margin})`,
       ...(raw.pooling === 0 ? [] : [`Raw scores: pooling off (was ${raw.pooling})`]),
-      `Raw scores: floor 0.03 (was ${raw.baseline ?? 'off'})`,
     ]);
+  });
+
+  it('says when the votes a pool counts change, and applies them', () => {
+    const after = tuning('raw', { ...raw, pooledVotes: 5 });
+    expect(tuningEdits(tuning('raw'), after)).toEqual([`Raw scores: most votes per pool 5 (was ${raw.pooledVotes})`]);
+    expect(withCardSettings(tuning('raw'), after).settings.raw.pooledVotes).toBe(5);
+    const runs = tuning('raw', { ...raw, pooledRuns: true });
+    expect(tuningEdits(tuning('raw'), runs)).toEqual(['Raw scores: pooling stops at another verdict on (was off)']);
+    expect(withCardSettings(tuning('raw'), runs).settings.raw.pooledRuns).toBe(true);
+    const keepers = tuning('raw', { ...raw, poolKeepers: false });
+    expect(tuningEdits(tuning('raw'), keepers)).toEqual(['Raw scores: pooling keepers close behind off (was on)']);
+    expect(withCardSettings(tuning('raw'), keepers).settings.raw.poolKeepers).toBe(false);
+    const votes = tuning('raw', { ...raw, keepersCloseBehind: false, checksAlone: false });
+    expect(tuningEdits(tuning('raw'), votes)).toEqual(['Raw scores: keepers close behind keep it off (was on)', 'Raw scores: checks offer on their own off (was on)']);
+    expect(withCardSettings(tuning('raw'), votes).settings.raw).toMatchObject({ keepersCloseBehind: false, checksAlone: false });
   });
 
   it('says what the card changes about trips, naming categories, and applies them', () => {

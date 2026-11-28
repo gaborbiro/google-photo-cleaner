@@ -94,6 +94,8 @@ import { matchLibrary, tripRuleRows, withTripRule, withTrips, type TripRuleRow }
 import type { LibraryPhoto } from '../search/searchModel';
 import { tripSettingsProblem, tripsLine, type TripReason, type TripSettings } from '../search/trips';
 import { searchDeps } from '../search/session';
+import { FACE_INPUT, largestFace, type Face } from '../ai/faces';
+import { findFaces } from './faceModel';
 import { accountLabel } from '../shared/jobView';
 import { extensionVersion, openPhotos, useAccount } from '../ui/hooks';
 import { cachedRows, ClutterCache, packScores, scoresKey } from './clutterCache';
@@ -282,13 +284,17 @@ const SHEET_COLUMNS = 6;
 const SHEET_CELL = 192;
 /** A zoom sheet's columns and photos (a lab request's zoom): a few at a time, large. */
 const ZOOM_COLUMNS = 2;
+/** The face trial's sheets: large enough to see the boxes. */
+const FACE_CELL = 320;
+const FACE_COLUMNS = 4;
+const FACE_PER_SHEET = 16;
 const ZOOM_PER_SHEET = 4;
 
 /**
  * [photos] as one numbered contact sheet (PNG), their previews fitted into square cells of [cell] px in [columns];
  * "no preview" where there is none. Larger cells for a closer look (a lab request's zoom).
  */
-async function contactSheet(photos: { number: number; url: string | null }[], cell = SHEET_CELL, columns = SHEET_COLUMNS): Promise<Blob> {
+async function contactSheet(photos: { number: number; url: string | null; boxes?: Face[]; note?: string }[], cell = SHEET_CELL, columns = SHEET_COLUMNS): Promise<Blob> {
   const rows = Math.ceil(photos.length / columns);
   const canvas = document.createElement('canvas');
   canvas.width = columns * cell;
@@ -305,7 +311,12 @@ async function contactSheet(photos: { number: number; url: string | null }[], ce
       await image.decode();
       const fit = Math.min((cell - 4) / image.width, (cell - 4) / image.height);
       const [w, h] = [image.width * fit, image.height * fit];
-      g.drawImage(image, x + (cell - w) / 2, y + (cell - h) / 2, w, h);
+      const [left, top] = [x + (cell - w) / 2, y + (cell - h) / 2];
+      g.drawImage(image, left, top, w, h);
+      // Faces the trial found (2026-11-28), drawn where they are.
+      g.strokeStyle = '#0f0';
+      g.lineWidth = 3;
+      for (const f of p.boxes ?? []) g.strokeRect(left + f.x * w, top + f.y * h, f.w * w, f.h * h);
     } else {
       g.fillStyle = '#888';
       g.font = '16px sans-serif';
@@ -316,6 +327,14 @@ async function contactSheet(photos: { number: number; url: string | null }[], ce
     g.fillStyle = '#ff0';
     g.font = 'bold 22px sans-serif';
     g.fillText(`#${p.number}`, x + 6, y + 25);
+    if (p.note) {
+      g.font = 'bold 18px sans-serif';
+      const width = g.measureText(p.note).width;
+      g.fillStyle = '#000c';
+      g.fillRect(x + 2, y + cell - 30, width + 10, 28);
+      g.fillStyle = '#0f0';
+      g.fillText(p.note, x + 7, y + cell - 10);
+    }
   }
   return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('The contact sheet couldn’t be saved'))), 'image/png'));
 }
@@ -1329,6 +1348,35 @@ export function AxesPage() {
       if (key === undefined) return refuse([`"open": #${request.open.number} isn’t in the draw of ${keys.length}.`]);
       await chrome.tabs.create({ url: `https://photos.google.com/photo/${key}` });
       notes.push(`Opened #${request.open.number} of ${request.open.from} in Google Photos.`);
+    }
+    // The face model's trial (2026-11-28): random photos, the faces it finds drawn on them, largest first; nothing kept.
+    if (request.faces > 0) {
+      const keys = agentSample(afterMatches, afterCounts, photos, {}, 'random', request.faces, request.id);
+      const found: { key: string; url: string | null; faces: Face[] }[] = [];
+      for (const [i, key] of keys.entries()) {
+        setLab((l) => ({ ...l, message: `${request.id}: looking for faces, ${i + 1} of ${keys.length}…` }));
+        const thumbUrl = worked.photos.get(key)?.thumbUrl ?? null;
+        const url = thumbUrl ? await preview(thumbUrl, FACE_INPUT) : null;
+        found.push({ key, url, faces: url ? await findFaces(url) : [] });
+      }
+      const withFaces = found.filter((p) => p.faces.length > 0).sort((a, b) => largestFace(b.faces) - largestFace(a.faces));
+      const without = found.filter((p) => p.faces.length === 0);
+      // Numbered across both: those with faces first, then those without; kept as a draw, to open one by its number.
+      const ordered = [...withFaces, ...without];
+      localStorage.setItem(BLIND_DRAWS_KEY, rememberBlindDraw(localStorage.getItem(BLIND_DRAWS_KEY), `${request.id}-faces`, ordered.map((p) => p.key)));
+      const pct = (share: number) => `${(share * 100).toFixed(share < 0.1 ? 1 : 0)}%`;
+      const sheets = async (prefix: string, part: typeof ordered, first: number) => {
+        for (let start = 0; start < part.length; start += FACE_PER_SHEET) {
+          const page = start / FACE_PER_SHEET + 1;
+          setLab((l) => ({ ...l, message: `${request.id}: drawing ${prefix} sheet ${page}…` }));
+          const sheet = part.slice(start, start + FACE_PER_SHEET).map((p, i) => ({ number: first + start + i, url: p.url, boxes: p.faces, note: p.faces.length > 0 ? `${p.faces.length} · ${pct(largestFace(p.faces))}` : undefined }));
+          await writeFile(out, `${prefix}-${String(page).padStart(2, '0')}.png`, await contactSheet(sheet, FACE_CELL, FACE_COLUMNS));
+        }
+      };
+      await sheets('faces', withFaces, 1);
+      await sheets('nofaces', without.slice(0, FACE_PER_SHEET), withFaces.length + 1);
+      await writeFile(out, 'faces.json', JSON.stringify(ordered.map((p, i) => ({ number: i + 1, faces: p.faces.map((f) => ({ x: +f.x.toFixed(3), y: +f.y.toFixed(3), w: +f.w.toFixed(3), h: +f.h.toFixed(3), score: +f.score.toFixed(3) })), largest: +largestFace(p.faces).toFixed(4) })), null, 2));
+      notes.push(`Looked for faces in ${keys.length} photos at random: found some in ${withFaces.length}.`);
     }
     if (request.relabel) {
       const from = request.relabel.from;

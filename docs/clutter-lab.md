@@ -198,6 +198,10 @@ folder `lab/<id>/` already has a `result.json` is done and is not run again.
 - `open` (optional): `{ "from": "<a draw's id>", "number": 2 }` opens that photo in Google Photos in a new tab, for
   the user to find it there. A draw is a blind one, the agent's, or a run's label sheets, kept as `<id>-labels`
   (which `relabel` takes too). The key goes only to the browser, never to a file.
+- `faces` (optional, default 0, at most 500): a trial of the face model (YuNet, MIT, in `static-app/face/`): that many
+  photos at random, the faces it finds drawn in green on `faces-NN.png`, largest face first, each captioned with
+  how many faces and the largest one's share of the photo, then `nofaces-01.png`, some it found none in.
+  `faces.json` gives each number's boxes and scores, no keys; `open` takes `<id>-faces`. Nothing is kept or used.
 - `holdout` (optional, default false): leaves the user's random labels out of everything the result says
   (`labels`, `labelParts`, `edge`, `both`, the label sheets and blind draws), so the list can't be tuned to them.
   Tuning runs with it on; a run with it off, at the end, checks the tuning on them.

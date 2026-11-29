@@ -29,6 +29,13 @@ import type { BlindEdit, EdgeScore, LabelScores } from './clutterLabels';
  * [agentLabel]: the agent's answers for a draw ([from]) by number, kept apart from the user's labels. Null for none.
  * [open]: open photo [number] of a draw (blind, the agent's, or a label sheet's "<id>-labels") in Google Photos, for the
  * user to find it there; the key goes only to the browser. Null for none.
+ * [faces]: a trial of the face model (2026-11-28): that many photos drawn at random, with the faces it finds drawn
+ * on numbered sheets, largest face first, and those it finds none in; nothing is stored or used. 0 for none.
+ * [faceLabels]: the face model on that many labelled photos (both labellers', keep or clutter; 2026-11-28), each one's
+ * answer, kind and the categories that offer it beside the faces found (face-labels.json, by number, no keys), to see
+ * whether face size tells keepers apart; nothing is stored or used. 0 for none.
+ * [findFaces]: look for faces in every photo not looked at yet before measuring (kept in the page's cache), so the face vote
+ * ([AxisSettings.faces]) counts them all; refused if stopped before the end.
  * [holdout]: leave the user's random labels out of everything the result says, so tuning can't be fitted to them.
  */
 export interface LabRequest {
@@ -47,7 +54,13 @@ export interface LabRequest {
   agentLabel: { from: string; labels: BlindEdit[] } | null;
   holdout: boolean;
   open: { from: string; number: number } | null;
+  faces: number;
+  faceLabels: number;
+  findFaces: boolean;
 }
+
+/** The most labelled photos one [LabRequest.faceLabels] looks for faces in. */
+export const FACE_LABELS_MAX = 5000;
 
 /** [text] (request.json) as a request, or why it can't be one, as the result file says it. */
 export function readLabRequest(text: string): { request: LabRequest } | { problem: string } {
@@ -66,6 +79,9 @@ export function readLabRequest(text: string): { request: LabRequest } | { proble
   if (r.labelSheets !== undefined && typeof r.labelSheets !== 'boolean') return { problem: '"labelSheets" must be true or false' };
   if (r.exportList !== undefined && typeof r.exportList !== 'boolean') return { problem: '"exportList" must be true or false' };
   if (r.holdout !== undefined && typeof r.holdout !== 'boolean') return { problem: '"holdout" must be true or false' };
+  if (r.findFaces !== undefined && typeof r.findFaces !== 'boolean') return { problem: '"findFaces" must be true or false' };
+  if (r.faces !== undefined && !(Number.isInteger(r.faces) && (r.faces as number) >= 0 && (r.faces as number) <= BLIND_MAX)) return { problem: `"faces" must be a whole number from 0 to ${BLIND_MAX}` };
+  if (r.faceLabels !== undefined && !(Number.isInteger(r.faceLabels) && (r.faceLabels as number) >= 0 && (r.faceLabels as number) <= FACE_LABELS_MAX)) return { problem: `"faceLabels" must be a whole number from 0 to ${FACE_LABELS_MAX}` };
   const draw = r.draw as Record<string, unknown> | null | undefined;
   if (draw !== undefined && draw !== null && (typeof draw !== 'object' || (draw.kind !== 'random' && draw.kind !== 'edge') || !Number.isInteger(draw.size) || (draw.size as number) < 1 || (draw.size as number) > BLIND_MAX)) {
     return { problem: `"draw" must be { "kind": "random" or "edge", "size": 1 to ${BLIND_MAX} }` };
@@ -101,6 +117,9 @@ export function readLabRequest(text: string): { request: LabRequest } | { proble
       agentLabel,
       holdout: r.holdout === true,
       open: open ? { from: open.from as string, number: open.number as number } : null,
+      faces: (r.faces as number | undefined) ?? 0,
+      faceLabels: (r.faceLabels as number | undefined) ?? 0,
+      findFaces: r.findFaces === true,
     },
   };
 }

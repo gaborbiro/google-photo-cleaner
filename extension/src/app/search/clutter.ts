@@ -102,6 +102,91 @@ export function evenedRows(rows: Map<string, Float32Array>): Map<string, Float32
   return new Map([...rows].map(([key, row]) => [key, evenedRow(row, norms)]));
 }
 
+/**
+ * A direction taken out of every photo's fingerprint before it is scored (2026-11-28, an experiment): the AI
+ * model notices some things strongly wherever they are in a photo, writing above all (handwritten prices
+ * behind a man in a mask made him Products). Such a thing leans a fingerprint one way; taking that lean out
+ * leaves the rest of the photo to be scored. [vector] is of length 1; [strength] from 0 (nothing taken out)
+ * to 1 (all of the lean).
+ */
+export interface Direction {
+  label: string;
+  vector: Float32Array;
+  strength: number;
+}
+
+/**
+ * The direction from [away] to [toward]: the average of [toward]'s fingerprints less the average of [away]'s,
+ * of length 1. "a photo with writing on it" from "a photo" is what writing adds, whatever else is there.
+ */
+export function directionFrom(toward: readonly Float32Array[], away: readonly Float32Array[]): Float32Array {
+  if (toward.length === 0 || away.length === 0) throw new Error('A direction needs descriptions on both ends');
+  const width = toward[0]!.length;
+  const out = new Float64Array(width);
+  for (const [group, sign] of [[toward, 1], [away, -1]] as const) {
+    for (const v of group) {
+      if (v.length !== width) throw new Error(`A direction's descriptions have different lengths (${v.length} and ${width})`);
+      for (let i = 0; i < width; i++) out[i]! += (sign * v[i]!) / group.length;
+    }
+  }
+  const length = Math.hypot(...out);
+  if (!(length > 1e-6)) throw new Error('The two ends of a direction are the same');
+  return Float32Array.from(out, (x) => x / length);
+}
+
+/**
+ * [directions] made at right angles to each other, in order (each less what the earlier ones already take
+ * out), so taking out two that overlap doesn't take their shared part out twice. Refuses one that the earlier
+ * ones already cover.
+ */
+export function apartDirections(directions: readonly Direction[]): Direction[] {
+  const out: Direction[] = [];
+  for (const d of directions) {
+    if (!(d.strength >= 0 && d.strength <= 1)) throw new Error(`The strength of ${d.label} must be from 0 to 1 (${d.strength})`);
+    const v = Float64Array.from(d.vector);
+    for (const e of out) {
+      const along = dot(e.vector, d.vector);
+      for (let i = 0; i < v.length; i++) v[i]! -= along * e.vector[i]!;
+    }
+    const length = Math.hypot(...v);
+    if (!(length > 1e-3)) throw new Error(`${d.label} is already taken out by the directions before it`);
+    out.push({ label: d.label, vector: Float32Array.from(v, (x) => x / length), strength: d.strength });
+  }
+  return out;
+}
+
+/**
+ * Every photo's scores ([rows], in the order of [descriptionScores]) as if [directions] were taken out of its
+ * fingerprint ([fingerprints], by the same keys) and the fingerprint made length 1 again: each description's
+ * score less the photo's lean that way times the description's own, over what is left of the fingerprint.
+ * The same as scoring the changed fingerprints afresh, without the AI work. [descriptions]: the descriptions'
+ * fingerprints, in the order of a row.
+ */
+export function withoutDirections(rows: ReadonlyMap<string, Float32Array>, fingerprints: ReadonlyMap<string, { vector: Float32Array }>, descriptions: readonly Float32Array[], directions: readonly Direction[]): Map<string, Float32Array> {
+  const apart = apartDirections(directions).filter((d) => d.strength > 0);
+  if (apart.length === 0) return new Map(rows);
+  const leans = apart.map((d) => Float64Array.from(descriptions, (t) => dot(d.vector, t)));
+  const out = new Map<string, Float32Array>();
+  for (const [key, row] of rows) {
+    if (row.length !== descriptions.length) throw new Error(`A photo's scores (${row.length}) don't fit the descriptions (${descriptions.length})`);
+    const photo = fingerprints.get(key);
+    if (!photo) throw new Error('A scored photo has no fingerprint');
+    const x = photo.vector;
+    const along = apart.map((d) => dot(d.vector, x));
+    // |x − Σ αₖ pₖ dₖ|², the dₖ at right angles and of length 1.
+    let left = dot(x, x);
+    for (const [k, d] of apart.entries()) left -= (2 * d.strength - d.strength ** 2) * along[k]! ** 2;
+    if (!(left > 1e-9)) throw new Error('A photo is nothing but the directions taken out');
+    const scale = Math.sqrt(dot(x, x) / left);
+    out.set(key, Float32Array.from(row, (s, i) => {
+      let less = 0;
+      for (const [k, d] of apart.entries()) less += d.strength * along[k]! * leans[k]![i]!;
+      return (s - less) * scale;
+    }));
+  }
+  return out;
+}
+
 /** Every description's score for a photo, in the order of [descriptionScores], with its weight added. */
 export function weightedDescriptionScores(row: Float32Array, categories: ScoredCategory[], weights: Weights): Float64Array {
   checkWeights(weights, categories.map((c) => c.category));
@@ -160,6 +245,8 @@ export interface BreakdownRow {
   weight: string | null;
   /** Its description's vote in its pool ("0.37", after what it shares with those above), or null when not pooled. */
   vote: string | null;
+  /** What lies behind the description's score, said after it: the face the face model found (search/clutterFaces.ts); null for any other. */
+  note?: string | null;
 }
 
 /** How one photo scored, for the developer page's hover card. */

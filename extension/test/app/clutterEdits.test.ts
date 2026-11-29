@@ -193,6 +193,23 @@ describe('the Settings card, saved before it counts', () => {
     expect(withCardSettings(tuning('raw'), votes).settings.raw).toMatchObject({ keepersCloseBehind: false, checksAlone: false });
   });
 
+  it('says what is taken out of every fingerprint, and the card keeps it as applied (only the lab sets it)', () => {
+    const writing = { label: 'Writing', toward: ['a photo with writing on it'], away: ['a photo'], strength: 1 };
+    const after = tuning('raw', { ...raw, removed: [writing] });
+    expect(tuningEdits(tuning('raw'), after)).toEqual(['Raw scores: taken out of every fingerprint Writing (1): “a photo with writing on it” from “a photo” (was nothing)']);
+    // Reworded at the same strength is a change too.
+    const reworded = tuning('raw', { ...raw, removed: [{ ...writing, toward: ['a photo with text in it', 'a sign'] }] });
+    expect(tuningEdits(after, reworded)).toEqual(['Raw scores: taken out of every fingerprint Writing (1): “a photo with text in it” + “a sign” from “a photo” (was Writing (1): “a photo with writing on it” from “a photo”)']);
+    // The card has no field for it: a card draft saved after the lab took writing out leaves it out still.
+    expect(withCardSettings(after, tuning('raw', { ...raw, pooling: 0.05 })).settings.raw.removed).toEqual([writing]);
+  });
+
+  it('says what the card changes about the face vote, and applies it', () => {
+    const after = tuning('raw', { ...raw, faces: { ...raw.faces, weight: 1.5, fullAt: 0.08 } });
+    expect(tuningEdits(tuning('raw'), after)).toEqual(['Raw scores: face vote weight 1.5, whole at 8%, at least 0.85 sure, 1% of the photo, 30% cut off (was off)']);
+    expect(withCardSettings(tuning('raw'), after).settings.raw.faces).toEqual(after.settings.raw.faces);
+  });
+
   it('says what the card changes about trips, naming categories, and applies them', () => {
     const after = tuning('raw', { ...raw, trips: { ...raw.trips, on: true, awayPhotos: 4, timeZones: false }, tripRules: { ...raw.tripRules, products: 'keep', signs: 0.03 } });
     const labels: Record<string, string> = { products: 'Products', signs: 'Signs and timetables' };

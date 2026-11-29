@@ -69,6 +69,37 @@ describe('ClutterCache', () => {
     for (let i = 1; i <= SCORES_KEPT; i++) expect(await cache.scores(`k${i}`)).not.toBeNull();
   });
 
+  it('keeps the faces found in each photo, none for a photo with none, and adds them to a cache of version 1 keeping what it had', async () => {
+    const factory = new IDBFactory();
+    // A cache from before faces (version 1), with a description kept.
+    await new Promise<void>((resolve, reject) => {
+      const open = factory.open('dev-clutter-cache', 1);
+      open.onupgradeneeded = () => {
+        open.result.createObjectStore('texts').put(Float32Array.from([3]), 'kept');
+        open.result.createObjectStore('scores', { keyPath: 'key' }).createIndex('savedAt', 'savedAtMs');
+      };
+      open.onsuccess = () => (open.result.close(), resolve());
+      open.onerror = () => reject(open.error);
+    });
+    const cache = new ClutterCache(factory);
+    expect(await cache.faces()).toEqual(new Map());
+    const face = { x: 0.1, y: 0.2, w: 0.3, h: 0.4, score: 0.9, cut: 0, marks: [0.2, 0.3, 0.3, 0.3, 0.25, 0.4, 0.2, 0.5, 0.3, 0.5] };
+    await cache.keepFaces(new Map([['a', [face]], ['b', []]]));
+    expect(await cache.faces()).toEqual(new Map([['a', [face]], ['b', []]]));
+    // What version 1 kept is still there.
+    const store = await new Promise<IDBDatabase>((resolve, reject) => {
+      const open = factory.open('dev-clutter-cache');
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    const kept = await new Promise<unknown>((resolve) => {
+      const r = store.transaction('texts', 'readonly').objectStore('texts').get('kept');
+      r.onsuccess = () => resolve(r.result);
+    });
+    store.close();
+    expect([...(kept as Float32Array)]).toEqual([3]);
+  });
+
   it('fails a read where there is no database, for the page to do the work instead', async () => {
     await expect(new ClutterCache(undefined as unknown as IDBFactory).texts(['x'])).rejects.toThrow();
   });

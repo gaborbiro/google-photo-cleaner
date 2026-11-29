@@ -7,8 +7,8 @@ const cat = (id: string, axis: 'subject' | 'setting', verdict: 'clutter' | 'keep
 
 describe('the lab folder: requests an agent writes for the developer page', () => {
   it('reads a request, with what it leaves out kept as it is', () => {
-    expect(readLabRequest('{"id":"r1"}')).toEqual({ request: { id: 'r1', list: null, scoring: null, settings: null, apply: false, review: [], labelSheets: false, blind: 0, relabel: null, zoom: null, exportList: false, draw: null, agentLabel: null, holdout: false, open: null } });
-    const full = { id: 'r2', scoring: 'raw', settings: { margins: { screenshots: 0.03 } }, apply: true, review: 'all', labelSheets: true, blind: 40, relabel: { from: 'bl05', labels: [{ number: 3, verdict: 'unsure', kind: null }, { number: 82, verdict: 'clutter', kind: 'other' }] }, zoom: { from: 'bl05', numbers: [90, 7], size: 512 }, exportList: true, draw: { kind: 'edge', size: 200 }, agentLabel: { from: 'ag01', labels: [{ number: 1, verdict: 'keep', kind: 'people' }] }, holdout: true, open: { from: 'tn05-labels', number: 2 }, list: AXIS_LIST };
+    expect(readLabRequest('{"id":"r1"}')).toEqual({ request: { id: 'r1', list: null, scoring: null, settings: null, apply: false, review: [], labelSheets: false, blind: 0, relabel: null, zoom: null, exportList: false, draw: null, agentLabel: null, holdout: false, open: null, faces: 0, faceLabels: 0, findFaces: false } });
+    const full = { id: 'r2', scoring: 'raw', settings: { margins: { screenshots: 0.03 } }, apply: true, review: 'all', labelSheets: true, blind: 40, relabel: { from: 'bl05', labels: [{ number: 3, verdict: 'unsure', kind: null }, { number: 82, verdict: 'clutter', kind: 'other' }] }, zoom: { from: 'bl05', numbers: [90, 7], size: 512 }, exportList: true, draw: { kind: 'edge', size: 200 }, agentLabel: { from: 'ag01', labels: [{ number: 1, verdict: 'keep', kind: 'people' }] }, holdout: true, open: { from: 'tn05-labels', number: 2 }, faces: 60, faceLabels: 2000, findFaces: true, list: AXIS_LIST };
     expect(readLabRequest(JSON.stringify(full))).toEqual({ request: full });
   });
 
@@ -23,6 +23,9 @@ describe('the lab folder: requests an agent writes for the developer page', () =
     expect(problem('{"id":"r","labelSheets":1}')).toBe('"labelSheets" must be true or false');
     expect(problem('{"id":"r","exportList":"yes"}')).toBe('"exportList" must be true or false');
     expect(problem('{"id":"r","holdout":1}')).toBe('"holdout" must be true or false');
+    expect(problem('{"id":"r","faces":-1}')).toBe('"faces" must be a whole number from 0 to 500');
+    expect(problem('{"id":"r","findFaces":1}')).toBe('"findFaces" must be true or false');
+    expect(problem('{"id":"r","faceLabels":5001}')).toBe('"faceLabels" must be a whole number from 0 to 5000');
     const open = '"open" must be { "from": the id of a draw, "number": its number on the sheet }';
     expect(problem('{"id":"r","open":{"from":"tn05-labels","number":0}}')).toBe(open);
     expect(problem('{"id":"r","open":{"from":"../x","number":1}}')).toBe(open);
@@ -67,6 +70,16 @@ describe('the lab folder: requests an agent writes for the developer page', () =
     // A list the page couldn't keep, and settings that aren't numbers: refused.
     expect(labTarget(r({ list: { categories: [], exceptions: [] } }), AXIS_LIST, STARTING_AXIS_TUNING)).toEqual({ problem: expect.stringContaining('The list needs at least one subject.') });
     expect(labTarget(r({ settings: { pooling: 'lots' } }), AXIS_LIST, STARTING_AXIS_TUNING)).toEqual({ problem: 'The saved settings have no number for pooling' });
+    // Writing taken out of every fingerprint (2026-11-28): raw scores only.
+    const writing = { label: 'Writing', toward: ['a photo with writing on it'], away: ['a photo'], strength: 1 };
+    expect(labTarget(r({ settings: { removed: [writing] } }), AXIS_LIST, STARTING_AXIS_TUNING)).toMatchObject({ tuning: { settings: { raw: { removed: [writing] } } } });
+    expect(labTarget(r({ settings: { removed: [{ ...writing, toward: [] }] } }), AXIS_LIST, STARTING_AXIS_TUNING)).toEqual({ problem: 'The saved raw directions taken out can\'t be used: Writing needs descriptions in "toward" and in "away"' });
+    expect(labTarget(r({ scoring: 'evened', settings: { removed: [writing] } }), AXIS_LIST, STARTING_AXIS_TUNING)).toEqual({ problem: 'Directions can only be taken out of raw scores' });
+    // The face vote (2026-11-29): set by the lab like any setting, raw scores only.
+    const faces = { weight: 1, fullAt: 0.05, minCertainty: 0.85, minSize: 0.01, maxCut: 0.3 };
+    expect(labTarget(r({ settings: { faces } }), AXIS_LIST, STARTING_AXIS_TUNING)).toMatchObject({ tuning: { settings: { raw: { faces } } } });
+    expect(labTarget(r({ settings: { faces: { ...faces, maxCut: 3 } } }), AXIS_LIST, STARTING_AXIS_TUNING)).toEqual({ problem: expect.stringContaining('most cut off must be from 0 to 1') });
+    expect(labTarget(r({ scoring: 'evened', settings: { faces } }), AXIS_LIST, STARTING_AXIS_TUNING)).toEqual({ problem: 'The face vote works on raw scores only' });
   });
 
   it('counts every category before and after, and picks the categories to review', () => {

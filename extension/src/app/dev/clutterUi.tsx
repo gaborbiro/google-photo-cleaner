@@ -115,7 +115,7 @@ function Breakdowns({ breakdowns, legend = true }: { breakdowns: TitledBreakdown
                 {breakdown.rows.map((r) => (
                   <tr key={`${r.label} ${r.description}`} className={r.vote ? `${r.kind} voted` : r.kind}>
                     <td className="mono">{r.score}</td>
-                    <td><span className={`clutter-name ${r.kind}`}>{r.label}</span><span className="muted"> · </span><span className="muted clutter-term">{r.description}</span><span className="muted">{r.weight && ` (weight ${r.weight})`}</span>{r.vote && <span className="clutter-vote"> · vote {r.vote}</span>}</td>
+                    <td><span className={`clutter-name ${r.kind}`}>{r.label}</span><span className="muted"> · </span><span className="muted clutter-term">{r.description}</span>{r.note && <span className="muted"> ({r.note})</span>}<span className="muted">{r.weight && ` (weight ${r.weight})`}</span>{r.vote && <span className="clutter-vote"> · vote {r.vote}</span>}</td>
                   </tr>
                 ))}
               </tbody>

@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  apartDirections,
   categorySamples,
   countLine,
   descriptionNorms,
   descriptionScores,
+  directionFrom,
   evenedRow,
   evenedRows,
   hoverCardTop,
@@ -20,6 +22,7 @@ import {
   weightChanges,
   weightedDescriptionScores,
   weightedScores,
+  withoutDirections,
   withWeight,
   type Category,
   type ScoredCategory,
@@ -97,6 +100,70 @@ describe('evening out', () => {
     expect(() => descriptionNorms([library[0]!, v(0.7, 0.1, 0.3)])).toThrow('different descriptions');
     expect(() => descriptionNorms([v(0.7, 0.1, 0.3, 0.4), v(0.7, 0.2, 0.1, 0.5)])).toThrow('Description 0 scores every photo the same');
     expect(() => evenedRow(v(0.7, 0.1, 0.3), descriptionNorms(library))).toThrow("don't fit");
+  });
+});
+
+describe('taking a direction out of every fingerprint', () => {
+  const unit = (...xs: number[]) => {
+    const length = Math.hypot(...xs);
+    return Float32Array.from(xs, (x) => x / length);
+  };
+  // Receipts' direction (y) stands for writing; people's (z) for a person.
+  const descriptions = scored.flatMap((s) => s.vectors);
+  const writing = { label: 'Writing', vector: v(0, 1, 0), strength: 1 };
+  const rowsFor = (photos: Record<string, Float32Array>) => new Map(Object.entries(photos).map(([k, x]) => [k, descriptionScores(x, scored)]));
+  const fingerprints = (photos: Record<string, Float32Array>) => new Map(Object.entries(photos).map(([k, x]) => [k, { vector: x }]));
+
+  it('lets the person win once the writing behind them is taken out', () => {
+    // A man in front of handwritten price signs: the writing leans the photo to Receipts (0.8) over People (0.6).
+    const stall = { stall: unit(0, 0.8, 0.6) };
+    expect(weightedScores(rowsFor(stall).get('stall')!, scored, none).map((s) => s.score)).toEqual([0.48, 0.8, 0.6].map((x) => expect.closeTo(x, 5)));
+    const without = withoutDirections(rowsFor(stall), fingerprints(stall), descriptions, [writing]);
+    // What is left is all person.
+    expect(weightedScores(without.get('stall')!, scored, none).map((s) => s.score)).toEqual([0, 0, 1].map((x) => expect.closeTo(x, 5)));
+  });
+
+  it('gives the scores the changed fingerprint would get afresh, at any strength, for every photo', () => {
+    const photos = { a: unit(0.6, 0.6, 0.53), b: unit(0.2, 0.9, 0.1), c: unit(0.7, -0.1, 0.7) };
+    for (const strength of [1, 0.5, 0.25]) {
+      const without = withoutDirections(rowsFor(photos), fingerprints(photos), descriptions, [{ ...writing, strength }]);
+      for (const [key, x] of Object.entries(photos)) {
+        // x less [strength] of its lean along y, made length 1 again, scored afresh.
+        const changed = unit(x[0]!, x[1]! * (1 - strength), x[2]!);
+        expect([...without.get(key)!]).toEqual([...descriptionScores(changed, scored)].map((s) => expect.closeTo(s, 5)));
+      }
+    }
+    // Strength 0, or nothing to take out: the scores as they are.
+    expect(withoutDirections(rowsFor(photos), fingerprints(photos), descriptions, [{ ...writing, strength: 0 }])).toEqual(rowsFor(photos));
+    expect(withoutDirections(rowsFor(photos), fingerprints(photos), descriptions, [])).toEqual(rowsFor(photos));
+  });
+
+  it("takes out two directions that overlap without taking their shared part out twice", () => {
+    // Writing (y), then "paper" leaning half to writing (x and y): once apart, what is left of paper is x.
+    const paper = { label: 'Paper', vector: unit(1, 1, 0), strength: 1 };
+    const apart = apartDirections([writing, paper]);
+    expect([...apart[1]!.vector]).toEqual([1, 0, 0].map((x) => expect.closeTo(x, 5)));
+    const photos = { a: unit(0.6, 0.6, 0.53) };
+    const without = withoutDirections(rowsFor(photos), fingerprints(photos), descriptions, [writing, paper]);
+    expect(weightedScores(without.get('a')!, scored, none).map((s) => s.score)).toEqual([0, 0, 1].map((x) => expect.closeTo(x, 5)));
+    expect(() => apartDirections([writing, { ...writing, label: 'Text' }])).toThrow('Text is already taken out by the directions before it');
+  });
+
+  it('makes a direction from descriptions: what one end has that the other has not', () => {
+    expect([...directionFrom([v(1, 0, 0)], [v(0, 1, 0)])]).toEqual([Math.SQRT1_2, -Math.SQRT1_2, 0].map((x) => expect.closeTo(x, 5)));
+    // Averaged over each end's descriptions.
+    expect([...directionFrom([v(1, 0, 0), v(0, 0, 1)], [v(0, 1, 0)])]).toEqual([0.5, -1, 0.5].map((x) => expect.closeTo(x / Math.sqrt(1.5), 5)));
+    expect(() => directionFrom([], [v(0, 1, 0)])).toThrow('descriptions on both ends');
+    expect(() => directionFrom([v(1, 0, 0)], [v(1, 0, 0)])).toThrow('The two ends of a direction are the same');
+    expect(() => directionFrom([v(1, 0, 0)], [v(1, 0)])).toThrow('different lengths');
+  });
+
+  it('refuses what it cannot take out', () => {
+    const photos = { a: unit(0.6, 0.6, 0.53) };
+    expect(() => apartDirections([{ ...writing, strength: 2 }])).toThrow('The strength of Writing must be from 0 to 1');
+    expect(() => withoutDirections(rowsFor({ w: v(0, 1, 0) }), fingerprints({ w: v(0, 1, 0) }), descriptions, [writing])).toThrow('nothing but the directions taken out');
+    expect(() => withoutDirections(rowsFor(photos), new Map(), descriptions, [writing])).toThrow('no fingerprint');
+    expect(() => withoutDirections(rowsFor(photos), fingerprints(photos), descriptions.slice(1), [writing])).toThrow("don't fit");
   });
 });
 

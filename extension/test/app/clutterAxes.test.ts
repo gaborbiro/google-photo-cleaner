@@ -9,6 +9,8 @@ import {
   apart,
   descriptionOverlap,
   readAxisTuning,
+  removedPart,
+  removedWords,
   reviewText,
   type Overlap,
   axisBreakdown,
@@ -42,6 +44,7 @@ import {
   type ScoredAxis,
 } from '../../src/app/search/clutterAxes';
 import { STARTING_TRIP_SETTINGS } from '../../src/app/search/trips';
+import { FACE_VOTE_OFF } from '../../src/app/search/clutterFaces';
 import { addAxisCategory, draftOf, draftProblems, exceptionChanges, exceptionProblems, listChanges, listOf, draftChecks, draftSections, isShipped, readAxisList, saveAxisList, setAxis, setCheck, setVerdict, verdictChoices, verdictsFor } from '../../src/app/search/clutterEdits';
 
 const v = (...xs: number[]) => Float32Array.from(xs);
@@ -718,7 +721,8 @@ describe("the page's saved settings, one set per scoring", () => {
     const { tuning, notes } = readAxisTuning(JSON.stringify(old), list);
     // The evened-out ones start as shipped (plain until 2026-11-26, when the page's were shipped).
     // Trips came later (2026-11-26): off, with the rules to start with. The votes a pool counts (2026-11-27): the 3 it always was.
-    expect(tuning).toEqual({ scoring: 'raw', settings: { raw: { ...old, pooling: 0, pooledVotes: 3, pooledRuns: false, poolKeepers: true, keepersCloseBehind: true, checksAlone: true, trips: STARTING_TRIP_SETTINGS, tripRules: STARTING_TRIP_RULES.raw }, evened: STARTING_AXIS_SETTINGS.evened } });
+    // Directions taken out (2026-11-28): none.
+    expect(tuning).toEqual({ scoring: 'raw', settings: { raw: { ...old, pooling: 0, pooledVotes: 3, pooledRuns: false, poolKeepers: true, keepersCloseBehind: true, checksAlone: true, trips: STARTING_TRIP_SETTINGS, tripRules: STARTING_TRIP_RULES.raw, removed: [], faces: FACE_VOTE_OFF }, evened: STARTING_AXIS_SETTINGS.evened } });
     expect(notes).toEqual(['The settings were saved before evening out came to subject and setting: they are the raw settings now, and the evened-out ones start afresh.']);
     // Saved with a number of votes: kept; one that can't be: refused.
     const saved = { scoring: 'raw', settings: { raw: { ...STARTING_AXIS_SETTINGS.raw, pooledVotes: 5 }, evened: STARTING_AXIS_SETTINGS.evened } };
@@ -729,6 +733,41 @@ describe("the page's saved settings, one set per scoring", () => {
     expect(readAxisTuning(JSON.stringify(runs), AXIS_LIST.categories).tuning.settings.raw.pooledRuns).toBe(true);
     expect(() => readAxisTuning(JSON.stringify({ ...saved, settings: { ...saved.settings, raw: { ...saved.settings.raw, pooledRuns: 'yes' } } }), AXIS_LIST.categories)).toThrow('The saved settings have no true or false for runs only, in pooling');
     expect(() => readAxisTuning(JSON.stringify({ ...saved, settings: { ...saved.settings, raw: { ...saved.settings.raw, pooledVotes: 0 } } }), AXIS_LIST.categories)).toThrow('The saved settings have no whole number from 1 to 20 for the votes a pool counts');
+  });
+
+  it('reads the directions taken out of every fingerprint, nothing when saved before they came, and refuses ones it cannot use', () => {
+    const writing = { label: 'Writing', toward: ['a photo with writing on it'], away: ['a photo'], strength: 0.5 };
+    const saved = (raw: unknown, evened: unknown = []) => JSON.stringify({ scoring: 'raw', settings: { raw: { ...STARTING_AXIS_SETTINGS.raw, removed: raw }, evened: { ...STARTING_AXIS_SETTINGS.evened, removed: evened } } });
+    expect(readAxisTuning(saved([writing]), list).tuning.settings.raw.removed).toEqual([writing]);
+    expect(STARTING_AXIS_SETTINGS.raw.removed).toEqual([]);
+    expect(() => readAxisTuning(saved([{ ...writing, away: [] }]), list)).toThrow('Writing needs descriptions in "toward" and in "away"');
+    expect(() => readAxisTuning(saved([{ ...writing, strength: 1.5 }]), list)).toThrow('The strength of Writing must be from 0 to 1');
+    expect(() => readAxisTuning(saved([writing, writing]), list)).toThrow('Two directions taken out share a label');
+    expect(() => readAxisTuning(saved('writing'), list)).toThrow('"removed" must be a list');
+    // Evened-out scores are worked out over the library before anything could be taken out.
+    expect(() => readAxisTuning(saved([], [writing]), list)).toThrow('Directions can only be taken out of raw scores');
+    expect(removedWords([writing, { ...writing, label: 'Screens', toward: ['a phone screen'] }])).toEqual(['a photo with writing on it', 'a photo', 'a phone screen']);
+    expect(removedPart([])).toBe('');
+    expect(removedPart([writing])).toBe(', taken out: Writing (0.5)');
+  });
+
+  it('reads the face vote, off when saved before it came, and refuses one it cannot use', () => {
+    const vote = { weight: 1.5, fullAt: 0.06, minCertainty: 0.9, minSize: 0.02, maxCut: 0.2, minFacing: 0.4 };
+    const saved = (raw: unknown, evened: unknown = FACE_VOTE_OFF) => JSON.stringify({ scoring: 'raw', settings: { raw: { ...STARTING_AXIS_SETTINGS.raw, faces: raw }, evened: { ...STARTING_AXIS_SETTINGS.evened, faces: evened } } });
+    expect(readAxisTuning(saved(vote), list).tuning.settings.raw.faces).toEqual(vote);
+    expect(STARTING_AXIS_SETTINGS.raw.faces).toEqual(FACE_VOTE_OFF);
+    expect(FACE_VOTE_OFF.weight).toBe(0);
+    const before = JSON.parse(saved(vote)) as { settings: { raw: Record<string, unknown> } };
+    delete before.settings.raw.faces;
+    expect(readAxisTuning(JSON.stringify(before), list).tuning.settings.raw.faces).toEqual(FACE_VOTE_OFF);
+    expect(() => readAxisTuning(saved({ ...vote, minCertainty: 2 }), list)).toThrow('The saved raw face vote can\'t be used: the face vote’s minimum certainty must be from 0 to 1');
+    expect(() => readAxisTuning(saved({ ...vote, fullAt: 0.01 }), list)).toThrow('size for the whole vote must be from its minimum size to 1');
+    // A vote saved before the minimum facing came counts faces turned any way.
+    const { minFacing: _, ...older } = vote;
+    expect(readAxisTuning(saved(older), list).tuning.settings.raw.faces).toEqual({ ...vote, minFacing: 0 });
+    expect(() => readAxisTuning(saved({ ...vote, minFacing: 1.5 }), list)).toThrow('minimum facing must be from 0 to 1');
+    expect(() => readAxisTuning(saved({ ...vote, weight: -1 }), list)).toThrow('weight must be from 0 to 5');
+    expect(() => readAxisTuning(saved(FACE_VOTE_OFF, vote), list)).toThrow('The face vote works on raw scores only');
   });
 
   it('drops weights for what is no longer in the list, naming each', () => {

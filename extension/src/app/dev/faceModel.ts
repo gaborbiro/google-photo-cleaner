@@ -9,6 +9,8 @@ ort.env.wasm.wasmPaths = chrome.runtime.getURL('ort/');
 
 /** The model, loaded on first use from the extension's own files. */
 let session: Promise<ort.InferenceSession> | null = null;
+/** The model's last run, which the next waits for. */
+let running: Promise<unknown> = Promise.resolve();
 
 function model(): Promise<ort.InferenceSession> {
   session ??= ort.InferenceSession.create(chrome.runtime.getURL('face/face_detection_yunet_2023mar.onnx'), { executionProviders: ['wasm'] });
@@ -39,7 +41,10 @@ export async function findFaces(url: string): Promise<Face[]> {
     input[2 * plane + i] = pixels[i * 4]!;
   }
   const s = await model();
-  const result = await s.run({ [s.inputNames[0]!]: new ort.Tensor('float32', input, [1, 3, FACE_INPUT, FACE_INPUT]) });
+  // One run at a time: photos are fetched side by side, but a session runs one input at once.
+  const run = running.then(() => s.run({ [s.inputNames[0]!]: new ort.Tensor('float32', input, [1, 3, FACE_INPUT, FACE_INPUT]) }));
+  running = run.then(() => undefined, () => undefined);
+  const result = await run;
   const out = Object.fromEntries(Object.entries(result).map(([name, t]) => [name, t.data as Float32Array]));
   return inImage(mergeFaces(decodeFaces(out)), scale, image.width, image.height);
 }

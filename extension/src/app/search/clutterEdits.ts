@@ -4,7 +4,8 @@
 // the edits as text, to make them permanent in clutterAxes.ts.
 
 import { withWeight, type Scoring } from './clutter';
-import { checkOf, checkTitle, DEFAULT_CHECK, kindOf, type Axis, type AxisCategory, type AxisList, type AxisSettings, type AxisTuning, type PairException, type Verdict } from './clutterAxes';
+import { checkOf, checkTitle, DEFAULT_CHECK, kindOf, removedWithWords, type Axis, type AxisCategory, type AxisList, type AxisSettings, type AxisTuning, type PairException, type Verdict } from './clutterAxes';
+import { faceVoteLine } from './clutterFaces';
 
 /** A description being edited: its words, and what they were in the list the draft started from (null when added here). */
 export interface DraftDescription {
@@ -367,18 +368,21 @@ export function tuningEdits(before: AxisTuning, after: AxisTuning, labelOf: (id:
     for (const id of [...new Set([...Object.keys(was.tripRules), ...Object.keys(now.tripRules)])].sort()) {
       line(`on a trip, ${labelOf(id)}`, rule(was.tripRules[id]), rule(now.tripRules[id]), 'unchanged');
     }
+    // With their words: a direction reworded at the same strength is a change too.
+    line('taken out of every fingerprint', removedWithWords(was.removed), removedWithWords(now.removed), '');
+    line('face vote', faceVoteLine(was.faces), faceVoteLine(now.faces), '');
   }
   return lines;
 }
 
 /**
  * [current] with the Settings card's fields of [draft]: its scoring, and per scoring the axes' minimum
- * scores and leads, pooling and its votes, trips and their rules. Weights and categories' own minimum leads
+ * scores and leads, pooling and its votes, trips and their rules, the face vote. Weights and categories' own minimum leads
  * stay as [current] has them, so a buff or the lab applied while the card was being edited is kept.
  */
 export function withCardSettings(current: AxisTuning, draft: AxisTuning): AxisTuning {
   const card = (now: AxisSettings, from: AxisSettings): AxisSettings => ({
-    ...now, subject: from.subject, setting: from.setting, form: from.form, pooling: from.pooling, pooledVotes: from.pooledVotes, pooledRuns: from.pooledRuns, poolKeepers: from.poolKeepers, keepersCloseBehind: from.keepersCloseBehind, checksAlone: from.checksAlone, trips: from.trips, tripRules: from.tripRules,
+    ...now, subject: from.subject, setting: from.setting, form: from.form, pooling: from.pooling, pooledVotes: from.pooledVotes, pooledRuns: from.pooledRuns, poolKeepers: from.poolKeepers, keepersCloseBehind: from.keepersCloseBehind, checksAlone: from.checksAlone, trips: from.trips, tripRules: from.tripRules, faces: from.faces,
   });
   return { scoring: draft.scoring, settings: { raw: card(current.settings.raw, draft.settings.raw), evened: card(current.settings.evened, draft.settings.evened) } };
 }

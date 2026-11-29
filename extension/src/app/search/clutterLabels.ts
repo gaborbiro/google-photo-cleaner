@@ -343,6 +343,36 @@ export function labelExamples(matches: AxisMatch[], categories: readonly AxisCat
   return { wrong, missed };
 }
 
+/** A labelled photo to look for faces in ([faceLabelPhotos]): its answer, and what the list makes of it. */
+export interface FaceLabelPhoto {
+  key: string;
+  verdict: 'keep' | 'clutter';
+  kind: string | null;
+  random: boolean;
+  /** The clutter categories and forms that offer it ([offeredIn]); none when it isn't offered. */
+  offered: string[];
+  /** Its best subject's id, and that subject's lead. */
+  subject: string;
+  lead: number;
+}
+
+/**
+ * Up to [size] of the photos labelled keep or clutter in [labels], that may be trashed, drawn the same way for the
+ * same [seed], with what the list makes of them: for the lab to set face size beside the answers (2026-11-28).
+ */
+export function faceLabelPhotos(matches: AxisMatch[], categories: readonly AxisCategory[], exceptions: readonly PairException[], photos: Map<string, ClutterPhoto>, labels: Labels, size: number, seed: string): FaceLabelPhoto[] {
+  const chosen: FaceLabelPhoto[] = [];
+  for (const m of matches) {
+    const label = labels[m.mediaKey];
+    const photo = photos.get(m.mediaKey);
+    if (!judged(label) || !photo || !photo.eligible || photo.approved) continue;
+    const subject = categories[m.subject.best];
+    if (!subject) throw new Error(`No subject ${m.subject.best} for a labelled photo`);
+    chosen.push({ key: m.mediaKey, verdict: label.verdict as 'keep' | 'clutter', kind: label.kind, random: label.random === true, offered: offeredIn(m, categories, exceptions), subject: subject.id, lead: m.subject.lead });
+  }
+  return shuffled(chosen, random(hash(seed))).slice(0, size);
+}
+
 /**
  * The photos to label again, in library order (2026-11-23, once the neutral subjects became kinds): those
  * labelled unsure or taste, which count for nothing and were mostly neutral things that now have a kind; and

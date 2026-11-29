@@ -41,6 +41,8 @@ import {
   type WeightChange,
 } from './clutter';
 import { STARTING_TRIP_SETTINGS, tripSettingsProblem, type TripSettings } from './trips';
+import type { Face } from '../ai/faces';
+import { FACE_DESCRIPTION, FACE_VOTE_OFF, faceNote, faceVoteProblem, type FaceVote } from './clutterFaces';
 
 export type Axis = 'subject' | 'setting' | 'form';
 /** The two sides whose verdicts decide keep or clutter; forms are decided in their checks ([checkOutcome]). */
@@ -335,7 +337,54 @@ export interface AxisSettings {
   trips: TripSettings;
   /** What a trip does to each clutter category, by its id ([TripRule]); one not named is unchanged. */
   tripRules: Record<string, TripRule>;
+  /** What is taken out of every photo's fingerprint before it is scored ([RemovedDirection]), in order; raw scores only. */
+  removed: RemovedDirection[];
+  /** The face vote ([FaceVote], clutterFaces.ts): a face as one more description of People; raw scores only. */
+  faces: FaceVote;
 }
+
+/**
+ * A lean taken out of every photo's fingerprint before it is scored (2026-11-28, an experiment on the developer
+ * page; clutter.ts [Direction]): from the descriptions [away] to [toward], e.g. "a photo with writing on it" from
+ * "a photo", by [strength] from 0 to 1. Raw scores only: evened-out scores are worked out over the library first.
+ */
+export interface RemovedDirection {
+  label: string;
+  toward: string[];
+  away: string[];
+  strength: number;
+}
+
+/** The descriptions [removed] needs described to the AI model. */
+export const removedWords = (removed: readonly RemovedDirection[]): string[] => [...new Set(removed.flatMap((r) => [...r.toward, ...r.away]))];
+
+/** Why [removed] can't be used, or null. */
+export function removedProblem(removed: unknown): string | null {
+  if (!Array.isArray(removed)) return '"removed" must be a list of { label, toward, away, strength }';
+  const words = (x: unknown) => Array.isArray(x) && x.length > 0 && x.every((w) => typeof w === 'string' && w.trim() !== '');
+  for (const r of removed as Partial<RemovedDirection>[]) {
+    if (typeof r !== 'object' || r === null || typeof r.label !== 'string' || r.label.trim() === '') return 'Each direction taken out needs a "label"';
+    if (!words(r.toward) || !words(r.away)) return `${r.label} needs descriptions in "toward" and in "away"`;
+    if (typeof r.strength !== 'number' || !(r.strength >= 0 && r.strength <= 1)) return `The strength of ${r.label} must be from 0 to 1`;
+  }
+  const labels = (removed as RemovedDirection[]).map((r) => r.label);
+  if (new Set(labels).size !== labels.length) return 'Two directions taken out share a label';
+  return null;
+}
+
+/** "Writing (0.5)", one per direction, or "nothing". */
+export function removedLine(removed: readonly RemovedDirection[]): string {
+  return removed.length === 0 ? 'nothing' : removed.map((r) => `${r.label} (${r.strength})`).join(', ');
+}
+
+/** "Writing (0.5): “a photo with writing on it” from “a photo”", one per direction, or "nothing". */
+export function removedWithWords(removed: readonly RemovedDirection[]): string {
+  const words = (ws: readonly string[]) => ws.map((w) => `“${w}”`).join(' + ');
+  return removed.length === 0 ? 'nothing' : removed.map((r) => `${r.label} (${r.strength}): ${words(r.toward)} from ${words(r.away)}`).join('; ');
+}
+
+/** ", taken out: Writing (0.5)" for a line of settings, or nothing when nothing is taken out. */
+export const removedPart = (removed: readonly RemovedDirection[]): string => (removed.length === 0 ? '' : `, taken out: ${removedLine(removed)}`);
 
 /**
  * What a trip does to a clutter category's photos taken on it (search/clutterTrips.ts): 'keep', never offered;
@@ -366,8 +415,8 @@ export const POOLED_MAX = 20;
  * run larger; for them a minimum score of 0 means at least the description's average.
  */
 export const PLAIN_AXIS_SETTINGS: Record<Scoring, AxisSettings> = {
-  raw: { subject: { minScore: 0, margin: 0.02 }, setting: { minScore: 0, margin: 0.02 }, form: { minScore: 0, margin: 0.02 }, margins: {}, categoryWeights: {}, descriptionWeights: {}, pooling: 0, pooledVotes: POOLED, pooledRuns: false, poolKeepers: true, keepersCloseBehind: true, checksAlone: true, trips: STARTING_TRIP_SETTINGS, tripRules: {} },
-  evened: { subject: { minScore: 0, margin: 0.3 }, setting: { minScore: 0, margin: 0.3 }, form: { minScore: 0, margin: 0.3 }, margins: {}, categoryWeights: {}, descriptionWeights: {}, pooling: 0, pooledVotes: POOLED, pooledRuns: false, poolKeepers: true, keepersCloseBehind: true, checksAlone: true, trips: STARTING_TRIP_SETTINGS, tripRules: {} },
+  raw: { subject: { minScore: 0, margin: 0.02 }, setting: { minScore: 0, margin: 0.02 }, form: { minScore: 0, margin: 0.02 }, margins: {}, categoryWeights: {}, descriptionWeights: {}, pooling: 0, pooledVotes: POOLED, pooledRuns: false, poolKeepers: true, keepersCloseBehind: true, checksAlone: true, trips: STARTING_TRIP_SETTINGS, tripRules: {}, removed: [], faces: FACE_VOTE_OFF },
+  evened: { subject: { minScore: 0, margin: 0.3 }, setting: { minScore: 0, margin: 0.3 }, form: { minScore: 0, margin: 0.3 }, margins: {}, categoryWeights: {}, descriptionWeights: {}, pooling: 0, pooledVotes: POOLED, pooledRuns: false, poolKeepers: true, keepersCloseBehind: true, checksAlone: true, trips: STARTING_TRIP_SETTINGS, tripRules: {}, removed: [], faces: FACE_VOTE_OFF },
 };
 
 /** What the page starts with: the plain settings, raw ones tuned with the shipped list ([AXIS_LIST]), whose ids and descriptions they name. */
@@ -396,6 +445,8 @@ export const STARTING_AXIS_SETTINGS: Record<Scoring, AxisSettings> = {
     checksAlone: true,
     trips: STARTING_TRIP_SETTINGS,
     tripRules: STARTING_TRIP_RULES.raw,
+    removed: [],
+    faces: FACE_VOTE_OFF,
   },
   // Not in use (raw is): as left on the developer page (2026-11-26), for whoever tries evened-out scores next.
   evened: { ...PLAIN_AXIS_SETTINGS.evened, margins: { products: 0.1 }, pooling: 0.3, tripRules: STARTING_TRIP_RULES.evened },
@@ -848,7 +899,7 @@ const verdictKind = (v: Verdict): BreakdownRow['kind'] => (v === 'clutter' ? 'cl
  * subject and setting, best first: the best tenth of each side ([LARGE_SHARE], at least [LARGE_MIN_ROWS]),
  * and how many more there are.
  */
-export function axisBreakdown(row: Float32Array, scored: ScoredAxis[], overlap: Overlap, settings: AxisSettings, exceptions: readonly PairException[], shown: number | 'large'): AxisBreakdown {
+export function axisBreakdown(row: Float32Array, scored: ScoredAxis[], overlap: Overlap, settings: AxisSettings, exceptions: readonly PairException[], shown: number | 'large', faces?: readonly Face[] | null): AxisBreakdown {
   const categories = scored.map((s) => s.category);
   const match = matchAxes('', row, scored, overlap, settings);
   const outcome = axisOutcome(match, categories, exceptions);
@@ -876,7 +927,9 @@ export function axisBreakdown(row: Float32Array, scored: ScoredAxis[], overlap: 
         const c = categories[s.i]!;
         const description = c.descriptions[s.description]!;
         const vote = pick.votes.get(starts[s.i]! + s.description);
-        return { label: c.label, kind: verdictKind(c.verdict), score: s.score.toFixed(3), description, weight: weight(c, description), vote: vote === undefined ? null : vote.toFixed(2) };
+        // The face's row says what the face model found ([faces] given: the photo's faces, null if not looked at yet).
+        const note = description === FACE_DESCRIPTION && faces !== undefined ? faceNote(faces, settings.faces) : null;
+        return { label: c.label, kind: verdictKind(c.verdict), score: s.score.toFixed(3), description, weight: weight(c, description), vote: vote === undefined ? null : vote.toFixed(2), note };
       });
     // The lead, how it is measured (pooled scores, when pooling is on) and the minimum it needs, together (2026-11-25).
     const best = categories[pick.best]!;
@@ -970,6 +1023,8 @@ export interface BreakdownInput {
   overlap: Overlap;
   settings: AxisSettings;
   exceptions: readonly PairException[];
+  /** The photo's faces, for the face's row ([axisBreakdown]); null: not looked at yet; left out: no note. */
+  faces?: readonly Face[] | null;
 }
 
 /**
@@ -1007,7 +1062,7 @@ export interface AxisComparison {
 }
 
 export function axisComparison(before: BreakdownInput, after: BreakdownInput, names: readonly [string, string], shown: number | 'large'): AxisComparison {
-  const [a, b] = [before, after].map((x) => axisBreakdown(x.row, x.scored, x.overlap, x.settings, x.exceptions, shown)) as [AxisBreakdown, AxisBreakdown];
+  const [a, b] = [before, after].map((x) => axisBreakdown(x.row, x.scored, x.overlap, x.settings, x.exceptions, shown, x.faces)) as [AxisBreakdown, AxisBreakdown];
   const rowKey = (r: BreakdownRow) => `${r.label}\u0000${r.description}`;
   const same = (x: BreakdownSide, y: BreakdownSide) =>
     x.best === y.best && x.status === y.status && x.keeper === y.keeper && JSON.stringify(x.rows.map((r) => [rowKey(r), r.score, r.weight])) === JSON.stringify(y.rows.map((r) => [rowKey(r), r.score, r.weight]));
@@ -1066,7 +1121,7 @@ export function reviewText(title: string, settingsLine: string, photos: readonly
     lines.push(`#${p.number} (${p.sample}) ${p.caption}`, `  ${p.breakdown.outcome}`);
     for (const side of p.breakdown.sides) {
       lines.push(`  ${side.title}`);
-      for (const r of side.rows) lines.push(`    ${r.score} ${r.label} · ${r.description}${r.kind === 'counterweight' ? ' [keep]' : r.kind === 'neutral' ? ' [neutral]' : ' [clutter]'}${r.weight ? ` (weight ${r.weight})` : ''}${r.vote ? ` · vote ${r.vote}` : ''}`);
+      for (const r of side.rows) lines.push(`    ${r.score} ${r.label} · ${r.description}${r.note ? ` (${r.note})` : ''}${r.kind === 'counterweight' ? ' [keep]' : r.kind === 'neutral' ? ' [neutral]' : ' [clutter]'}${r.weight ? ` (weight ${r.weight})` : ''}${r.vote ? ` · vote ${r.vote}` : ''}`);
     }
     lines.push('');
   }
@@ -1406,6 +1461,10 @@ export function readAxisTuning(text: string | null, categories: readonly AxisCat
       trips: readTrips(s.trips, start.trips, scoring),
       // Saved before trips came: the rules to start with, as trips are off until turned on.
       tripRules: s.tripRules === undefined ? STARTING_TRIP_RULES[scoring] : readTripRules(s.tripRules),
+      // Saved before it came (2026-11-28): nothing taken out.
+      removed: readRemoved(s.removed, scoring),
+      // Saved before it came (2026-11-29): off.
+      faces: readFaces(s.faces, scoring),
     };
   };
   const readTrips = (saved: Partial<TripSettings> | undefined, start: TripSettings, scoring: Scoring): TripSettings => {
@@ -1428,6 +1487,22 @@ export function readAxisTuning(text: string | null, categories: readonly AxisCat
     const problem = tripSettingsProblem(trips);
     if (problem !== null) throw new Error(`The saved ${scoring} trip settings can't be used: ${problem}`);
     return trips;
+  };
+  const readRemoved = (saved: unknown, scoring: Scoring): RemovedDirection[] => {
+    if (saved === undefined) return [];
+    const problem = removedProblem(saved);
+    if (problem !== null) throw new Error(`The saved ${scoring} directions taken out can't be used: ${problem}`);
+    const removed = (saved as RemovedDirection[]).map((r) => ({ label: r.label, toward: [...r.toward], away: [...r.away], strength: r.strength }));
+    if (scoring === 'evened' && removed.length > 0) throw new Error('Directions can only be taken out of raw scores');
+    return removed;
+  };
+  const readFaces = (saved: unknown, scoring: Scoring): FaceVote => {
+    if (saved === undefined) return FACE_VOTE_OFF;
+    const problem = faceVoteProblem(saved);
+    if (problem !== null) throw new Error(`The saved ${scoring} face vote can't be used: ${problem}`);
+    const v = saved as Omit<FaceVote, 'minFacing'> & { minFacing?: number };
+    if (scoring === 'evened' && v.weight > 0) throw new Error('The face vote works on raw scores only');
+    return { weight: v.weight, fullAt: v.fullAt, minCertainty: v.minCertainty, minSize: v.minSize, maxCut: v.maxCut, minFacing: v.minFacing ?? 0 };
   };
   const readTripRules = (saved: unknown): Record<string, TripRule> => {
     const out: Record<string, TripRule> = {};

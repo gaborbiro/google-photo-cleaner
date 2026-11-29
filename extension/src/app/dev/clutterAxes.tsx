@@ -4,7 +4,7 @@
 // trashed from here; the list, the exceptions and the settings are kept in this browser.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { categorySamples, countLine, descriptionScores, evenedRows, MAX_BUFFS, photoCaption, weightChanges, type CaptionPart, type CategoryCount, type CategoryPhoto, type ClutterPhoto, type Scoring, type WeightChange } from '../search/clutter';
+import { categorySamples, countLine, descriptionScores, directionFrom, evenedRows, MAX_BUFFS, withoutDirections, photoCaption, weightChanges, type CaptionPart, type CategoryCount, type CategoryPhoto, type ClutterPhoto, type Direction, type Scoring, type WeightChange } from '../search/clutter';
 import {
   AXIS_LIST,
   STARTING_AXIS_TUNING,
@@ -33,6 +33,8 @@ import {
   matchAxes,
   pairRows,
   readAxisTuning,
+  removedPart,
+  removedWords,
   reviewText,
   withAxisBuff,
   withAxisChanges,
@@ -88,13 +90,14 @@ import {
   type Draft,
   type DraftWeights,
 } from '../search/clutterEdits';
-import { edgeLines, edgeScores, kindGuesses, labelExamples, labelLine, labelParts, labelSample, OTHER_KIND, RANDOM_SAMPLE_SIZE, randomSample, readLabels, earlierAnswer, isLabelKind, labelAgainQueue, reviewQueue, reviewedLabel, reviewStartedOver, kindAgainChoices, blindSample, blindDrawOf, relabelBlind, rememberBlindDraw, sameBlindDraw, agentSample, agentLine, bothLabels, isRandomDraw, withoutRandom, kindChoices, moveInGrid, withDuplicates, oneOfEachMoment, copiedLine, SAMPLE_SIZES, saveLabels, scoreLabels, scoresChange, scoresLine, scoresReport, type BlindAnswer, type LabelScorePair, type LabelMode, type Labels, type PhotoLabel } from '../search/clutterLabels';
+import { edgeLines, edgeScores, kindGuesses, labelExamples, labelLine, labelParts, labelSample, OTHER_KIND, RANDOM_SAMPLE_SIZE, randomSample, readLabels, earlierAnswer, isLabelKind, labelAgainQueue, reviewQueue, reviewedLabel, reviewStartedOver, kindAgainChoices, blindSample, blindDrawOf, relabelBlind, rememberBlindDraw, sameBlindDraw, agentSample, faceLabelPhotos, agentLine, bothLabels, isRandomDraw, withoutRandom, kindChoices, moveInGrid, withDuplicates, oneOfEachMoment, copiedLine, SAMPLE_SIZES, saveLabels, scoreLabels, scoresChange, scoresLine, scoresReport, type BlindAnswer, type LabelScorePair, type LabelMode, type Labels, type PhotoLabel } from '../search/clutterLabels';
 import { LAB_SHEET_MAX, labCategoryLines, labRefusal, labReviewIds, labTarget, readLabRequest, type LabMoveGroup, type LabRequest, type LabResult } from '../search/clutterLab';
 import { matchLibrary, tripRuleRows, withTripRule, withTrips, type TripRuleRow } from '../search/clutterTrips';
 import type { LibraryPhoto } from '../search/searchModel';
 import { tripSettingsProblem, tripsLine, type TripReason, type TripSettings } from '../search/trips';
 import { searchDeps } from '../search/session';
 import { FACE_INPUT, largestFace, type Face } from '../ai/faces';
+import { facesLine, facesMissing, faceVoteLine, faceVoteProblem, withFaceVote, type FaceVote } from '../search/clutterFaces';
 import { findFaces } from './faceModel';
 import { accountLabel } from '../shared/jobView';
 import { extensionVersion, openPhotos, useAccount } from '../ui/hooks';
@@ -160,7 +163,13 @@ const cache = () => new ClutterCache(globalThis.indexedDB);
 const cacheProblem = (what: string) => (error: unknown) => console.warn(`Photo Cleaner: the clutter page's cache couldn't ${what}; the AI work is done afresh`, error);
 
 async function describe(deps: Deps, categories: readonly AxisCategory[], say: (text: string) => void): Promise<ScoredAxis[]> {
-  const wanted = [...new Set(categories.flatMap((c) => c.descriptions))].filter((d) => !described.has(d));
+  await describeWords(deps, categories.flatMap((c) => c.descriptions), say);
+  return categories.map((category) => ({ category, vectors: category.descriptions.map((d) => described.get(d)!) }));
+}
+
+/** Has [texts] described to the AI model (or found kept from before), into [described]. */
+async function describeWords(deps: Deps, texts: readonly string[], say: (text: string) => void): Promise<void> {
+  const wanted = [...new Set(texts)].filter((d) => !described.has(d));
   if (wanted.length > 0) {
     const kept = await cache().texts(wanted).catch((error: unknown) => (cacheProblem('be read')(error), new Map<string, Float32Array>()));
     for (const [d, v] of kept) described.set(d, v);
@@ -174,7 +183,77 @@ async function describe(deps: Deps, categories: readonly AxisCategory[], say: (t
     say(`Describing the categories to the AI model: ${i + 1} of ${fresh.length}`);
   }
   if (made.size > 0) await cache().keepTexts(made).catch(cacheProblem('keep the descriptions'));
-  return categories.map((category) => ({ category, vectors: category.descriptions.map((d) => described.get(d)!) }));
+}
+
+/** Has the words of every direction [tuning] takes out described, so [rowsOf] can use them. */
+const describeRemoved = (deps: Deps, tuning: AxisTuning, say: (text: string) => void) => describeWords(deps, removedWords([...tuning.settings.raw.removed, ...tuning.settings.evened.removed]), say);
+
+/** The directions [settings] takes out, with their words' fingerprints ([describeRemoved] first). */
+function directionsOf(settings: AxisSettings): Direction[] {
+  const vector = (d: string) => {
+    const v = described.get(d);
+    if (!v) throw new Error(`“${d}” wasn't described to the AI model before being taken out`);
+    return v;
+  };
+  return settings.removed.map((r) => ({ label: r.label, vector: directionFrom(r.toward.map(vector), r.away.map(vector)), strength: r.strength }));
+}
+
+/** Scores with directions taken out, per worked-out scores and by the directions' words, so each is worked out once. */
+const withoutKept = new WeakMap<AxisWorked, Map<string, Map<string, Float32Array>>>();
+
+/**
+ * [worked]'s scores for [scoring] with what [settings] takes out of every fingerprint ([withoutDirections]); the
+ * scores themselves when it takes out nothing. How the descriptions overlap stays as without: pools are about the descriptions.
+ */
+function rowsOf(worked: AxisWorked, scoring: Scoring, settings: AxisSettings): Map<string, Float32Array> {
+  if (settings.removed.length === 0) return worked.rows[scoring];
+  if (scoring !== 'raw') throw new Error('Directions can only be taken out of raw scores');
+  const key = JSON.stringify(settings.removed);
+  let kept = withoutKept.get(worked);
+  if (!kept) withoutKept.set(worked, (kept = new Map()));
+  let rows = kept.get(key);
+  if (!rows) {
+    rows = withoutDirections(worked.rows.raw, worked.photos, worked.scored.flatMap((s) => s.vectors), directionsOf(settings));
+    kept.set(key, rows);
+  }
+  return rows;
+}
+
+/**
+ * The scores to match with, and the descriptions and overlaps that fit them: [rowsOf], and with the face vote on,
+ * the face as one more of People's descriptions (search/clutterFaces.ts). [looked]: how many photos the face model
+ * has looked at, the others counting as without a face; null with the vote off.
+ */
+interface Scores {
+  rows: Map<string, Float32Array>;
+  scored: ScoredAxis[];
+  overlap: Overlap;
+  looked: number | null;
+}
+
+/** The faces found per photo (the face model's, kept in the page's cache), and how many times more were added. */
+const facesFound = new Map<string, Face[]>();
+let facesAdded = 0;
+/** A photo's faces for its hover card: null when the face model hasn't looked at it yet. */
+const facesOf = (mediaKey: string): Face[] | null => facesFound.get(mediaKey) ?? null;
+/** Scores with the face vote, per worked-out scores, by the settings and the faces known then. */
+const withFacesKept = new WeakMap<AxisWorked, Map<string, Scores>>();
+
+function scoresOf(worked: AxisWorked, scoring: Scoring, settings: AxisSettings): Scores {
+  const rows = rowsOf(worked, scoring, settings);
+  if (settings.faces.weight === 0) return { rows, scored: worked.scored, overlap: worked.overlap, looked: null };
+  if (scoring !== 'raw') throw new Error('The face vote works on raw scores only');
+  const key = `${JSON.stringify(settings.removed)}\n${JSON.stringify(settings.faces)}\n${facesAdded}`;
+  let kept = withFacesKept.get(worked);
+  if (!kept) withFacesKept.set(worked, (kept = new Map()));
+  let scores = kept.get(key);
+  if (!scores) {
+    // Only the latest few: a slider dragged makes many.
+    if (kept.size >= 6) kept.clear();
+    scores = withFaceVote(worked.scored, worked.overlap, rows, facesFound, settings.faces);
+    kept.set(key, scores);
+  }
+  return scores;
 }
 
 /**
@@ -230,8 +309,8 @@ function sideCards(s: BreakdownSide): TitledBreakdown[] {
 }
 
 /** A photo's hover card: its outcome, then its best subjects and best settings, under [title] when there are two. */
-function axisCards(row: Float32Array, scored: ScoredAxis[], overlap: Overlap, settings: AxisSettings, exceptions: readonly PairException[], title: string | null, shown: number | 'large' = SIDE_ROWS): TitledBreakdown[] {
-  const b = axisBreakdown(row, scored, overlap, settings, exceptions, shown);
+function axisCards(row: Float32Array, scored: ScoredAxis[], overlap: Overlap, settings: AxisSettings, exceptions: readonly PairException[], title: string | null, shown: number | 'large' = SIDE_ROWS, faces?: readonly Face[] | null): TitledBreakdown[] {
+  const b = axisBreakdown(row, scored, overlap, settings, exceptions, shown, faces);
   // A part's name and its outcome on one line ("Now · Clutter: Products is clutter"); without a name, the outcome alone.
   return named([{ title: title === null ? b.outcome : `${title} · ${b.outcome}`, breakdown: { heading: '', rows: [], more: null } }, ...b.sides.flatMap(sideCards)], scored);
 }
@@ -266,6 +345,8 @@ interface AxisFinds {
   buffing: { rows: Map<string, Float32Array>; photos: Map<string, ClutterPhoto>; thumbUrls: Map<string, string | null> } | null;
   /** The photos on trips, as the clutter page found them (empty with trips off). */
   onTrip: Map<string, TripReason>;
+  /** The faces the face model found, by photo, for the face's row in hover cards (a photo missing: not looked at yet). */
+  faces: Map<string, Face[]>;
 }
 
 /** A buff applied in a tab, sent to the page that opened it ([APPLY]): its changes, each added to the weight there, for [scoring]. */
@@ -288,6 +369,10 @@ const ZOOM_COLUMNS = 2;
 const FACE_CELL = 320;
 const FACE_COLUMNS = 4;
 const FACE_PER_SHEET = 16;
+/** Faces found are kept in the cache this many photos at a time, so looking can stop and go on later. */
+const FACES_KEPT_AT_ONCE = 100;
+/** Photos looked for faces in at once: their previews fetched side by side (2026-11-29: one at a time took ~0.7 s each). */
+const FACES_AT_ONCE = 6;
 const ZOOM_PER_SHEET = 4;
 
 /**
@@ -343,7 +428,7 @@ async function contactSheet(photos: { number: number; url: string | null; boxes?
  * A category's review files: a numbered contact sheet each of Riskiest, Lowest scores and Just missed
  * (numbered through), and one text file with every photo's scores.
  */
-async function reviewFiles(count: CategoryCount, worked: AxisWorked, rows: Map<string, Float32Array>, settings: AxisSettings, settingsLine: string, exceptions: PairException[], preview: Preview): Promise<{ name: string; blob: Blob }[]> {
+async function reviewFiles(count: CategoryCount, worked: AxisWorked, scores: Scores, settings: AxisSettings, settingsLine: string, exceptions: PairException[], preview: Preview): Promise<{ name: string; blob: Blob }[]> {
   const samples = categorySamples(count, SAMPLE);
   const id = count.category.id;
   // A small category (no more photos than a sample) has nothing beyond Best: then Best is reviewed instead.
@@ -359,9 +444,9 @@ async function reviewFiles(count: CategoryCount, worked: AxisWorked, rows: Map<s
       number++;
       const thumbUrl = worked.photos.get(photo.mediaKey)?.thumbUrl ?? null;
       sheet.push({ number, url: thumbUrl ? await preview(thumbUrl, SHEET_CELL) : null });
-      const row = rows.get(photo.mediaKey);
+      const row = scores.rows.get(photo.mediaKey);
       if (!row) throw new Error('A counted photo is missing from the scores');
-      reviewed.push({ number, sample, caption: photoCaption(photo), breakdown: axisBreakdown(row, worked.scored, worked.overlap, settings, exceptions, SIDE_ROWS) });
+      reviewed.push({ number, sample, caption: photoCaption(photo), breakdown: axisBreakdown(row, scores.scored, scores.overlap, settings, exceptions, SIDE_ROWS, facesOf(photo.mediaKey)) });
     }
     if (sheet.length > 0) files.push({ name: `${id}-${sample.toLowerCase().replace(/ /g, '-')}.png`, blob: await contactSheet(sheet) });
   }
@@ -416,13 +501,13 @@ const findLabFolder = () => labStore<WritableFolder | undefined>('readonly', (s)
 const LAB_POLL_MS = 3000;
 
 /** A clutter or keep category's photos: samples, and Open all, where a clutter one's can be buffed. */
-function AxisCategoryCard({ count, worked, rows, settings, exceptions, preview, openAll }: { count: CategoryCount; worked: AxisWorked; rows: Map<string, Float32Array>; settings: AxisSettings; exceptions: PairException[]; preview: Preview; openAll: () => void }) {
+function AxisCategoryCard({ count, worked, scores, settings, exceptions, preview, openAll }: { count: CategoryCount; worked: AxisWorked; scores: Scores; settings: AxisSettings; exceptions: PairException[]; preview: Preview; openAll: () => void }) {
   const [open, setOpen] = useState(false);
   const samples = useMemo(() => (open ? categorySamples(count, SAMPLE) : null), [open, count]);
   const tile = (p: CategoryPhoto): Tile => {
-    const row = rows.get(p.mediaKey);
+    const row = scores.rows.get(p.mediaKey);
     if (!row) throw new Error('A counted photo is missing from the scores');
-    return { mediaKey: p.mediaKey, thumbUrl: worked.photos.get(p.mediaKey)?.thumbUrl ?? null, caption: captionOf(photoCaption(p), worked.scored), breakdowns: () => axisCards(row, worked.scored, worked.overlap, settings, exceptions, null), everything: () => axisCards(row, worked.scored, worked.overlap, settings, exceptions, null, 'large') };
+    return { mediaKey: p.mediaKey, thumbUrl: worked.photos.get(p.mediaKey)?.thumbUrl ?? null, caption: captionOf(photoCaption(p), worked.scored), breakdowns: () => axisCards(row, scores.scored, scores.overlap, settings, exceptions, null, SIDE_ROWS, facesOf(p.mediaKey)), everything: () => axisCards(row, scores.scored, scores.overlap, settings, exceptions, null, 'large', facesOf(p.mediaKey)) };
   };
   const grid = (title: string, photos: CategoryPhoto[]) =>
     photos.length > 0 && (
@@ -870,6 +955,8 @@ export function AxesPage() {
   const setCard = (change: (t: AxisTuning) => AxisTuning) => setCardDraft((d) => change(d ? withCardSettings(tuning, d) : tuning));
   const setSettings = (change: (s: AxisSettings) => AxisSettings) => setCard((t) => ({ ...t, settings: { ...t.settings, [t.scoring]: change(t.settings[t.scoring]) } }));
   const [worked, setWorked] = useState<AxisWorked | null>(null);
+  // Bumped as the face model finds more faces ([facesFound]), so the face vote counts them.
+  const [facesVersion, setFacesVersion] = useState(0);
   // The library's moments of near-duplicates (the Duplicates review's groups), for copying labels.
   const [moments, setMoments] = useState<string[][]>([]);
   const [momentsProblem, setMomentsProblem] = useState<string | null>(null);
@@ -905,6 +992,7 @@ export function AxesPage() {
       const library = await deps.loadLibrary();
       if (library.blocked) throw new Error(`The library scan can't be used (${library.blocked}): check for new photos on the Scan tab first.`);
       const scored = await describe(deps, list.categories, setProgress);
+      await describeRemoved(deps, tuning, setProgress);
       setWorked(await work(library.photos, [...library.photos.values()], scored, setProgress));
       // Near-duplicates take a label given to one of them (withDuplicates); without them, labels are only not copied.
       if (account !== null) duplicateMoments(account).then((m) => { setMoments(m); setMomentsProblem(null); }, (error: unknown) => setMomentsProblem(`The near-duplicates couldn't be read (${error instanceof Error ? error.message : String(error)}); labels aren't copied to them.`));
@@ -914,6 +1002,76 @@ export function AxesPage() {
       setProgress(null);
     }
   };
+  // The faces found before, kept in the page's cache: once, at the start.
+  useEffect(() => {
+    void cache().faces().then(
+      (kept) => {
+        for (const [key, faces] of kept) facesFound.set(key, faces);
+        facesAdded++;
+        setFacesVersion((v) => v + 1);
+      },
+      cacheProblem('be read for faces'),
+    );
+  }, []);
+  // Looking for faces in photos (the face model, dev/faceModel.ts): those not looked at yet, kept as it goes.
+  const [findingFaces, setFindingFaces] = useState<{ done: number; of: number } | null>(null);
+  const stopFaces = useRef(false);
+  const lookForFaces = async (keys: readonly string[], say: (done: number, of: number) => void): Promise<number> => {
+    if (!worked || !deps) throw new Error('Faces can only be looked for once the library is read');
+    const fresh = new Map<string, Face[]>();
+    const keep = async () => {
+      if (fresh.size === 0) return;
+      const batch = new Map(fresh);
+      fresh.clear();
+      await cache().keepFaces(batch).catch(cacheProblem('keep the faces'));
+      facesAdded++;
+      setFacesVersion((v) => v + 1);
+    };
+    let [next, done] = [0, 0];
+    stopFaces.current = false;
+    // [FACES_AT_ONCE] previews on their way at a time (fetching them is most of the time); the model takes one
+    // photo at a time (dev/faceModel.ts). A failure stops the others too.
+    const worker = async () => {
+      try {
+        while (next < keys.length && !stopFaces.current) {
+          const key = keys[next++]!;
+          if (!facesFound.has(key)) {
+            const thumbUrl = worked.photos.get(key)?.thumbUrl ?? null;
+            if (thumbUrl === null) throw new Error('A photo has no preview to look for faces in');
+            const faces = await findFaces(await deps.preview(thumbUrl, FACE_INPUT));
+            facesFound.set(key, faces);
+            fresh.set(key, faces);
+            if (fresh.size >= FACES_KEPT_AT_ONCE) await keep();
+          }
+          // Every few photos: each tells the page to draw again.
+          if (++done % 25 === 0 || done === keys.length) say(done, keys.length);
+        }
+      } catch (error) {
+        stopFaces.current = true;
+        throw error;
+      }
+    };
+    try {
+      await Promise.all(Array.from({ length: FACES_AT_ONCE }, worker));
+    } finally {
+      await keep();
+    }
+    return done;
+  };
+  const findEveryFace = async () => {
+    if (!worked) throw new Error('Faces can only be looked for once the library is read');
+    setFindingFaces({ done: 0, of: worked.photos.size });
+    try {
+      await lookForFaces([...worked.photos.keys()], (done, of) => setFindingFaces({ done, of }));
+    } catch (error) {
+      setProblem(`Looking for faces stopped: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setFindingFaces(null);
+    }
+  };
+  const facesText = useMemo(() => (worked ? facesLine(worked.photos.keys(), facesFound, findingFaces) : ''), [worked, facesVersion, findingFaces]);
+  // 2026-11-29: with every photo looked at, the button did nothing, as if broken.
+  const facesLeft = useMemo(() => (worked ? facesMissing(worked.photos.keys(), facesFound) : 0), [worked, facesVersion]);
   const started = useRef(false);
   useEffect(() => {
     if (started.current || (deps === null && answer === undefined)) return;
@@ -926,12 +1084,16 @@ export function AxesPage() {
 
   // The categories the photos were scored against: the list when worked out, or since applied.
   const inUse = useMemo(() => (worked ? worked.scored.map((s) => s.category) : list.categories), [worked, list]);
-  const rows = worked ? worked.rows[scoring] : null;
+  // With the face vote, again as faces are found ([facesVersion]).
+  const scores = useMemo(() => (worked ? scoresOf(worked, scoring, settings) : null), [worked, scoring, settings, facesVersion]);
+  const rows = scores?.rows ?? null;
   // Matched with trips found and applied (search/clutterTrips.ts): with trips off, the plain matches.
-  const matched = useMemo(() => (worked && rows ? matchLibrary(rows, worked.scored, worked.overlap, settings, worked.photos) : null), [worked, rows, settings]);
+  const matched = useMemo(() => (worked && scores ? matchLibrary(scores.rows, scores.scored, scores.overlap, settings, worked.photos) : null), [worked, scores, settings]);
   const matches = matched?.matches ?? null;
   const tripsText = matched ? tripsLine(matched.trips, settings.trips) : null;
-  const counts = useMemo(() => (worked && matches ? countAxes(matches, inUse, list.exceptions, worked.photos, settings) : null), [worked, matches, inUse, list.exceptions, settings]);
+  // The categories the matches name descriptions of: [inUse], People with the face's vote when it is on.
+  const matchedCategories = useMemo(() => (scores ? scores.scored.map((s) => s.category) : inUse), [scores, inUse]);
+  const counts = useMemo(() => (worked && matches ? countAxes(matches, matchedCategories, list.exceptions, worked.photos, settings) : null), [worked, matches, matchedCategories, list.exceptions, settings]);
   const pairs = useMemo(() => (matches ? pairRows(matches, inUse, list.exceptions) : []), [matches, inUse, list.exceptions]);
   const preview: Preview = useCallback((thumbUrl: string, sizePx: number) => deps!.preview(thumbUrl, sizePx), [deps]);
 
@@ -967,21 +1129,21 @@ export function AxesPage() {
     handovers.current.set(id, { account, ...finds });
     window.open(`dev-clutter.html?all=${id}`, '_blank');
   };
-  const settingsLine = `${scoringName(scoring)}: subjects need a lead of ${settings.subject.margin}, settings ${settings.setting.margin}${settings.pooling > 0 ? `, pooling ${settings.pooling}` : ''}${settings.trips.on ? ', trips on' : ''}`;
+  const settingsLine = `${scoringName(scoring)}: subjects need a lead of ${settings.subject.margin}, settings ${settings.setting.margin}${settings.pooling > 0 ? `, pooling ${settings.pooling}` : ''}${settings.trips.on ? ', trips on' : ''}${removedPart(settings.removed)}${settings.faces.weight > 0 ? `, face vote: ${faceVoteLine(settings.faces)}` : ''}`;
   const photoOf = (mediaKey: string, caption: CaptionPart[]) => {
     const row = rows?.get(mediaKey);
     if (!worked || !row) throw new Error('A photo is missing from the scores');
     return { mediaKey, thumbUrl: worked.photos.get(mediaKey)?.thumbUrl ?? null, caption, row };
   };
-  const forBuffs = (w: AxisWorked) => ({ rows: w.rows[scoring], photos: new Map([...w.photos].map(([k, p]) => [k, { eligible: p.eligible, approved: p.approved }])), thumbUrls: new Map([...w.photos].map(([k, p]) => [k, p.thumbUrl])) });
+  const forBuffs = (w: AxisWorked) => ({ rows: scoresOf(w, scoring, settings).rows, photos: new Map([...w.photos].map(([k, p]) => [k, { eligible: p.eligible, approved: p.approved }])), thumbUrls: new Map([...w.photos].map(([k, p]) => [k, p.thumbUrl])) });
   const openAll = (count: CategoryCount) => {
     if (!worked) throw new Error('Finds can only be opened once they are worked out');
     const clutter = (count.category as AxisCategory).verdict === 'clutter';
-    hand({ side: sideOf(count.category as AxisCategory), title: countLine(count), settingsLine, photos: count.trashable.map((p) => photoOf(p.mediaKey, captionOf(photoCaption(p), worked.scored))), scored: worked.scored, overlap: worked.overlap, scoring, settings, exceptions: list.exceptions, buffing: clutter ? forBuffs(worked) : null, onTrip: matched?.trips.byPhoto ?? new Map() });
+    hand({ side: sideOf(count.category as AxisCategory), title: countLine(count), settingsLine, photos: count.trashable.map((p) => photoOf(p.mediaKey, captionOf(photoCaption(p), worked.scored))), scored: scoresOf(worked, scoring, settings).scored, overlap: scoresOf(worked, scoring, settings).overlap, scoring, settings, exceptions: list.exceptions, buffing: clutter ? forBuffs(worked) : null, onTrip: matched?.trips.byPhoto ?? new Map(), faces: new Map(facesFound) });
   };
   const openPair = (row: PairRow) => {
     if (!worked) throw new Error('Pairs can only be opened once they are worked out');
-    hand({ side: 'content', title: `${row.subject} in ${row.setting}: ${row.count.toLocaleString()} photos (${row.verdict === 'none' ? 'neither' : row.verdict})`, settingsLine, photos: row.mediaKeys.map((k) => photoOf(k, captionOf(`${row.subject} · ${row.setting}`, worked.scored))), scored: worked.scored, overlap: worked.overlap, scoring, settings, exceptions: list.exceptions, buffing: null, onTrip: matched?.trips.byPhoto ?? new Map() });
+    hand({ side: 'content', title: `${row.subject} in ${row.setting}: ${row.count.toLocaleString()} photos (${row.verdict === 'none' ? 'neither' : row.verdict})`, settingsLine, photos: row.mediaKeys.map((k) => photoOf(k, captionOf(`${row.subject} · ${row.setting}`, worked.scored))), scored: scoresOf(worked, scoring, settings).scored, overlap: scoresOf(worked, scoring, settings).overlap, scoring, settings, exceptions: list.exceptions, buffing: null, onTrip: matched?.trips.byPhoto ?? new Map(), faces: new Map(facesFound) });
   };
 
   // Editing, Save (what it does), Stay under photos leaving, Apply.
@@ -1026,13 +1188,14 @@ export function AxesPage() {
   const editWeighed = useMemo(() => {
     if (!pendingEdit || !matches || !worked) return null;
     const after: AxisSettings = { ...pendingEdit.settings[pendingEdit.scoring], descriptionWeights: pendingEdit.balance };
-    const afterMatches = matchLibrary(pendingEdit.worked.rows[pendingEdit.scoring], pendingEdit.worked.scored, pendingEdit.worked.overlap, after, worked.photos).matches;
-    const lists: AxisLists = { before: inUse, after: pendingEdit.categories, exceptions: { before: list.exceptions, after: pendingEdit.exceptions } };
+    const s = scoresOf(pendingEdit.worked, pendingEdit.scoring, after);
+    const afterMatches = matchLibrary(s.rows, s.scored, s.overlap, after, worked.photos).matches;
+    const lists: AxisLists = { before: matchedCategories, after: s.scored.map((x) => x.category), exceptions: { before: list.exceptions, after: pendingEdit.exceptions } };
     const effects = axisEffects(matches, afterMatches, lists, new Map([...worked.photos].map(([k, p]) => [k, p as ClutterPhoto])));
     const raised = weightChanges(pendingEdit.settings[pendingEdit.scoring], after, pendingEdit.categories).map((c) => `${c.by > 0 ? '+' : '−'}${Math.abs(c.by).toFixed(4)} to “${c.description}”`);
     const what = [...pendingEdit.edits, ...raised];
     return { after, afterMatches, lists, effects, summary: axisSummary(what.length === 0 ? 'No changes' : what.join(' · '), effects, lists) };
-  }, [pendingEdit, matches, worked, inUse, list.exceptions]);
+  }, [pendingEdit, matches, worked, matchedCategories, list.exceptions, facesVersion]);
   const applyEdits = () => {
     if (!pendingEdit || !editWeighed) throw new Error('No edits to apply');
     setList({ categories: pendingEdit.categories, exceptions: pendingEdit.exceptions });
@@ -1058,8 +1221,9 @@ export function AxesPage() {
   const editGrids = useMemo(() => {
     if (!worked || !pendingEdit || !editWeighed) return [];
     const { lists } = editWeighed;
+    const [now, edited] = [scoresOf(worked, scoring, settings), scoresOf(pendingEdit.worked, pendingEdit.scoring, editWeighed.after)];
     const tile = (c: AxisChange): Tile => {
-      const [before, after] = [worked.rows[scoring].get(c.mediaKey), pendingEdit.worked.rows[pendingEdit.scoring].get(c.mediaKey)];
+      const [before, after] = [now.rows.get(c.mediaKey), edited.rows.get(c.mediaKey)];
       if (!before || !after) throw new Error('A photo the edits change is missing from the scores');
       let nudge: Nudge | undefined;
       if (c.before.verdict === 'clutter' && c.after.verdict !== 'clutter' && c.fromDescription) {
@@ -1067,7 +1231,7 @@ export function AxesPage() {
         const at = lists.after.findIndex((x) => x.id === id);
         const description = c.fromDescription;
         if (at >= 0 && lists.after[at]!.descriptions.includes(description)) {
-          const raise = axisStayRaise(after, pendingEdit.worked.scored, pendingEdit.worked.overlap, editWeighed.after, pendingEdit.exceptions, at, description, MAX_BUFFS[pendingEdit.scoring]);
+          const raise = axisStayRaise(after, edited.scored, edited.overlap, editWeighed.after, pendingEdit.exceptions, at, description, MAX_BUFFS[pendingEdit.scoring]);
           nudge = {
             description,
             category: lists.after[at]!.label,
@@ -1083,31 +1247,32 @@ export function AxesPage() {
         mediaKey: c.mediaKey,
         thumbUrl: worked.photos.get(c.mediaKey)?.thumbUrl ?? null,
         caption: axisCaption(c, lists),
-        breakdowns: () => comparedCards({ row: before, scored: worked.scored, overlap: worked.overlap, settings, exceptions: list.exceptions }, { row: after, scored: pendingEdit.worked.scored, overlap: pendingEdit.worked.overlap, settings: editWeighed.after, exceptions: pendingEdit.exceptions }, ['Now', 'With the edits']),
+        breakdowns: () => comparedCards({ row: before, scored: now.scored, overlap: now.overlap, settings, exceptions: list.exceptions, faces: facesOf(c.mediaKey) }, { row: after, scored: edited.scored, overlap: edited.overlap, settings: editWeighed.after, exceptions: pendingEdit.exceptions, faces: facesOf(c.mediaKey) }, ['Now', 'With the edits']),
         nudge,
       };
     };
     return changeGrids(editWeighed.effects, lists, tile);
-  }, [worked, pendingEdit, editWeighed, settings, list.exceptions, scoring]);
+  }, [worked, pendingEdit, editWeighed, settings, list.exceptions, scoring, facesVersion]);
 
   // Save on the Settings card: what the card's edits do to the suggestions, before Apply.
   const cardWeighed = useMemo(() => {
     if (!cardSaving || !matches || !worked || cardEdits.length === 0) return null;
-    const afterMatches = matchLibrary(worked.rows[cardScoring], worked.scored, worked.overlap, cardSettings, worked.photos).matches;
-    const lists: AxisLists = { before: inUse, after: inUse, exceptions: { before: list.exceptions, after: list.exceptions } };
+    const [now, carded] = [scoresOf(worked, scoring, settings), scoresOf(worked, cardScoring, cardSettings)];
+    const afterMatches = matchLibrary(carded.rows, carded.scored, carded.overlap, cardSettings, worked.photos).matches;
+    const lists: AxisLists = { before: now.scored.map((x) => x.category), after: carded.scored.map((x) => x.category), exceptions: { before: list.exceptions, after: list.exceptions } };
     const effects = axisEffects(matches, afterMatches, lists, new Map([...worked.photos].map(([k, p]) => [k, p as ClutterPhoto])));
     const tile = (c: AxisChange): Tile => {
-      const [before, after] = [worked.rows[scoring].get(c.mediaKey), worked.rows[cardScoring].get(c.mediaKey)];
+      const [before, after] = [now.rows.get(c.mediaKey), carded.rows.get(c.mediaKey)];
       if (!before || !after) throw new Error('A photo the settings change is missing from the scores');
       return {
         mediaKey: c.mediaKey,
         thumbUrl: worked.photos.get(c.mediaKey)?.thumbUrl ?? null,
         caption: axisCaption(c, lists),
-        breakdowns: () => comparedCards({ row: before, scored: worked.scored, overlap: worked.overlap, settings, exceptions: list.exceptions }, { row: after, scored: worked.scored, overlap: worked.overlap, settings: cardSettings, exceptions: list.exceptions }, ['Now', 'With the settings']),
+        breakdowns: () => comparedCards({ row: before, scored: now.scored, overlap: now.overlap, settings, exceptions: list.exceptions, faces: facesOf(c.mediaKey) }, { row: after, scored: carded.scored, overlap: carded.overlap, settings: cardSettings, exceptions: list.exceptions, faces: facesOf(c.mediaKey) }, ['Now', 'With the settings']),
       };
     };
     return { afterMatches, summary: axisSummary(cardEdits.join(' · '), effects, lists), grids: changeGrids(effects, lists, tile) };
-  }, [cardSaving, matches, worked, cardEdits, cardScoring, cardSettings, inUse, list.exceptions, scoring, settings]);
+  }, [cardSaving, matches, worked, cardEdits, cardScoring, cardSettings, inUse, list.exceptions, scoring, settings, facesVersion]);
   const applyCard = () => {
     if (!cardDraft) throw new Error('No settings to apply');
     setTuning((t) => withCardSettings(t, cardDraft));
@@ -1151,6 +1316,14 @@ export function AxesPage() {
     </label>
   );
   const tripProblem = tripSettingsProblem(cardSettings.trips);
+  // The face vote: its fields on the card like the rest.
+  const setFaces = (change: (v: FaceVote) => FaceVote) => setSettings((s) => ({ ...s, faces: change(s.faces) }));
+  const faceField = (key: keyof FaceVote, label: string, step: number) => (
+    <label>
+      {label} {number(cardSettings.faces[key], (x) => setFaces((v) => ({ ...v, [key]: x })), step, `Face vote: ${label}`)}
+    </label>
+  );
+  const faceProblem = faceVoteProblem(cardSettings.faces);
   const tripRows = tripRuleRows(inUse, cardSettings.tripRules);
   const tripStartLead = cardScoring === 'raw' ? 0.02 : 0.3;
   const setTripRule = (row: TripRuleRow, choice: TripRuleRow['choice'], lead?: number) => setSettings((s) => ({ ...s, tripRules: withTripRule(s.tripRules, row.id, choice, tripStartLead, lead) }));
@@ -1177,7 +1350,7 @@ export function AxesPage() {
           return;
         }
         setReviewing(`Saving ${count.category.label} (${i + 1} of ${all.length})…`);
-        for (const file of await reviewFiles(count, worked, rows, settings, settingsLine, list.exceptions, preview)) await writeFile(folder, file.name, file.blob);
+        for (const file of await reviewFiles(count, worked, scoresOf(worked, scoring, settings), settings, settingsLine, list.exceptions, preview)) await writeFile(folder, file.name, file.blob);
       }
       setReviewing(`Saved ${all.length} categories.`);
     } catch (error) {
@@ -1228,17 +1401,26 @@ export function AxesPage() {
     }
     const afterScoring = target.tuning.scoring;
     const afterSettings = target.tuning.settings[afterScoring];
-    const afterRows = afterWorked.rows[afterScoring];
+    // Faces for every photo first, when asked: the face vote counts a photo not looked at as without a face.
+    if (request.findFaces) {
+      const looked = await lookForFaces([...worked.photos.keys()], (done, of) => setLab((l) => ({ ...l, message: `${request.id}: looking for faces, ${done} of ${of}…` })));
+      if (looked < worked.photos.size) return refuse([`Looking for faces was stopped after ${looked} of ${worked.photos.size} photos.`]);
+    }
+    await describeRemoved(deps, target.tuning, (t) => setLab((l) => ({ ...l, message: `${request.id}: ${t}` })));
+    const afterScores = scoresOf(afterWorked, afterScoring, afterSettings);
+    const afterRows = afterScores.rows;
     const photos = new Map([...worked.photos].map(([k, p]) => [k, { eligible: p.eligible, approved: p.approved }]));
-    const afterMatches = matchLibrary(afterRows, afterWorked.scored, afterWorked.overlap, afterSettings, worked.photos).matches;
-    const afterCounts = countAxes(afterMatches, target.list.categories, target.list.exceptions, photos, afterSettings);
-    const lists: AxisLists = { before: inUse, after: target.list.categories, exceptions: { before: list.exceptions, after: target.list.exceptions } };
+    const afterMatches = matchLibrary(afterRows, afterScores.scored, afterScores.overlap, afterSettings, worked.photos).matches;
+    // The categories the matches name descriptions of: People with the face's vote when it is on.
+    const afterCategories = afterScores.scored.map((s) => s.category);
+    const afterCounts = countAxes(afterMatches, afterCategories, target.list.exceptions, photos, afterSettings);
+    const lists: AxisLists = { before: matchedCategories, after: afterCategories, exceptions: { before: list.exceptions, after: target.list.exceptions } };
     const effects = axisEffects(matches, afterMatches, lists, photos);
     // The user's labels the result may speak of: without the random ones while they are held back (holdout), so the
     // tuning can't be fitted to them; they check it afterwards.
     const reported = request.holdout ? withoutRandom(seen) : seen;
     // The photos it moves: a numbered contact sheet per group, and their scores after the change as text.
-    const afterLine = `${scoringName(afterScoring)}: subjects need a lead of ${afterSettings.subject.margin}, settings ${afterSettings.setting.margin}${afterSettings.pooling > 0 ? `, pooling ${afterSettings.pooling}` : ''}`;
+    const afterLine = `${scoringName(afterScoring)}: subjects need a lead of ${afterSettings.subject.margin}, settings ${afterSettings.setting.margin}${afterSettings.pooling > 0 ? `, pooling ${afterSettings.pooling}` : ''}${removedPart(afterSettings.removed)}${afterSettings.faces.weight > 0 ? `, face vote: ${faceVoteLine(afterSettings.faces)}` : ''}`;
     const groups = [
       ...axisGroups(effects.leaves, lists.before, (c) => c.before.category!).map((g) => ({ key: `leave-${g.key}`, title: `Leave ${g.title}`, changes: g.changes })),
       ...axisGroups(effects.joins, lists.after, (c) => c.after.category!).map((g) => ({ key: `join-${g.key}`, title: `Join ${g.title}`, changes: g.changes })),
@@ -1255,7 +1437,7 @@ export function AxesPage() {
         const thumbUrl = worked.photos.get(change.mediaKey)?.thumbUrl ?? null;
         sheet.push({ number: n, url: thumbUrl ? await preview(thumbUrl, SHEET_CELL) : null });
         const caption = axisCaption(change, lists).map((p) => p.text).join('');
-        moved.push({ number: n, sample: g.title, caption, breakdown: axisBreakdown(afterRows.get(change.mediaKey)!, afterWorked.scored, afterWorked.overlap, afterSettings, target.list.exceptions, SIDE_ROWS) });
+        moved.push({ number: n, sample: g.title, caption, breakdown: axisBreakdown(afterRows.get(change.mediaKey)!, afterScores.scored, afterScores.overlap, afterSettings, target.list.exceptions, SIDE_ROWS, facesOf(change.mediaKey)) });
       }
       const name = sheet.length > 0 ? `${g.key}.png` : null;
       if (name) await writeFile(out, name, await contactSheet(sheet));
@@ -1284,7 +1466,7 @@ export function AxesPage() {
         for (const { key: k, number: num } of shown) {
           const thumbUrl = worked.photos.get(k)?.thumbUrl ?? null;
           sheet.push({ number: num, url: thumbUrl ? await preview(thumbUrl, SHEET_CELL) : null });
-          looked.push({ number: num, sample: s.title, caption: '', breakdown: axisBreakdown(afterRows.get(k)!, afterWorked.scored, afterWorked.overlap, afterSettings, target.list.exceptions, SIDE_ROWS) });
+          looked.push({ number: num, sample: s.title, caption: '', breakdown: axisBreakdown(afterRows.get(k)!, afterScores.scored, afterScores.overlap, afterSettings, target.list.exceptions, SIDE_ROWS, facesOf(k)) });
         }
         await writeFile(out, `${s.key}.png`, await contactSheet(sheet));
         numbered.push(...shown.map((x) => x.key));
@@ -1297,6 +1479,7 @@ export function AxesPage() {
     // New answers for an earlier blind draw's photos, by number, which the user asked the agent to give: by the draw
     // kept in this browser, or drawn again when it is exactly as recorded (drawn before draws were kept).
     const notes = [...target.notes];
+    if (afterScores.looked !== null) notes.push(`The face vote counted faces in ${afterScores.looked} of ${worked.photos.size} photos looked at; the others count as without a face.`);
     // The photos of an earlier blind draw, in their numbered order: as kept in this browser, or drawn again when it is
     // exactly as recorded (drawn before draws were kept); why not, when neither.
     const drawnKeys = async (from: string): Promise<string[] | string> => {
@@ -1378,6 +1561,21 @@ export function AxesPage() {
       await writeFile(out, 'faces.json', JSON.stringify(ordered.map((p, i) => ({ number: i + 1, faces: p.faces.map((f) => ({ x: +f.x.toFixed(3), y: +f.y.toFixed(3), w: +f.w.toFixed(3), h: +f.h.toFixed(3), score: +f.score.toFixed(3) })), largest: +largestFace(p.faces).toFixed(4) })), null, 2));
       notes.push(`Looked for faces in ${keys.length} photos at random: found some in ${withFaces.length}.`);
     }
+    // The face model on labelled photos (2026-11-28): their answers beside the faces found, to see whether face size
+    // tells keepers apart. By number, no keys; kept as a draw "<id>-facelabels", to open or zoom on one.
+    if (request.faceLabels > 0) {
+      const chosen = faceLabelPhotos(afterMatches, target.list.categories, target.list.exceptions, photos, sheetLabels, request.faceLabels, request.id);
+      await lookForFaces(chosen.map((p) => p.key), (done, of) => setLab((l) => ({ ...l, message: `${request.id}: looking for faces in labelled photos, ${done} of ${of}…` })));
+      const rows = [];
+      for (const p of chosen) {
+        const faces = facesFound.get(p.key);
+        if (faces === undefined) throw new Error('Looking for faces stopped before every labelled photo was looked at');
+        rows.push({ number: rows.length + 1, verdict: p.verdict, kind: p.kind, random: p.random, offered: p.offered, subject: p.subject, lead: +p.lead.toFixed(4), faces: faces.length, largest: +largestFace(faces).toFixed(4), surest: +Math.max(0, ...faces.map((f) => f.score)).toFixed(3) });
+      }
+      localStorage.setItem(BLIND_DRAWS_KEY, rememberBlindDraw(localStorage.getItem(BLIND_DRAWS_KEY), `${request.id}-facelabels`, chosen.map((p) => p.key)));
+      await writeFile(out, 'face-labels.json', JSON.stringify(rows));
+      notes.push(`Looked for faces in ${chosen.length} labelled photos: found some in ${rows.filter((r) => r.faces > 0).length}.`);
+    }
     if (request.relabel) {
       const from = request.relabel.from;
       const keys = await drawnKeys(from);
@@ -1440,7 +1638,7 @@ export function AxesPage() {
     for (const id of reviews) {
       setLab((l) => ({ ...l, message: `${request.id}: reviewing ${id}…` }));
       const count = [...afterCounts.forms, ...afterCounts.clutter].find((c) => c.category.id === id)!;
-      for (const file of await reviewFiles(count, afterWorked, afterRows, afterSettings, afterLine, target.list.exceptions, preview)) await writeFile(out, file.name, file.blob);
+      for (const file of await reviewFiles(count, afterWorked, afterScores, afterSettings, afterLine, target.list.exceptions, preview)) await writeFile(out, file.name, file.blob);
     }
     // Labels scored before the change and after it.
     const pair = (part: Labels) => ({ before: scoreLabels(matches, inUse, list.exceptions, photos, part), after: scoreLabels(afterMatches, target.list.categories, target.list.exceptions, photos, part) });
@@ -1653,8 +1851,8 @@ export function AxesPage() {
   const labelGuesses = useCallback((key: string) => {
     const row = rows?.get(key);
     if (!worked || !row) throw new Error('A photo to label is missing from the scores');
-    return kindGuesses(row, worked.scored, settings);
-  }, [worked, rows, settings]);
+    return kindGuesses(row, scores!.scored, settings);
+  }, [worked, rows, scores, settings]);
   const labelThumb = useCallback((key: string) => worked?.photos.get(key)?.thumbUrl ?? null, [worked]);
   const labelText = useMemo(() => {
     const now = scored(matches, inUse, list.exceptions);
@@ -1839,8 +2037,47 @@ export function AxesPage() {
               </table>
             </>
           )}
+          {/* The face vote (2026-11-29, search/clutterFaces.ts): a face as one more description of People. */}
+          <div className="row">
+            <label className="clutter-toggle">
+              <input type="checkbox" checked={cardSettings.faces.weight > 0} disabled={cardScoring !== 'raw'} onChange={(e) => setFaces((v) => ({ ...v, weight: e.target.checked ? 1 : 0 }))} /> Face vote
+            </label>
+            {cardSettings.faces.weight > 0 && faceField('weight', 'weight', 0.1)}
+          </div>
+          <p className="muted small">
+            A face the face model finds counts as one more description of People, scored in the range People’s own descriptions score in this library: the least
+            face that counts as People’s typical score (the median of each photo’s best), a whole one as its strongest (the 99th percentile), times the weight. It
+            competes like any description: a face on a TV still has to beat Screens. Less sure faces, faces cut off and faces turned away count a little less. Raw
+            scores only.
+          </p>
+          {cardSettings.faces.weight > 0 && (
+            <>
+              <div className="row">
+                {faceField('minSize', 'Counts from (share of the photo)', 0.005)}
+                {faceField('fullAt', 'Face size for the full vote (share of the photo)', 0.01)}
+              </div>
+              <p className="muted small">
+                A face of the smallest size that counts gets almost no vote; its vote grows with its size up to the full vote at this size. Larger faces get no more.
+              </p>
+              <div className="row">
+                {faceField('minCertainty', 'At least this sure (0–1)', 0.05)}
+                {faceField('maxCut', 'At most this much cut off (0–1)', 0.05)}
+                {faceField('minFacing', 'At least this much facing the camera (0–1)', 0.1)}
+              </div>
+              <p className="muted small">
+                Facing: 1 looks straight at the camera, 0 is a profile, from where the nose sits between the eyes. 0 counts every face; a face that counts still gets
+                less of a vote the more it is turned away (a profile 70%).
+              </p>
+              {faceProblem !== null && <p className="warn small">{faceProblem}</p>}
+            </>
+          )}
+          <div className="row">
+            <button disabled={worked === null || findingFaces !== null || facesLeft === 0} onClick={() => void findEveryFace()}>{worked !== null && facesLeft === 0 ? 'Faces found in every photo' : 'Find faces in every photo'}</button>
+            {findingFaces !== null && <button onClick={() => (stopFaces.current = true)}>Stop</button>}
+            <span className="muted small">{facesText}</span>
+          </div>
           <div className="buttons clutter-show-all">
-            <button className="primary" disabled={cardEdits.length === 0 || tripProblem !== null || worked === null || progress !== null} onClick={() => (editing !== null ? void saveEdits(editing) : setCardSaving(true))}>Save settings…</button>
+            <button className="primary" disabled={cardEdits.length === 0 || tripProblem !== null || faceProblem !== null || worked === null || progress !== null} onClick={() => (editing !== null ? void saveEdits(editing) : setCardSaving(true))}>Save settings…</button>
             <button disabled={cardDraft === null} onClick={() => setCardDraft(null)}>Discard</button>
             <span className="muted small">{cardEdits.length === 0 ? 'Changes here count only once saved and applied; the lab measures against what is applied.' : `Not applied yet: ${cardEdits.join(' · ')}`}</span>
           </div>
@@ -1848,7 +2085,7 @@ export function AxesPage() {
         </section>
       {/* What the list and settings come to, as they stand: worked out again at once on every saved change. */}
       {/* Shown from the start, greyed out until the library is read, so the page keeps its shape. */}
-      {!(counts && worked && rows) && (
+      {!(counts && worked && scores) && (
         <section className="card clutter-results-waiting" aria-busy="true">
           <h2 className="clutter-results-title">Results</h2>
           <p className="clutter-results-totals">{needsPhotos ? 'Once Google Photos is open and the library is read.' : 'Once the library is read.'}</p>
@@ -1860,7 +2097,7 @@ export function AxesPage() {
           ))}
         </section>
       )}
-      {counts && worked && rows && (
+      {counts && worked && scores && (
         <section className="card clutter-appear">
           <h2 className="clutter-results-title">Results</h2>
           <p className="mono clutter-results-totals">{counts.totals}</p>
@@ -1877,15 +2114,15 @@ export function AxesPage() {
           <details className="clutter-results-part">
           <summary>To suggest for deletion</summary>
           {counts.forms.length > 0 && <p className="muted small">By check, each a system of its own: a photo here may also be in another check, in a suggestion below, or kept by subjects and settings.</p>}
-          {counts.forms.map((c) => <AxisCategoryCard key={c.category.id} count={c} worked={worked} rows={rows} settings={settings} exceptions={list.exceptions} preview={preview} openAll={() => openAll(c)} />)}
+          {counts.forms.map((c) => <AxisCategoryCard key={c.category.id} count={c} worked={worked} scores={scores} settings={settings} exceptions={list.exceptions} preview={preview} openAll={() => openAll(c)} />)}
           {suggested.length === 0 && <p className="muted">None by subject and setting with these settings.</p>}
-          {suggested.map((c) => <AxisCategoryCard key={c.category.id} count={c} worked={worked} rows={rows} settings={settings} exceptions={list.exceptions} preview={preview} openAll={() => openAll(c)} />)}
+          {suggested.map((c) => <AxisCategoryCard key={c.category.id} count={c} worked={worked} scores={scores} settings={settings} exceptions={list.exceptions} preview={preview} openAll={() => openAll(c)} />)}
           {tooFew.length > 0 && <p className="muted small">Too few to suggest: {tooFew.map(countLine).join(' · ')}</p>}
           </details>
           <details className="clutter-results-part">
           <summary>Kept</summary>
           <p className="muted small">The photos each keep subject or setting keeps. A clutter photo here is one a keeper took away; check these hold the photos that should not be offered for the trash.</p>
-          {counts.keepers.map((c) => <AxisCategoryCard key={c.category.id} count={c} worked={worked} rows={rows} settings={settings} exceptions={list.exceptions} preview={preview} openAll={() => openAll(c)} />)}
+          {counts.keepers.map((c) => <AxisCategoryCard key={c.category.id} count={c} worked={worked} scores={scores} settings={settings} exceptions={list.exceptions} preview={preview} openAll={() => openAll(c)} />)}
           </details>
           {pairs.length > 0 && (
           <details className="clutter-results-part">
@@ -2135,8 +2372,8 @@ export function AxesFindsPage({ id }: { id: string }) {
       finds
         ? finds.photos.map((p): Tile => ({
             ...p,
-            breakdowns: () => axisCards(p.row, finds.scored, finds.overlap, tuned ?? finds.settings, finds.exceptions, null),
-            everything: () => axisCards(p.row, finds.scored, finds.overlap, tuned ?? finds.settings, finds.exceptions, null, 'large'),
+            breakdowns: () => axisCards(p.row, finds.scored, finds.overlap, tuned ?? finds.settings, finds.exceptions, null, SIDE_ROWS, finds.faces.get(p.mediaKey) ?? null),
+            everything: () => axisCards(p.row, finds.scored, finds.overlap, tuned ?? finds.settings, finds.exceptions, null, 'large', finds.faces.get(p.mediaKey) ?? null),
             buff:
               buffing && tuned
                 ? {
@@ -2177,12 +2414,12 @@ export function AxesFindsPage({ id }: { id: string }) {
         mediaKey: c.mediaKey,
         thumbUrl: buffing.thumbUrls.get(c.mediaKey) ?? null,
         caption: axisCaption(c, weighed.lists),
-        breakdowns: () => comparedCards({ row, scored: finds.scored, overlap: finds.overlap, settings: tuned, exceptions: finds.exceptions }, { row, scored: finds.scored, overlap: finds.overlap, settings: weighed.after, exceptions: finds.exceptions }, ['Now', 'With the buff']),
+        breakdowns: () => comparedCards({ row, scored: finds.scored, overlap: finds.overlap, settings: tuned, exceptions: finds.exceptions, faces: finds.faces.get(c.mediaKey) ?? null }, { row, scored: finds.scored, overlap: finds.overlap, settings: weighed.after, exceptions: finds.exceptions, faces: finds.faces.get(c.mediaKey) ?? null }, ['Now', 'With the buff']),
         nudge,
       };
     };
     const chosenRow = buffing.rows.get(pending.mediaKey)!;
-    const chosen: Tile[] = [{ mediaKey: pending.mediaKey, thumbUrl: buffing.thumbUrls.get(pending.mediaKey) ?? null, caption: [{ text: weighed.stillOut ? `Left out of ${weighed.own.label}` : `Clutter in ${weighed.own.label} again`, kind: null, strong: true }], breakdowns: () => comparedCards({ row: chosenRow, scored: finds.scored, overlap: finds.overlap, settings: tuned, exceptions: finds.exceptions }, { row: chosenRow, scored: finds.scored, overlap: finds.overlap, settings: weighed.after, exceptions: finds.exceptions }, ['Now', 'With the buff']) }];
+    const chosen: Tile[] = [{ mediaKey: pending.mediaKey, thumbUrl: buffing.thumbUrls.get(pending.mediaKey) ?? null, caption: [{ text: weighed.stillOut ? `Left out of ${weighed.own.label}` : `Clutter in ${weighed.own.label} again`, kind: null, strong: true }], breakdowns: () => comparedCards({ row: chosenRow, scored: finds.scored, overlap: finds.overlap, settings: tuned, exceptions: finds.exceptions, faces: finds.faces.get(pending.mediaKey) ?? null }, { row: chosenRow, scored: finds.scored, overlap: finds.overlap, settings: weighed.after, exceptions: finds.exceptions, faces: finds.faces.get(pending.mediaKey) ?? null }, ['Now', 'With the buff']) }];
     return { chosen, changes: changeGrids(weighed.effects, weighed.lists, tile) };
   }, [finds, buffing, tuned, weighed, pending, categories]);
 

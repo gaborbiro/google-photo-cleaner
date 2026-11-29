@@ -164,7 +164,15 @@ folder `lab/<id>/` already has a `result.json` is done and is not run again.
   model, which takes a while the first time.
 - `scoring` (optional): `raw` or `evened`; the settings below are that scoring's.
 - `settings` (optional): fields of `AxisSettings` to replace (`subject`, `setting`, `form`, `margins`,
-  `categoryWeights`, `descriptionWeights`, `pooling`, `pooledVotes` (how many of a pool's votes count, 1 to 20; 3 to start with), `pooledRuns` (true: a pool counts only its run, down to the first description of another verdict), `poolKeepers` (false: a keeper close behind is judged by its best description alone, not pooled), `keepersCloseBehind` (false: only a keeper that leads keeps a photo), `checksAlone` (false: a keeper of the subject or setting stops the checks too)); a field replaces the whole of it.
+  `categoryWeights`, `descriptionWeights`, `pooling`, `pooledVotes` (how many of a pool's votes count, 1 to 20; 3 to start with), `pooledRuns` (true: a pool counts only its run, down to the first description of another verdict), `poolKeepers` (false: a keeper close behind is judged by its best description alone, not pooled), `keepersCloseBehind` (false: only a keeper that leads keeps a photo), `checksAlone` (false: a keeper of the subject or setting stops the checks too), `removed` (raw scores only, 2026-11-28: leans
+  taken out of every photo's fingerprint before it is scored, `[{ "label": "Writing", "toward": ["a photo with writing on it"],
+  "away": ["a photo"], "strength": 1 }]`: the direction from the average of `away`'s descriptions to `toward`'s, taken out by
+  `strength` from 0 to 1, so writing in the background stops pulling a photo to Signs or Products; `search/clutter.ts`
+  `withoutDirections`), `faces` (raw scores only, 2026-11-29: the face vote, `{ "weight": 1, "fullAt": 0.05,
+  "minCertainty": 0.85, "minSize": 0.01, "maxCut": 0.3, "minFacing": 0 }`, weight 0 off: a face the face model finds that is sure,
+  large, whole and facing the camera enough (`minFacing` 0–1, 1 straight on, 0 a profile; left out, 0) counts as one more description of People, scored from People's typical score in the library (the median of each
+  photo's best) up to its strongest (99th percentile) by the face's size up to `fullAt`, a little less when barely sure, cut off
+  or turned away, times `weight`; `search/clutterFaces.ts`)); a field replaces the whole of it.
   The floor (`baseline`) is gone (2026-11-28), and a list with a baseline category is refused.
 - `apply` (optional, default false): keep the change on the page afterwards, as Apply does. Otherwise
   it is only measured against what the page has now.
@@ -202,6 +210,15 @@ folder `lab/<id>/` already has a `result.json` is done and is not run again.
   photos at random, the faces it finds drawn in green on `faces-NN.png`, largest face first, each captioned with
   how many faces and the largest one's share of the photo, then `nofaces-01.png`, some it found none in.
   `faces.json` gives each number's boxes and scores, no keys; `open` takes `<id>-faces`. Nothing is kept or used.
+- `faceLabels` (optional, default 0, at most 5000): the face model on that many labelled photos (both labellers', keep
+  or clutter, without the user's random ones under `holdout`), drawn the same way for the same `id`. `face-labels.json`
+  gives each number's answer, kind, whether random, the categories that offer it, its best subject and lead, and how
+  many faces, the largest one's share of the photo and the surest face's score; no keys. `open` and `zoom` take
+  `<id>-facelabels`. The faces found are kept while the page is open, so asking again is quick. Nothing is kept or used.
+- `findFaces` (optional, default false): looks for faces in every photo not looked at yet before measuring, so the face vote
+  counts them all (a photo not looked at counts as without a face; the result's notes say how many were). Kept in the page's
+  cache (`dev-clutter-cache`, version 2), so it is done once; refused if stopped before the end. Settings has the same as
+  **Find faces in every photo**.
 - `holdout` (optional, default false): leaves the user's random labels out of everything the result says
   (`labels`, `labelParts`, `edge`, `both`, the label sheets and blind draws), so the list can't be tuned to them.
   Tuning runs with it on; a run with it off, at the end, checks the tuning on them.

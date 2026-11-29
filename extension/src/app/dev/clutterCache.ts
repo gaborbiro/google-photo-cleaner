@@ -1,14 +1,18 @@
 // The developer clutter page's cache, so a reload or a change to settings alone needs no AI work: each
 // description's fingerprint from the AI model, and the photos' scores against a whole list of
 // descriptions, under a key that changes with the descriptions, the model and every photo's fingerprint
-// (a photo added, removed or analysed again). Kept in a database of the page's own; only numbers.
+// (a photo added, removed or analysed again). Kept in a database of the page's own; only numbers. Since version 2
+// (2026-11-29), also the faces found in each photo (ai/faces.ts), for the face vote.
 
 import { MODEL_DTYPE, MODEL_ID, MODEL_REVISION } from '../ai/model';
+import { FACE_MODEL, type Face } from '../ai/faces';
 
 export const CACHE_DB = 'dev-clutter-cache';
 const TEXTS = 'texts';
 const SCORES = 'scores';
 const SAVED_AT = 'savedAt';
+/** The faces the face model found in each photo (2026-11-29), by model and photo key. */
+const FACES = 'faces';
 /** Lists of scores kept: the page's own and an edit's or a lab request's, the oldest dropped first. */
 export const SCORES_KEPT = 3;
 /** How the description fingerprints were made: they are only used with the same model. */
@@ -133,12 +137,40 @@ export class ClutterCache {
     }
   }
 
+  /** Every photo's faces kept for the face model in use, by photo key. */
+  async faces(): Promise<Map<string, Face[]>> {
+    const db = await this.open();
+    try {
+      const store = db.transaction(FACES, 'readonly').objectStore(FACES);
+      // Both in key order; only the model in use's (another model's faces would be found afresh).
+      const [keys, values] = await Promise.all([request(store.getAllKeys()), request(store.getAll() as IDBRequest<Face[][]>)]);
+      const prefix = faceKey('');
+      return new Map(keys.flatMap((k, i) => (String(k).startsWith(prefix) ? [[String(k).slice(prefix.length), values[i]!] as const] : [])));
+    } finally {
+      db.close();
+    }
+  }
+
+  async keepFaces(faces: ReadonlyMap<string, readonly Face[]>): Promise<void> {
+    const db = await this.open();
+    try {
+      const tx = db.transaction(FACES, 'readwrite');
+      for (const [key, found] of faces) tx.objectStore(FACES).put(found, faceKey(key));
+      await done(tx);
+    } finally {
+      db.close();
+    }
+  }
+
   private open(): Promise<IDBDatabase> {
     return new Promise((resolve, reject) => {
-      const open = this.factory.open(CACHE_DB, 1);
+      const open = this.factory.open(CACHE_DB, 2);
+      // Only adds what is missing: version 1 had the texts and scores, version 2 adds the faces.
       open.onupgradeneeded = () => {
-        open.result.createObjectStore(TEXTS);
-        open.result.createObjectStore(SCORES, { keyPath: 'key' }).createIndex(SAVED_AT, 'savedAtMs');
+        const db = open.result;
+        if (!db.objectStoreNames.contains(TEXTS)) db.createObjectStore(TEXTS);
+        if (!db.objectStoreNames.contains(SCORES)) db.createObjectStore(SCORES, { keyPath: 'key' }).createIndex(SAVED_AT, 'savedAtMs');
+        if (!db.objectStoreNames.contains(FACES)) db.createObjectStore(FACES);
       };
       open.onerror = () => reject(open.error);
       open.onsuccess = () => resolve(open.result);
@@ -147,6 +179,7 @@ export class ClutterCache {
 }
 
 const textKey = (text: string) => `${TEXT_MODEL}\n${text}`;
+const faceKey = (mediaKey: string) => `${FACE_MODEL}\n${mediaKey}`;
 
 function request<T>(r: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {

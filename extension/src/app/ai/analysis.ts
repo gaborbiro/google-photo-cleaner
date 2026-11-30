@@ -113,6 +113,15 @@ const RATE_LIMIT_WAIT_MS = 30_000;
  * whole library as failed.
  */
 const MAX_FAILED_IN_A_ROW = 25;
+/**
+ * Network errors are waited out, not counted as failed photos (2026-11-27): a laptop opened after sleeping is
+ * offline for a while, and every preview failed until 25 in a row paused the run, which then needed Resume. It
+ * retries with growing gaps (2 s doubling, at most a minute) for up to half an hour in all.
+ */
+export const NETWORK_PATIENCE_MS = 30 * 60_000;
+const networkDelayMs = (attempt: number) => Math.min(2_000 * 2 ** (attempt - 1), 60_000);
+export const OFFLINE_TEXT = 'Google Photos could not be reached for half an hour. Nothing in your library was changed. Resume when the connection is back.';
+const WAITING_FOR_NETWORK_TEXT = 'Waiting for the connection to come back…';
 const PROGRESS_EVERY_MS = 1_000;
 
 export async function runAnalysis(deps: AnalysisDeps): Promise<AnalysisOutcome> {
@@ -285,9 +294,16 @@ class AnalysisSession {
     let lastPhotoMs = 0;
     let lastEnd: number | null = null;
     let failedInARow = 0;
+    // Preview links expire: a page read before a laptop slept for hours has links Google refuses afterwards. A run of
+    // failures reads the page again once, for fresh links, before deciding previews stopped (2026-11-27).
+    let reread = false;
+    let again = false;
     do {
       await this.stopIfAsked();
       const page = await this.readPage(token);
+      again = false;
+      // Failures of the current run on this page: tried again with fresh links.
+      let failedHere = 0;
       const photos = page.entries.filter((p) => this.photoKeys.has(p.mediaKey));
       await this.deps.store.savePhotoInfo(photos.map((p) => ({ account: this.deps.account, mediaKey: p.mediaKey, uploadedAtMs: p.uploadedAtMs, width: p.width, height: p.height })));
       const todo = photos.filter((p) => !this.analysed.has(p.mediaKey));
@@ -311,11 +327,24 @@ class AnalysisSession {
         if (image === null) {
           this.stats.previewFailed();
           this.progress = { ...this.progress, failed: this.progress.failed + 1 };
-          if (++failedInARow >= MAX_FAILED_IN_A_ROW) throw new Pause(PREVIEWS_STOPPED_TEXT);
+          failedHere++;
+          if (++failedInARow >= MAX_FAILED_IN_A_ROW) {
+            // A run reaching back over pages read fresh is no matter of stale links: previews stopped.
+            if (reread || failedHere < failedInARow) throw new Pause(PREVIEWS_STOPPED_TEXT);
+            // Not failed after all, unless they fail again with fresh links.
+            this.progress = { ...this.progress, failed: this.progress.failed - failedHere };
+            reread = true;
+            again = true;
+            failedInARow = 0;
+            break;
+          }
           lastEnd = this.now();
           continue;
         }
         failedInARow = 0;
+        failedHere = 0;
+        reread = false;
+        if (this.progress.waiting === WAITING_FOR_NETWORK_TEXT) this.progress = { ...this.progress, waiting: null };
         const aiStart = this.now();
         const vector = await this.deps.embedder.embed(image, detail);
         const saveStart = this.now();
@@ -329,8 +358,8 @@ class AnalysisSession {
         await this.emit(false);
         lastEnd = end;
       }
-      token = page.nextPageToken;
-    } while (token !== null && pending.size > 0);
+      if (!again) token = page.nextPageToken;
+    } while (again || (token !== null && pending.size > 0));
   }
 
   private async save(photo: LibraryPhoto, image: RgbaImage, vector: Float32Array, key: string): Promise<void> {
@@ -349,6 +378,8 @@ class AnalysisSession {
   private async fetchImage(photo: LibraryPhoto): Promise<RgbaImage | null> {
     if (!photo.thumbUrl) return null;
     let rateLimits = 0;
+    let waited = 0;
+    let networkAttempts = 0;
     for (;;) {
       let preview: Preview;
       try {
@@ -367,7 +398,10 @@ class AnalysisSession {
           case 'PROTOCOL':
           case 'BAD_REQUEST':
             throw new Pause(INCOMPATIBLE_TEXT, false, logGoogleProblem('analysis: preview', e));
-          default: // this photo's preview is missing, or the network hiccuped: counted as failed, tried next time
+          case 'TRANSIENT': // the network, not the photo: waited out, then the same photo again
+            waited = await this.waitForNetwork(waited, ++networkAttempts);
+            break;
+          default: // this photo's preview is missing: counted as failed, tried next time
             return null;
         }
         continue;
@@ -382,6 +416,8 @@ class AnalysisSession {
   }
 
   private async readPage(token: string | null) {
+    let waited = 0;
+    let networkAttempts = 0;
     for (let attempt = 1; ; attempt++) {
       const start = this.now();
       try {
@@ -395,14 +431,34 @@ class AnalysisSession {
         if (!(e instanceof SourceError)) throw e;
         if (waitsForPhotos(e)) throw new Pause(waitingForPhotosText(e), true);
         if (isIncompatible(e.kind)) throw new Pause(INCOMPATIBLE_TEXT, false, logGoogleProblem('analysis: library', e));
+        if (e.kind === 'TRANSIENT') {
+          waited = await this.waitForNetwork(waited, ++networkAttempts);
+          continue;
+        }
         if (attempt >= MAX_PAGE_ATTEMPTS) {
           if (e.kind === 'RATE_LIMIT') throw new Pause('Google is limiting requests. Resume the analysis later.');
-          if (e.kind === 'TRANSIENT') throw new Pause('Google Photos could not be reached. Resume when the connection is back.');
           throw new Pause(refusedText('library', e.rpcCode ?? e.httpStatus), false, logGoogleProblem('analysis: library', e));
         }
         await this.sleep(5_000 * attempt);
       }
     }
+  }
+
+  /**
+   * One wait for the network ([attempt], counting from 1), after [waited] ms of waiting: says so while it lasts,
+   * and pauses once [NETWORK_PATIENCE_MS] is used up. Returns the time waited in all.
+   */
+  private async waitForNetwork(waited: number, attempt: number): Promise<number> {
+    const delay = networkDelayMs(attempt);
+    if (waited + delay > NETWORK_PATIENCE_MS) throw new Pause(OFFLINE_TEXT);
+    if (this.progress.waiting !== WAITING_FOR_NETWORK_TEXT) {
+      this.progress = { ...this.progress, waiting: WAITING_FOR_NETWORK_TEXT };
+      await this.emit(true);
+    }
+    this.stats.networkWait(delay);
+    await this.sleep(delay);
+    await this.stopIfAsked();
+    return waited + delay;
   }
 
   private async stopIfAsked(): Promise<void> {

@@ -15,6 +15,8 @@ export interface ScanPolicy {
   pacingMs: number;
   maxTransientRetries: number;
   transientBaseDelayMs: number;
+  /** The longest gap between network retries: waits double from [transientBaseDelayMs] up to this. */
+  transientMaxDelayMs: number;
   maxRateLimitRetries: number;
   rateLimitBaseDelayMs: number;
   maxRpcRetries: number;
@@ -22,8 +24,11 @@ export interface ScanPolicy {
 
 export const DEFAULT_POLICY: ScanPolicy = {
   pacingMs: 300,
-  maxTransientRetries: 4,
+  // About half an hour of network trouble before it pauses (2026-11-27): a laptop opened after sleeping is offline
+  // for a while, and the scan of a large library takes hours. Was 4 retries, half a minute.
+  maxTransientRetries: 35,
   transientBaseDelayMs: 2_000,
+  transientMaxDelayMs: 60_000,
   maxRateLimitRetries: 3,
   rateLimitBaseDelayMs: 30_000,
   maxRpcRetries: 2,
@@ -355,10 +360,10 @@ class ScanSession {
             if (transientFailures > this.policy.maxTransientRetries) {
               throw new ScanStop('paused', `Repeated network problems while reading the ${label}. Resume when the connection is stable.`, e);
             }
-            this.notice = `Network problem while reading the ${label}; retrying (${transientFailures}/${this.policy.maxTransientRetries}).`;
+            this.notice = `Network problem while reading the ${label}; waiting for the connection (try ${transientFailures} of ${this.policy.maxTransientRetries}).`;
             await this.emitProgressIfStarted();
             this.stats.retry(label, 'network');
-            await this.wait(label, this.policy.transientBaseDelayMs * 2 ** (transientFailures - 1));
+            await this.wait(label, Math.min(this.policy.transientBaseDelayMs * 2 ** (transientFailures - 1), this.policy.transientMaxDelayMs));
             break;
           }
           case 'RATE_LIMIT': {

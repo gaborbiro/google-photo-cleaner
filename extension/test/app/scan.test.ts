@@ -9,7 +9,7 @@ import { endJob, startScanJob } from '../../src/app/shared/job';
 import { OpPhotosSource, SourceError } from '../../src/app/scan/source';
 import { INCOMPATIBLE_TEXT, refusedText } from '../../src/app/shared/googleProblems';
 import { ScanStats } from '../../src/app/shared/runStats';
-import { runScan } from '../../src/app/scan/session';
+import { DEFAULT_POLICY, runScan } from '../../src/app/scan/session';
 import type { InventoryItem } from '../../src/app/scan/model';
 import {
   classifyLatest,
@@ -36,6 +36,17 @@ describe('time zones in the scan', () => {
     await store.savePage(run.id, { phase: 'LIBRARY', entries: [{ ...fakeItem(0), takenOffsetMs: -28_800_000 }, older as unknown as InventoryItem] }, null);
     const items = (await store.snapshot(run.id)).items;
     expect(Object.fromEntries(items.map((i) => [i.mediaKey, i.takenOffsetMs]))).toEqual({ 'lib-0': -28_800_000, 'lib-1': null });
+  });
+});
+
+describe('the scan’s patience with the network', () => {
+  it('waits about half an hour for the network before pausing: a laptop opened after sleeping is offline for a while', () => {
+    const p = DEFAULT_POLICY;
+    const waits = Array.from({ length: p.maxTransientRetries }, (_, i) => Math.min(p.transientBaseDelayMs * 2 ** i, p.transientMaxDelayMs));
+    const total = waits.reduce((a, b) => a + b, 0);
+    expect(total).toBeGreaterThanOrEqual(30 * 60_000);
+    expect(total).toBeLessThan(35 * 60_000);
+    expect(Math.max(...waits)).toBe(60_000);
   });
 });
 

@@ -48,6 +48,9 @@ export interface AnalysisRunStats {
   /** Google limiting preview downloads: how often, and how long it waited. */
   rateLimits: number;
   rateLimitWaitMs: number;
+  /** Waits for the network to come back (2026-11-27; absent in stats saved before), and how long they took. */
+  networkWaits?: number;
+  networkWaitMs?: number;
   /** Full speed when the run began and when it was last saved. */
   fullSpeedAtStart: boolean | null;
   fullSpeedNow: boolean | null;
@@ -116,6 +119,11 @@ export class AnalysisStats {
   rateLimited(waitMs: number): void {
     this.stats.rateLimits++;
     this.stats.rateLimitWaitMs += waitMs;
+  }
+
+  networkWait(waitMs: number): void {
+    this.stats.networkWaits = (this.stats.networkWaits ?? 0) + 1;
+    this.stats.networkWaitMs = (this.stats.networkWaitMs ?? 0) + waitMs;
   }
 
   add(part: 'modelMs' | 'speedCheckMs' | 'pagesMs', ms: number): void {

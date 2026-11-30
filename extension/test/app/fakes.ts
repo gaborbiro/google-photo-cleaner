@@ -132,12 +132,15 @@ export class FakePhotos implements PhotosSource {
     return this.page('albums', this.albums.map((a) => a.album), token, 2);
   }
 
+  /** Photos per library page (Google's are 500). */
+  libraryPageSize = 3;
+
   /** Previews of these library indexes answer as unavailable. */
   unavailablePreviews = new Set<number>();
 
   async libraryPhotos(token: string | null) {
     this.before('library');
-    const page = this.page('lib', this.library, token, 3);
+    const page = this.page('lib', this.library, token, this.libraryPageSize);
     return {
       ...page,
       entries: page.entries.map((i) => ({ mediaKey: i.mediaKey, mediaType: i.mediaType, uploadedAtMs: i.takenAtMs + 60_000, width: i.width, height: i.height, thumbUrl: i.thumbUrl })),
@@ -161,7 +164,7 @@ export class FakePhotos implements PhotosSource {
   }
 }
 
-export const TEST_POLICY: ScanPolicy = { pacingMs: 0, maxTransientRetries: 4, transientBaseDelayMs: 0, maxRateLimitRetries: 3, rateLimitBaseDelayMs: 0, maxRpcRetries: 2 };
+export const TEST_POLICY: ScanPolicy = { pacingMs: 0, maxTransientRetries: 4, transientBaseDelayMs: 0, transientMaxDelayMs: 0, maxRateLimitRetries: 3, rateLimitBaseDelayMs: 0, maxRpcRetries: 2 };
 export const NOW = 1_000_000_000;
 
 export function newStore(): IndexedDbInventoryStore {

@@ -60,6 +60,7 @@ async function loadLibrary({ inventory, analysis, review, preferences }: SearchS
       dedupKey: item.dedupKey,
       takenAtMs: item.takenAtMs,
       takenOffsetMs: item.takenOffsetMs,
+      locationField: item.locationField,
       thumbUrl: item.thumbUrl,
       vector,
       eligible: eligibility.get(item.mediaKey) === 'ELIGIBLE',

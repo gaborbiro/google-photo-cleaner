@@ -97,7 +97,7 @@ import { anyFilter, answerCaption, ANSWER_OPTIONS, copiedGroups, copyCaption, da
 import { LAB_SHEET_MAX, labCategoryLines, labRefusal, labReviewIds, labTarget, readLabRequest, type LabMoveGroup, type LabRequest, type LabResult } from '../search/clutterLab';
 import { matchLibrary, tripRuleRows, withTripRule, withTrips, type TripRuleRow } from '../search/clutterTrips';
 import type { LibraryPhoto } from '../search/searchModel';
-import { tripSettingsProblem, tripsLine, type TripReason, type TripSettings } from '../search/trips';
+import { locationCoverage, locationLines, tripSettingsProblem, tripsLine, type TripReason, type TripSettings } from '../search/trips';
 import { searchDeps } from '../search/session';
 import { FACE_INPUT, largestFace, type Face } from '../ai/faces';
 import { facedOf, facesLine, facesMissing, faceVoteLine, faceVoteProblem, withFaceVote, type FaceVote } from '../search/clutterFaces';
@@ -1108,6 +1108,8 @@ export function AxesPage() {
   const matched = useMemo(() => (worked && scores ? matchLibrary(scores.rows, scores.scored, scores.overlap, settings, worked.photos, facedBy(settings.faces)) : null), [worked, scores, settings, facesVersion]);
   const matches = matched?.matches ?? null;
   const tripsText = matched ? tripsLine(matched.trips, settings.trips) : null;
+  // How many photos come with a location (only whether, never where): the check before trips might use them.
+  const locationText = useMemo(() => (worked ? locationLines(locationCoverage(worked.photos.values())) : null), [worked]);
   // The categories the matches name descriptions of: [inUse], People with the face's vote when it is on.
   const matchedCategories = useMemo(() => (scores ? scores.scored.map((s) => s.category) : inUse), [scores, inUse]);
   const counts = useMemo(() => (worked && matches ? countAxes(matches, matchedCategories, list.exceptions, worked.photos, settings) : null), [worked, matches, matchedCategories, list.exceptions, settings]);
@@ -2080,6 +2082,11 @@ export function AxesPage() {
             info="On a day spent away (a keeper day: many photos of views, sights, museums or nature, far more than usual around then; or a time zone rarely used around then), the clutter categories below are held back: kept, or offered only when clutter is further ahead. Trips only hold clutter back, never add any."
           >
             <SettingsCheck label="Trips" checked={cardSettings.trips.on} onChange={(on) => setTrips((t) => ({ ...t, on }))} />
+            {locationText !== null && (
+              <SettingsWide>
+                {locationText.map((line) => <p key={line} className="muted small">{line}</p>)}
+              </SettingsWide>
+            )}
             {cardSettings.trips.on && (
               <>
                 {tripField('awayPhotos', 'Keeper day: photos away, at least', 1)}

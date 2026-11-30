@@ -224,7 +224,7 @@ export class IndexedDbInventoryStore {
     if (!run) throw new Error(`Scan run ${runId} does not exist`);
     const strip = <T extends { runId: number }>({ runId: _, ...rest }: T) => rest;
     // Items saved before time zones were read have none: unknown.
-    const items = (await all<InventoryItem & { runId: number }>(STORES.items)).map(strip).map((item) => ({ ...item, takenOffsetMs: item.takenOffsetMs ?? null }));
+    const items = (await all<InventoryItem & { runId: number }>(STORES.items)).map(strip).map((item) => ({ ...item, takenOffsetMs: item.takenOffsetMs ?? null, locationField: item.locationField ?? null }));
     const favourites = await all<EntryRef>(STORES.favourites);
     const archived = await all<EntryRef>(STORES.archive);
     const members = await all<EntryRef & { albumKey: string }>(STORES.albumMembers);

@@ -54,6 +54,27 @@ describe('time zones', () => {
   });
 });
 
+describe('locations', () => {
+  it('reads only whether a photo comes with a location, and where in the field: never the values', () => {
+    const fields: unknown[] = [
+      [[], [[515_000_000, -1_000_000], null, null, false, [[null, ['A place']]]]],
+      [[[515_000_000, -1_000_000]], [null, null, null, false]],
+      [[], [null, null, null, false]],
+      [[]],
+      undefined,
+      'odd',
+    ];
+    const page = normalizeTimelinePage(timelinePayload(fields.map((f, i) => rawLibraryItem({ mediaKey: mediaKey(`loc${i}`), location: f })), null));
+    expect(page.items.map((i) => i.locationField)).toEqual(['COORDINATES', 'ELSEWHERE', 'EMPTY', 'EMPTY', null, null]);
+    expect(JSON.stringify(page.items)).not.toContain('515000000');
+    expect(JSON.stringify(page.items)).not.toContain('A place');
+  });
+
+  it('reads the archive rows’ empty field as no location', () => {
+    expect(normalizeArchivePage(timelinePayload([rawArchiveItem()], null)).items[0]!.locationField).toBe('EMPTY');
+  });
+});
+
 describe('library pages', () => {
   it('keeps favourite status tri-state', () => {
     const page = normalizeTimelinePage(timelinePayload([

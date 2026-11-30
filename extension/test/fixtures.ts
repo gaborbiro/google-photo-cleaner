@@ -35,6 +35,8 @@ export interface RawItemOptions {
   flags?: unknown;
   actorId?: string | null;
   videoDurationMs?: number;
+  /** The details' location field (129168200), as real rows without a location have it unless given; undefined leaves it out. */
+  location?: unknown;
 }
 
 /** A library (or favourites) row: 16 fields, the last one its details object. */
@@ -42,6 +44,8 @@ export function rawLibraryItem(o: RawItemOptions = {}): unknown[] {
   const ext: Record<string, unknown> = {};
   if (o.favourite !== 'missing-field' && o.favourite !== 'missing-ext') ext['163238866'] = [o.favourite ?? false];
   if (o.videoDurationMs !== undefined) ext['76647426'] = [o.videoDurationMs];
+  const location = 'location' in o ? o.location : [[], [null, null, null, false]];
+  if (location !== undefined) ext['129168200'] = location;
   const flags = o.flags !== undefined ? o.flags : o.notOwned ? [[1, 27]] : [[1, 2]];
   const item: unknown[] = [
     o.mediaKey === undefined ? mediaKey('MEDIA') : o.mediaKey,

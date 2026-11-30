@@ -4,6 +4,8 @@
 export type RunStatus = 'RUNNING' | 'PAUSED' | 'CANCELLED' | 'COMPLETED' | 'FAILED';
 export type ScanPhase = 'LIBRARY' | 'FAVOURITES' | 'ARCHIVE' | 'ALBUM_LIST' | 'ALBUM_MEMBERS';
 export type StoredMediaType = 'PHOTO' | 'VIDEO';
+/** What a photo's location field held, without its values (page/normalize.ts): coordinates, numbers elsewhere in it, or none. */
+export type LocationField = 'COORDINATES' | 'ELSEWHERE' | 'EMPTY';
 
 export interface ScanRun {
   id: number;
@@ -35,6 +37,12 @@ export interface InventoryItem {
    * shared rules don't, so it isn't in their inventory. A number about a photo, like its date: never logged.
    */
   takenOffsetMs: number | null;
+  /**
+   * Whether Google sent a location with the photo, and where in the field ([LocationField]); null when
+   * unknown, and for items saved before it was read. Never the location itself: nothing stored says
+   * where a photo was taken. Read to see how many photos have one, before trips might use them.
+   */
+  locationField: LocationField | null;
   mediaType: StoredMediaType | null;
   isFavourite: boolean | null;
   isArchived: boolean | null;

@@ -17,13 +17,22 @@ function model(): Promise<ort.InferenceSession> {
   return session;
 }
 
-/** The faces in the photo at [url] (a preview the page made), in the photo's own proportions. */
+/**
+ * The faces in the photo at [url] (a preview the page made), in the photo's own proportions. Looked for twice: with the
+ * photo as large as fits the model's square, and at half that, where a face filling most of the photo becomes one the
+ * model's largest grid can find (2026-11-29: a close-up behind glasses and a face mask was found by neither alone).
+ */
 export async function findFaces(url: string): Promise<Face[]> {
   const image = new Image();
   image.src = url;
   await image.decode();
-  // Drawn into the model's square, as large as fits, from the top left; the rest stays black.
-  const scale = Math.min(FACE_INPUT / image.width, FACE_INPUT / image.height);
+  const fit = Math.min(FACE_INPUT / image.width, FACE_INPUT / image.height);
+  const found = [...(await facesAt(image, fit)), ...(await facesAt(image, fit / 2))];
+  return mergeFaces(found);
+}
+
+/** The faces with the photo drawn at [scale] into the model's square from the top left, the rest black, in the photo's proportions. */
+async function facesAt(image: HTMLImageElement, scale: number): Promise<Face[]> {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = FACE_INPUT;
   const g = canvas.getContext('2d', { willReadFrequently: true });

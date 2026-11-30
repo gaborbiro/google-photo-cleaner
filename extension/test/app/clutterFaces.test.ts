@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Face } from '../../src/app/ai/faces';
 import { apart, axisBreakdown, axisComparison, countAxes, kindOf, matchAxes, PLAIN_AXIS_SETTINGS, reviewText, type AxisCategory, type ScoredAxis } from '../../src/app/search/clutterAxes';
-import { FACE_DESCRIPTION, FACE_VOTE_OFF, faceNote, faceRange, faceScore, facesLine, facesMissing, faceStrength, faceVoteLine, faceVoteProblem, facing, withFaceVote, type FaceVote } from '../../src/app/search/clutterFaces';
+import { FACE_DESCRIPTION, FACE_VOTE_OFF, facedOf, faceNote, faceRange, faceScore, facesLine, facesMissing, faceStrength, faceVoteLine, faceVoteProblem, facing, withFaceVote, type FaceVote } from '../../src/app/search/clutterFaces';
 
 // A face of [size] share of the photo (a square), looking straight at the camera unless the nose is moved.
 const face = (size: number, more: Partial<Face> = {}): Face => {
@@ -9,6 +9,17 @@ const face = (size: number, more: Partial<Face> = {}): Face => {
   return { x: 0.2, y: 0.2, w: side, h: side, score: 0.95, cut: 0, marks: [0.3, 0.3, 0.4, 0.3, 0.35, 0.35, 0.31, 0.4, 0.39, 0.4], ...more };
 };
 const on: FaceVote = { ...FACE_VOTE_OFF, weight: 1 };
+
+describe('a face for the categories that need one (2026-11-29)', () => {
+  it('says whether a photo has a face that passes the face vote’s checks, whatever its weight; unknown when not looked at', () => {
+    expect(facedOf([face(0.05)], FACE_VOTE_OFF)).toBe(true);
+    expect(facedOf([face(0.001)], FACE_VOTE_OFF)).toBe(false);
+    expect(facedOf([face(0.05, { score: 0.7 })], FACE_VOTE_OFF)).toBe(false);
+    expect(facedOf([], FACE_VOTE_OFF)).toBe(false);
+    expect(facedOf(null, FACE_VOTE_OFF)).toBeNull();
+    expect(facedOf(undefined, FACE_VOTE_OFF)).toBeNull();
+  });
+});
 
 describe('the face vote: a face as one more description of People', () => {
   it('says how much a face looks at the camera, from where its nose is between its eyes', () => {
@@ -90,6 +101,11 @@ describe('the face vote: a face as one more description of People', () => {
     // The selfie at the desk is People's now; the singer on the TV still Screens', which leads by more.
     expect(list[matchAxes('desk', desk, w.scored, w.overlap, settings).subject.best]!.id).toBe('people');
     expect(list[matchAxes('tv', w.rows.get('tv')!, w.scored, w.overlap, settings).subject.best]!.id).toBe('screens');
+    // Not against Screens (2026-11-29: a face on an ID card or a TV is the clutter's): the selfie at the desk, where
+    // Screens is the best without the face, goes back to Screens; a photo where People leads anyway is still People's.
+    const notScreens = { ...settings, faces: { ...on, notAgainst: ['screens'] } };
+    expect(list[matchAxes('desk', desk, w.scored, w.overlap, notScreens).subject.best]!.id).toBe('screens');
+    expect(list[matchAxes('c', w.rows.get('c')!, w.scored, w.overlap, notScreens).subject.best]!.id).toBe('people');
     // Counted against the categories with the face (2026-11-29: against the list without it, the face's place named nothing).
     const matches = [...w.rows].map(([k, r]) => matchAxes(k, r, w.scored, w.overlap, settings));
     const photos = new Map([...w.rows.keys()].map((k) => [k, { eligible: true, approved: false }]));
@@ -140,6 +156,7 @@ describe('the face vote: a face as one more description of People', () => {
     expect(faceVoteLine(FACE_VOTE_OFF)).toBe('off');
     expect(faceVoteLine(on)).toBe('weight 1, whole at 5%, at least 0.85 sure, 1% of the photo, 30% cut off');
     expect(faceVoteLine({ ...on, minFacing: 0.5 })).toBe('weight 1, whole at 5%, at least 0.85 sure, 1% of the photo, 30% cut off, facing at least 50%');
+    expect(faceVoteLine({ ...on, notAgainst: ['cards', 'screens'] })).toBe('weight 1, whole at 5%, at least 0.85 sure, 1% of the photo, 30% cut off, not against cards, screens');
     expect(faceVoteProblem(on)).toBeNull();
     expect(faceVoteProblem({ ...on, minFacing: -0.1 })).toMatch(/minimum facing must be from 0 to 1/);
     // Nothing left to look at: Find faces in every photo has nothing to do.

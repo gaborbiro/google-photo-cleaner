@@ -82,6 +82,7 @@ import {
   draftSections,
   verdictChoices,
   setVerdict,
+  setNeedsFace,
   settingsForList,
   tuningEdits,
   weightEdits,
@@ -90,32 +91,36 @@ import {
   type Draft,
   type DraftWeights,
 } from '../search/clutterEdits';
-import { edgeLines, edgeScores, kindGuesses, labelExamples, labelLine, labelParts, labelSample, OTHER_KIND, RANDOM_SAMPLE_SIZE, randomSample, readLabels, earlierAnswer, isLabelKind, labelAgainQueue, reviewQueue, reviewedLabel, reviewStartedOver, kindAgainChoices, blindSample, blindDrawOf, relabelBlind, rememberBlindDraw, sameBlindDraw, agentSample, faceLabelPhotos, agentLine, bothLabels, isRandomDraw, withoutRandom, kindChoices, moveInGrid, withDuplicates, oneOfEachMoment, copiedLine, SAMPLE_SIZES, saveLabels, scoreLabels, scoresChange, scoresLine, scoresReport, type BlindAnswer, type LabelScorePair, type LabelMode, type Labels, type PhotoLabel } from '../search/clutterLabels';
+import { edgeLines, edgeScores, kindGuesses, labelExamples, labelLine, labelParts, labelSample, OTHER_KIND, RANDOM_SAMPLE_SIZE, randomSample, earlierAnswer, isLabelKind, blindSample, blindDrawOf, relabelBlind, rememberBlindDraw, sameBlindDraw, agentSample, faceLabelPhotos, agentLine, bothLabels, isRandomDraw, withoutRandom, kindChoices, moveInGrid, withDuplicates, oneOfEachMoment, copiedLine, SAMPLE_SIZES, scoreLabels, scoresChange, scoresLine, scoresReport, type BlindAnswer, type LabelScorePair, type LabelMode, type Labels, type PhotoLabel } from '../search/clutterLabels';
+import { AGENT, answered, answerOf, buttonAnswer, cleared, drawnAtRandom, emptyBook, labelsOf, YOU, type LabelBook, type LabelSource } from '../search/labelBook';
+import { anyFilter, answerCaption, ANSWER_OPTIONS, copiedGroups, copyCaption, dayOptions, DRAWN_OPTIONS, kindNamer, kindOptions, OFFERED_OPTIONS, readRun, reviewKeys, reviewLine, runButtons, saveRun, stillToReview, topOptions, VIA_OPTIONS, whoOptions, zoomLabel, type FilterOption, type ReviewFilter, type ReviewRun } from '../search/labelReview';
 import { LAB_SHEET_MAX, labCategoryLines, labRefusal, labReviewIds, labTarget, readLabRequest, type LabMoveGroup, type LabRequest, type LabResult } from '../search/clutterLab';
 import { matchLibrary, tripRuleRows, withTripRule, withTrips, type TripRuleRow } from '../search/clutterTrips';
 import type { LibraryPhoto } from '../search/searchModel';
 import { tripSettingsProblem, tripsLine, type TripReason, type TripSettings } from '../search/trips';
 import { searchDeps } from '../search/session';
 import { FACE_INPUT, largestFace, type Face } from '../ai/faces';
-import { facesLine, facesMissing, faceVoteLine, faceVoteProblem, withFaceVote, type FaceVote } from '../search/clutterFaces';
+import { facedOf, facesLine, facesMissing, faceVoteLine, faceVoteProblem, withFaceVote, type FaceVote } from '../search/clutterFaces';
 import { findFaces } from './faceModel';
 import { accountLabel } from '../shared/jobView';
 import { extensionVersion, openPhotos, useAccount } from '../ui/hooks';
 import { cachedRows, ClutterCache, packScores, scoresKey } from './clutterCache';
+import { useLabelBook } from './useLabelBook';
 import { duplicateMoments } from '../duplicates/session';
-import { AddField, ANSWER, CommitField, APPLIED, APPLY, APPLY_WAIT_MS, ASK, ChangePopup, CHUNK, Collapsible, HANDOVER_WAIT_MS, OptionalNumber, pause, PhotoGrid, SAMPLE, useOverlayKeys, usePageScrollLocked, ZOOM_PX, type BuffOption, type Nudge, type Preview, type Tile, type TitledBreakdown } from './clutterUi';
+import { AddField, ANSWER, CommitField, APPLIED, APPLY, APPLY_WAIT_MS, ASK, ChangePopup, CHUNK, Collapsible, Info, SettingsCheck, SettingsField, SettingsGroup, SettingsWide, HANDOVER_WAIT_MS, OptionalNumber, pause, PhotoGrid, plain, SAMPLE, useOverlayKeys, usePageScrollLocked, ZOOM_PX, ZoomLabellingContext, type BuffOption, type ZoomLabelling, type Nudge, type Preview, type Tile, type TitledBreakdown } from './clutterUi';
 
 /** Where the page keeps its list (with exceptions) and its settings in this browser. */
 const LIST_KEY = 'dev-clutter-axes-list';
 const SAVED_KEY = 'dev-clutter-axes-tuning';
-/** Where the page keeps the labels in this browser. */
-const LABELS_KEY = 'dev-clutter-labels';
 /** Where the page keeps how the labelling screen asks ([LabelMode]); all kinds unless switched to simple. */
 const LABEL_MODE_KEY = 'dev-clutter-label-mode';
 /** Where the page keeps the photos of its latest blind draws (rememberBlindDraw), for relabelling by number. */
 const BLIND_DRAWS_KEY = 'dev-clutter-blind-draws';
-/** Where the page keeps the agent's labels (lab requests' agentLabel), apart from the user's. */
-const AGENT_LABELS_KEY = 'dev-clutter-agent-labels';
+/** Where the page keeps a go-through of Review labels ([ReviewRun]), to carry on after the page closes. */
+const REVIEW_RUN_KEY = 'dev-clutter-review-run';
+/** Photos Review labels shows before Show all. */
+const REVIEW_SHOWN = 200;
+const EMPTY_BOOK = emptyBook();
 /** Rows of each axis in a photo's hover card, best first. */
 const SIDE_ROWS = 7;
 /** Pairs listed in the grid of subject and setting, most photos first. */
@@ -236,6 +241,8 @@ const facesFound = new Map<string, Face[]>();
 let facesAdded = 0;
 /** A photo's faces for its hover card: null when the face model hasn't looked at it yet. */
 const facesOf = (mediaKey: string): Face[] | null => facesFound.get(mediaKey) ?? null;
+/** Whether a photo has a face that counts with [vote]'s checks, for the categories that need one; null when not looked at yet. */
+const facedBy = (vote: FaceVote) => (mediaKey: string): boolean | null => facedOf(facesFound.get(mediaKey), vote);
 /** Scores with the face vote, per worked-out scores, by the settings and the faces known then. */
 const withFacesKept = new WeakMap<AxisWorked, Map<string, Scores>>();
 
@@ -712,6 +719,15 @@ function LabelScreen({ mode, onMode, queue, labels, kinds, guesses, thumbUrl, pr
   );
 }
 
+/** One of Review labels' filters: a list of choices. */
+function ReviewSelect({ label, value, options, onChange }: { label: string; value: string; options: readonly FilterOption[]; onChange: (value: string) => void }) {
+  return (
+    <select aria-label={label} title={label} value={value} onChange={(e) => onChange(e.target.value)}>
+      {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+    </select>
+  );
+}
+
 /** The editor of subjects, settings, their weights and the exceptions; nothing counts until saved and applied. */
 interface AxisEditing {
   draft: Draft;
@@ -748,7 +764,7 @@ function AxisEditor({ editing, edited, onChange, settings, scoring, problems, wo
     <select aria-label={label} value={value} onChange={(e) => set(e.target.value as Axis)}>
       <option value="subject">subject</option>
       <option value="setting">setting</option>
-      <option value="form">form (in a check)</option>
+      <option value="form">in a check</option>
     </select>
   );
   const verdictSelect = (axis: Axis, value: Verdict, label: string, set: (v: Verdict) => void) => (
@@ -761,14 +777,9 @@ function AxisEditor({ editing, edited, onChange, settings, scoring, problems, wo
   const checks = draftChecks(draft);
   return (
     <div className="clutter-editor">
-      <p className="muted small">
-        A subject is what a photo is of, a setting where it is; each photo gets its best of each. A verdict says what a subject or setting means when it counts: clutter,
-        keep or neutral. Keep wins over clutter; an exception decides one exact pair. Weights are added to scores before photos are compared (these are the weights for{' '}
-        {scoringName(scoring)}; each scoring keeps its own); an empty minimum lead uses its axis&apos;s. Edits count only once saved and applied (the lab measures against what is applied): Save shows what they do,
-        to apply or go back to; Discard drops them.
-      </p>
+      <Info>Edits count only once saved and applied (the lab measures against what is applied): Save shows what they do, to apply or go back to; Discard drops them.</Info>
       <div className="buttons clutter-clear-weights">
-        <button onClick={() => weighted({ categoryWeights: {}, descriptionWeights: {}, margins: {} })}>Clear weights and minimum leads</button>
+        <button onClick={() => weighted({ categoryWeights: {}, descriptionWeights: {}, margins: {} })}>Reset weights and minimum leads to zero</button>
       </div>
       <datalist id="clutter-checks">
         {checks.map((check) => <option key={check} value={check} />)}
@@ -786,6 +797,9 @@ function AxisEditor({ editing, edited, onChange, settings, scoring, problems, wo
                   <label className="small">check <CommitField list="clutter-checks" className="clutter-edit-check" label={`${c.label}'s check`} value={c.check ?? ''} onCommit={(text) => list(setCheck(draft, c.id, text))} /></label>
                 )}
                 {verdictSelect(c.axis, c.verdict, `${c.label}'s verdict`, (v) => list(setVerdict(draft, c.id, v)))}
+                <label className="small" title="Without a face the face model finds (and the face vote's checks pass), it drops out for that photo">
+                  <input type="checkbox" checked={c.needsFace} onChange={(e) => list(setNeedsFace(draft, c.id, e.target.checked))} /> needs a face
+                </label>
                 <label className="small">weight <OptionalNumber value={weights.categoryWeights[c.id]} label={`${c.label} weight`} placeholder="0" onChange={(w) => weighted({ ...weights, categoryWeights: withWeightOrNone(weights.categoryWeights, c.id, w) })} /></label>
                 <label className="small">minimum lead <OptionalNumber value={weights.margins[c.id]} label={`${c.label} minimum lead`} placeholder={String(settings[c.axis].margin)} onChange={(m) => weighted({ ...weights, margins: withLead(weights.margins, c.id, m) })} /></label>
                 <button aria-label={`Remove ${c.label}`} onClick={() => list(removeCategory(draft, c.id))}>Remove</button>
@@ -887,7 +901,10 @@ function AxisListView({ list, changes, copied, open, onToggle, onCopy, canReset,
 }) {
   return (
     <details className="clutter-categories" open={open} onToggle={(e) => onToggle(e.currentTarget.open)}>
-      <summary>Categories: {axisListSummary(list)}{changes.length > 0 && ' (edited)'}</summary>
+      <summary>
+        Categories: {axisListSummary(list)}
+        {changes.length > 0 && ' (edited)'}
+      </summary>
       {children}
       {changes.length > 0 && (
         <details className="clutter-list-changes">
@@ -1088,7 +1105,7 @@ export function AxesPage() {
   const scores = useMemo(() => (worked ? scoresOf(worked, scoring, settings) : null), [worked, scoring, settings, facesVersion]);
   const rows = scores?.rows ?? null;
   // Matched with trips found and applied (search/clutterTrips.ts): with trips off, the plain matches.
-  const matched = useMemo(() => (worked && scores ? matchLibrary(scores.rows, scores.scored, scores.overlap, settings, worked.photos) : null), [worked, scores, settings]);
+  const matched = useMemo(() => (worked && scores ? matchLibrary(scores.rows, scores.scored, scores.overlap, settings, worked.photos, facedBy(settings.faces)) : null), [worked, scores, settings, facesVersion]);
   const matches = matched?.matches ?? null;
   const tripsText = matched ? tripsLine(matched.trips, settings.trips) : null;
   // The categories the matches name descriptions of: [inUse], People with the face's vote when it is on.
@@ -1189,7 +1206,7 @@ export function AxesPage() {
     if (!pendingEdit || !matches || !worked) return null;
     const after: AxisSettings = { ...pendingEdit.settings[pendingEdit.scoring], descriptionWeights: pendingEdit.balance };
     const s = scoresOf(pendingEdit.worked, pendingEdit.scoring, after);
-    const afterMatches = matchLibrary(s.rows, s.scored, s.overlap, after, worked.photos).matches;
+    const afterMatches = matchLibrary(s.rows, s.scored, s.overlap, after, worked.photos, facedBy(after.faces)).matches;
     const lists: AxisLists = { before: matchedCategories, after: s.scored.map((x) => x.category), exceptions: { before: list.exceptions, after: pendingEdit.exceptions } };
     const effects = axisEffects(matches, afterMatches, lists, new Map([...worked.photos].map(([k, p]) => [k, p as ClutterPhoto])));
     const raised = weightChanges(pendingEdit.settings[pendingEdit.scoring], after, pendingEdit.categories).map((c) => `${c.by > 0 ? '+' : '−'}${Math.abs(c.by).toFixed(4)} to “${c.description}”`);
@@ -1258,7 +1275,7 @@ export function AxesPage() {
   const cardWeighed = useMemo(() => {
     if (!cardSaving || !matches || !worked || cardEdits.length === 0) return null;
     const [now, carded] = [scoresOf(worked, scoring, settings), scoresOf(worked, cardScoring, cardSettings)];
-    const afterMatches = matchLibrary(carded.rows, carded.scored, carded.overlap, cardSettings, worked.photos).matches;
+    const afterMatches = matchLibrary(carded.rows, carded.scored, carded.overlap, cardSettings, worked.photos, facedBy(cardSettings.faces)).matches;
     const lists: AxisLists = { before: now.scored.map((x) => x.category), after: carded.scored.map((x) => x.category), exceptions: { before: list.exceptions, after: list.exceptions } };
     const effects = axisEffects(matches, afterMatches, lists, new Map([...worked.photos].map(([k, p]) => [k, p as ClutterPhoto])));
     const tile = (c: AxisChange): Tile => {
@@ -1296,9 +1313,9 @@ export function AxesPage() {
     />
   );
   const leadField = (axis: SideAxis, key: 'minScore' | 'margin', label: string) => (
-    <label>
-      {label} {number(cardSettings[axis][key], (x) => setSettings((s) => ({ ...s, [axis]: { ...s[axis], [key]: x } })), cardScoring === 'raw' ? (key === 'margin' ? 0.002 : 0.005) : 0.05, `${axis} ${label}`)}
-    </label>
+    <SettingsField label={label}>
+      {number(cardSettings[axis][key], (x) => setSettings((s) => ({ ...s, [axis]: { ...s[axis], [key]: x } })), cardScoring === 'raw' ? (key === 'margin' ? 0.002 : 0.005) : 0.05, `${axis} ${label}`)}
+    </SettingsField>
   );
   // Pooling turned off is remembered, to bring back.
   const toggle = (key: 'pooling', on: boolean) => {
@@ -1311,17 +1328,17 @@ export function AxesPage() {
   const setTrips = (change: (t: TripSettings) => TripSettings) => setSettings((s) => ({ ...s, trips: change(s.trips) }));
   type TripNumber = 'dayStartHour' | 'awayPhotos' | 'awayShare' | 'usualFactor' | 'usualWindowDays' | 'bridgeDays' | 'homeZoneShare';
   const tripField = (key: TripNumber, label: string, step: number) => (
-    <label>
-      {label} {number(cardSettings.trips[key], (x) => setTrips((t) => ({ ...t, [key]: x })), step, `Trips: ${label}`)}
-    </label>
+    <SettingsField label={label}>
+      {number(cardSettings.trips[key], (x) => setTrips((t) => ({ ...t, [key]: x })), step, `Trips: ${label}`)}
+    </SettingsField>
   );
   const tripProblem = tripSettingsProblem(cardSettings.trips);
   // The face vote: its fields on the card like the rest.
   const setFaces = (change: (v: FaceVote) => FaceVote) => setSettings((s) => ({ ...s, faces: change(s.faces) }));
-  const faceField = (key: keyof FaceVote, label: string, step: number) => (
-    <label>
-      {label} {number(cardSettings.faces[key], (x) => setFaces((v) => ({ ...v, [key]: x })), step, `Face vote: ${label}`)}
-    </label>
+  const faceField = (key: Exclude<keyof FaceVote, 'notAgainst'>, label: string, step: number) => (
+    <SettingsField label={label}>
+      {number(cardSettings.faces[key], (x) => setFaces((v) => ({ ...v, [key]: x })), step, `Face vote: ${label}`)}
+    </SettingsField>
   );
   const faceProblem = faceVoteProblem(cardSettings.faces);
   const tripRows = tripRuleRows(inUse, cardSettings.tripRules);
@@ -1410,7 +1427,7 @@ export function AxesPage() {
     const afterScores = scoresOf(afterWorked, afterScoring, afterSettings);
     const afterRows = afterScores.rows;
     const photos = new Map([...worked.photos].map(([k, p]) => [k, { eligible: p.eligible, approved: p.approved }]));
-    const afterMatches = matchLibrary(afterRows, afterScores.scored, afterScores.overlap, afterSettings, worked.photos).matches;
+    const afterMatches = matchLibrary(afterRows, afterScores.scored, afterScores.overlap, afterSettings, worked.photos, facedBy(afterSettings.faces)).matches;
     // The categories the matches name descriptions of: People with the face's vote when it is on.
     const afterCategories = afterScores.scored.map((s) => s.category);
     const afterCounts = countAxes(afterMatches, afterCategories, target.list.exceptions, photos, afterSettings);
@@ -1580,9 +1597,10 @@ export function AxesPage() {
       const from = request.relabel.from;
       const keys = await drawnKeys(from);
       if (typeof keys === 'string') return refuse([`"relabel": ${keys}`]);
-      const done = relabelBlind(keys, request.relabel.labels, labels, inUse);
+      const done = relabelBlind(keys, request.relabel.labels, inUse);
       if ('problem' in done) return refuse([`"relabel": ${done.problem}`]);
-      setLabels(done.labels);
+      const at = Date.now();
+      changeBook((b) => done.answers.reduce((next, a) => answered(next, YOU, a.key, a, 'lab', at), b));
       notes.push(`Relabelled ${request.relabel.labels.length} photos of ${from}; the scores here are from before.`);
     }
     // Labelled photos for the agent to label blind: numbered sheets, and the user's answers in a file apart.
@@ -1607,9 +1625,13 @@ export function AxesPage() {
       const keys = await drawnKeys(from);
       if (typeof keys === 'string') return refuse([`"agentLabel": ${keys}`]);
       const random = isRandomDraw(localStorage.getItem(BLIND_DRAWS_KEY), from);
-      const done = relabelBlind(keys, request.agentLabel.labels, agentLabels, inUse, random ? { random: true } : {});
+      const done = relabelBlind(keys, request.agentLabel.labels, inUse);
       if ('problem' in done) return refuse([`"agentLabel": ${done.problem}`]);
-      setAgentLabels(done.labels);
+      const at = Date.now();
+      changeBook((b) => {
+        const next = done.answers.reduce((n, a) => answered(n, AGENT, a.key, a, 'lab', at), b);
+        return random ? drawnAtRandom(next, AGENT, done.answers.map((a) => a.key)) : next;
+      });
       notes.push(`The agent labelled ${request.agentLabel.labels.length} photos of ${from}${random ? ', drawn at random' : ''}; the scores here are from before.`);
     }
     // Photos for the agent to label: numbered sheets, and nothing else (no answers, no categories, no keys).
@@ -1736,34 +1758,17 @@ export function AxesPage() {
       clearInterval(timer);
     };
   }, [lab.folder, lab.state]);
-  // Labels: the user's verdict on a sample of photos, kept in this browser; the lab scores every change against them.
-  const [labels, setLabels] = useState<Labels>(() => {
-    try {
-      return readLabels(localStorage.getItem(LABELS_KEY));
-    } catch (error) {
-      console.warn('Photo Cleaner: the labels kept in this browser couldn’t be read; they start afresh', error);
-      return {};
-    }
-  });
+  // The label book (2026-11-28): every labeller's latest answers, kept in this browser and shared with the tabs this
+  // page opens; the lab scores every change against them.
+  const { book: labelBook, problem: bookProblem, change: changeBook } = useLabelBook();
+  const book: LabelBook = labelBook ?? EMPTY_BOOK;
+  // Yours, as the scores read them (random where drawn so).
+  const labels = useMemo(() => labelsOf(book, YOU), [book]);
   // The labels with near-duplicates' copied in (withDuplicates): what the scores, the edges and the samples count; the
-  // labelling screen and Label again use the labeller's own.
+  // labelling screen and Review labels use the labeller's own.
   const seen = useMemo(() => withDuplicates(labels, moments), [labels, moments]);
-  // The agent's labels (2026-11-27), given through the lab, kept apart: the user's stay the reference.
-  const [agentLabels, setAgentLabels] = useState<Labels>(() => {
-    try {
-      return readLabels(localStorage.getItem(AGENT_LABELS_KEY));
-    } catch (error) {
-      console.warn('Photo Cleaner: the agent’s labels kept in this browser couldn’t be read; they start afresh', error);
-      return {};
-    }
-  });
-  useEffect(() => {
-    try {
-      localStorage.setItem(AGENT_LABELS_KEY, saveLabels(agentLabels));
-    } catch (error) {
-      setSaveProblem(`The agent’s labels couldn't be kept in this browser (${String(error)}).`);
-    }
-  }, [agentLabels]);
+  // The agent's labels (2026-11-27), given through the lab: compared with yours, never merged.
+  const agentLabels = useMemo(() => labelsOf(book, AGENT), [book]);
   const agentSeen = useMemo(() => withDuplicates(agentLabels, moments), [agentLabels, moments]);
   const agentText = useMemo(() => agentLine(agentLabels), [agentLabels]);
   const copiedText = useMemo(() => copiedLine(seen), [seen]);
@@ -1784,52 +1789,54 @@ export function AxesPage() {
     const [before, after] = [scored(matches, inUse, list.exceptions), scored(cardWeighed.afterMatches, inUse, list.exceptions)];
     return before && after ? scoresChange(before, after) : null;
   }, [cardWeighed, scored, matches, inUse, list.exceptions]);
-  useEffect(() => {
-    try {
-      localStorage.setItem(LABELS_KEY, saveLabels(labels));
-    } catch (error) {
-      setSaveProblem(`The labels couldn't be kept in this browser (${String(error)}).`);
-    }
-  }, [labels]);
-  // The photos to label (the sample, when opened), and the ones labelled since, to go back through.
-  // [random]: photos drawn at random from the library, whose labels are marked so (labelParts).
-  // [review]: answering random labels again (Review my random labels…).
-  const [labelling, setLabelling] = useState<{ queue: string[]; history: string[]; random: boolean; review: boolean } | null>(null);
+  // The photos to label (a sample, when opened), and the ones labelled since, to go back through. [via]: where the
+  // answers are given (the label book keeps it). [random]: photos drawn at random from the library, which join your
+  // random draw once answered.
+  const [labelling, setLabelling] = useState<{ queue: string[]; history: string[]; via: LabelSource; random: boolean } | null>(null);
   const openLabelling = (random: boolean) => {
     if (!worked || !matches || !counts) throw new Error('Labelling needs the suggestions worked out');
     const photos = new Map([...worked.photos].map(([k, p]) => [k, { eligible: p.eligible, approved: p.approved }]));
     if (!random) {
-      setLabelling({ queue: oneOfEachMoment(labelSample(matches, counts, inUse, list.exceptions, photos, seen, SAMPLE_SIZES, 1), moments), history: [], random, review: false });
+      setLabelling({ queue: oneOfEachMoment(labelSample(matches, counts, inUse, list.exceptions, photos, seen, SAMPLE_SIZES, 1), moments), history: [], via: 'edge', random });
       return;
     }
-    // Drawn photos labelled before keep their verdict, now counted as random too; the rest are asked.
-    // A drawn photo with a near-duplicate's label keeps it as its own, now random.
+    // Drawn photos labelled before keep their answer, now in the random draw too; the rest are asked.
+    // A drawn photo with a near-duplicate's label takes it as its own answer, given now.
     const { queue, reused } = randomSample(matches, photos, seen, RANDOM_SAMPLE_SIZE, 2);
-    setLabels((l) => ({ ...l, ...Object.fromEntries(reused.map((k) => [k, { verdict: seen[k]!.verdict, kind: seen[k]!.kind, random: true as const }])) }));
-    setLabelling({ queue: oneOfEachMoment(queue, moments), history: [], random, review: false });
+    const at = Date.now();
+    changeBook((b) => drawnAtRandom(reused.reduce((next, k) => (labels[k] === undefined ? answered(next, YOU, k, seen[k]!, 'random', at) : next), b), YOU, reused));
+    setLabelling({ queue: oneOfEachMoment(queue, moments), history: [], via: 'random', random });
   };
-  // Unsure and taste, and clutter missed with no kind, to answer again now that the neutral subjects are kinds.
-  const againQueue = useMemo(() => {
-    if (!worked || !matches) return [];
-    const photos = new Map([...worked.photos].map(([k, p]) => [k, { eligible: p.eligible, approved: p.approved }]));
-    return labelAgainQueue(matches, inUse, list.exceptions, photos, labels);
-  }, [worked, matches, inUse, list.exceptions, labels]);
-  // The random labels to answer again, after the way of labelling changed; each shows its earlier answer.
-  const review = useMemo(() => {
-    if (!worked || !matches) return null;
-    const photos = new Map([...worked.photos].map(([k, p]) => [k, { eligible: p.eligible, approved: p.approved }]));
-    return reviewQueue(matches, photos, labels);
-  }, [worked, matches, labels]);
-  // The edge labels of one kind and verdict, to answer again (shop fronts labelled Signs before they were unsure).
-  const kindAgain = useMemo(() => {
-    if (!worked || !matches) return [];
-    const photos = new Map([...worked.photos].map(([k, p]) => [k, { eligible: p.eligible, approved: p.approved }]));
-    return kindAgainChoices(matches, photos, labels, inUse.filter(isLabelKind), inUse);
-  }, [worked, matches, labels, inUse]);
-  const [againKind, setAgainKind] = useState<string | null>(null);
-  const againChoice = kindAgain.find((c) => c.kind === againKind) ?? kindAgain[0];
-  // The labels with the review started over (answers kept), or null when nothing is reviewed yet.
-  const restarted = useMemo(() => reviewStartedOver(labels), [labels]);
+  // Review labels (2026-11-28): any labeller's answers, found by filters, looked at in a grid or gone through again.
+  const [reviewFilter, setReviewFilter] = useState<ReviewFilter>(() => anyFilter());
+  const [reviewCopies, setReviewCopies] = useState(false);
+  const [reviewAll, setReviewAll] = useState(false);
+  const [reviewRun, setReviewRun] = useState<ReviewRun | null>(() => {
+    try {
+      return readRun(localStorage.getItem(REVIEW_RUN_KEY));
+    } catch (error) {
+      console.warn('Photo Cleaner: the go-through of Review labels kept in this browser couldn’t be read; it starts afresh', error);
+      return null;
+    }
+  });
+  const kindName = useMemo(() => kindNamer(inUse), [inUse]);
+  const trashable = useMemo(() => (worked ? new Map([...worked.photos].map(([k, p]) => [k, { eligible: p.eligible, approved: p.approved }])) : null), [worked]);
+  const reviewFound = useMemo(() => (matches && trashable ? reviewKeys(book, reviewFilter, matches, inUse, list.exceptions, trashable) : []), [book, reviewFilter, matches, inUse, list.exceptions, trashable]);
+  // The labels reviewed, with their copies: yours or the agent's.
+  const reviewOwn = useMemo(() => (reviewFilter.who === AGENT ? agentLabels : reviewFilter.who === YOU ? labels : labelsOf(book, reviewFilter.who)), [reviewFilter.who, agentLabels, labels, book]);
+  const reviewSeen = useMemo(() => withDuplicates(reviewOwn, moments), [reviewOwn, moments]);
+  const reviewGroups = useMemo(() => (reviewCopies ? copiedGroups(reviewFound, reviewOwn, reviewSeen, moments) : []), [reviewCopies, reviewFound, reviewOwn, reviewSeen, moments]);
+  const reviewRunLeft = useMemo(() => (reviewRun && matches && trashable ? stillToReview(book, reviewKeys(book, reviewRun.filter, matches, inUse, list.exceptions, trashable), reviewRun.startedAt) : null), [reviewRun, book, matches, inUse, list.exceptions, trashable]);
+  const startReviewRun = () => {
+    const run: ReviewRun = { filter: reviewFilter, startedAt: Date.now() };
+    try {
+      localStorage.setItem(REVIEW_RUN_KEY, saveRun(run));
+    } catch (error) {
+      setSaveProblem(`The go-through couldn't be kept in this browser, so it can't be carried on after the page closes (${String(error)}).`);
+    }
+    setReviewRun(run);
+    setLabelling({ queue: reviewFound, history: [], via: 'review', random: false });
+  };
   const labelKinds = useMemo(() => inUse.filter(isLabelKind).map((c) => ({ id: c.id, label: c.label, verdict: c.verdict })), [inUse]);
   // How the labelling screen asks, kept in this browser: a friend's laptop stays on simple.
   const [labelMode, setLabelMode] = useState<LabelMode>(() => {
@@ -1864,6 +1871,40 @@ export function AxesPage() {
     return now ? scoresLine(now) : null;
   }, [scored, matches, inUse, list.exceptions]);
   const edge = useMemo(() => (counts && Object.keys(seen).length > 0 ? edgeLines(edgeScores(counts, seen)) : null), [counts, seen]);
+  // A photo opened large in Results or Review labels: your label, given or changed there (2026-11-28). None while the
+  // labels kept can't be read, so nothing is written over them.
+  const zoomLabelling = useCallback((via: LabelSource): ZoomLabelling => ({
+    label: (key) => zoomLabel(book, key, seen[key]?.copied ? seen[key] : undefined, kindName),
+    onAnswer: (key, verdict) => changeBook((b) => answered(b, YOU, key, buttonAnswer(answerOf(b, YOU, key), verdict), via, Date.now())),
+    onClear: (key) => changeBook((b) => cleared(b, YOU, key)),
+  }), [book, seen, kindName, changeBook]);
+  const resultsLabelling = useMemo(() => (labelBook ? zoomLabelling('results') : null), [labelBook, zoomLabelling]);
+  const reviewLabelling = useMemo(() => (labelBook ? zoomLabelling('review') : null), [labelBook, zoomLabelling]);
+  // A photo opened large from what the edits or the settings change, before Apply (2026-11-29).
+  const changesLabelling = useMemo(() => (labelBook ? zoomLabelling('changes') : null), [labelBook, zoomLabelling]);
+  // A labelled photo in Review labels' grid, its answer (or the label it copies) under it.
+  const reviewTile = (key: string, caption: string): Tile => {
+    const row = rows?.get(key);
+    if (!worked || !row) throw new Error('A labelled photo is missing from the scores');
+    return { mediaKey: key, thumbUrl: worked.photos.get(key)?.thumbUrl ?? null, caption: plain(caption), breakdowns: () => axisCards(row, worked.scored, worked.overlap, settings, list.exceptions, null), everything: () => axisCards(row, worked.scored, worked.overlap, settings, list.exceptions, null, 'large') };
+  };
+  const reviewTiles = useMemo(() => {
+    if (!worked || !rows) return [];
+    const answerLine = (key: string) => {
+      const a = book.labellers[reviewFilter.who]?.answers[key];
+      if (!a) throw new Error('A reviewed photo has no answer');
+      return answerCaption(a, kindName);
+    };
+    if (reviewCopies) return reviewGroups.flatMap((g) => [...g.from.map((k) => reviewTile(k, answerLine(k))), ...g.copies.map((k) => reviewTile(k, copyCaption(reviewSeen[k]!, kindName)))]);
+    return reviewFound.map((k) => reviewTile(k, answerLine(k)));
+    // reviewTile reads worked, rows, settings and the exceptions, all listed.
+  }, [worked, rows, settings, list.exceptions, book, reviewFilter.who, kindName, reviewCopies, reviewGroups, reviewSeen, reviewFound]);
+  const reviewShown = reviewAll ? reviewTiles : reviewTiles.slice(0, REVIEW_SHOWN);
+  const reviewWho = useMemo(() => whoOptions(book), [book]);
+  const reviewDays = useMemo(() => dayOptions(book, reviewFilter.who), [book, reviewFilter.who]);
+  const reviewKinds = useMemo(() => kindOptions(inUse.filter(isLabelKind)), [inUse]);
+  const reviewTops = useMemo(() => topOptions(inUse), [inUse]);
+  const reviewButtons = runButtons(reviewFound.length, reviewRun && reviewRunLeft ? { left: reviewRunLeft.length, startedAt: reviewRun.startedAt } : null);
   // Copy scores: the numbers alone, for someone who labelled their own library to send back.
   const [scoresCopied, setScoresCopied] = useState<string | null>(null);
   const copyScores = () => {
@@ -1885,13 +1926,47 @@ export function AxesPage() {
         {/* Folded: one line that says it is there, the whole of it for whoever opens it. */}
         <details className="clutter-intro">
           <summary>How it works <span className="muted small">· nothing is trashed from this page: it is for tuning the suggestions</span></summary>
-          <p className="muted">
-            The AI compares each analysed photo with {axisDescriptionCount(list).toLocaleString()} short descriptions, grouped into categories ({axisListSummary(list)}),
-            and gives it its best subject (what it is of) and its best setting (where it is). Each category is either clutter, keep or neutral. A subject or setting counts only
-            when it leads the best one of another verdict by at least its minimum lead; too close, it has no say. Then an exception for that exact pair of subject and
-            setting decides first; otherwise a keeper keeps the photo; otherwise clutter offers it for the trash. A check (such as Screenshots) decides on its own: its forms compete only among themselves, so a photo can be in several checks. Hover
-            over a photo to see how it scored. Nothing is trashed from this page: it is for tuning the suggestions, and its list and settings stay in this browser.
-          </p>
+          <div className="muted clutter-intro-text">
+            The AI compares each photo with {axisDescriptionCount(list).toLocaleString()} short descriptions, grouped into categories. Some categories are
+            clutter, some are keepers (like memories, one-off moments), the rest neutral. They come in two flavours: subjects and settings. A subject is what a
+            photo is of, a setting where it is. Each photo gets its best subject and its best setting.
+            Keeper wins over clutter, unless you add an exception (see the Exceptions section).
+            <br />
+            <br />
+            When is a photo offered for trashing? On each side (the subject and the setting) the winner category has to have a high enough confidence score and has to be far enough
+            ahead of the other verdicts, in order to count (a second best of its own verdict doesn’t matter: two kinds of clutter close together still count as
+            clutter). See the minimum confidence and minimum lead in Settings below. Then, in
+            this order:
+            <ul>
+              <li>when the subject and the setting both count and there was an exception set naming that exact pair, that exception decides;</li>
+              <li>else if either side (that counts) is a keeper, that side “keeps” the photo (not offered);</li>
+              <li>with the “Keepers close behind keep it” setting enabled, even a side won by clutter/neutral can be overruled by a keeper close enough to the top (within the lead of the top category);</li>
+              <li>else a clutter subject or setting (that counts) offers it for trashing.</li>
+            </ul>
+            Weights are added to scores before photos are compared (these are the weights for {scoringName(scoring)}; each scoring keeps its own); an empty
+            minimum lead uses its side’s.
+            <br />
+            <br />
+            Checks are different. Checks at the moment focus on the form of the photo and measure it against a baseline. For example, Accidental shots against
+            Intended photos. Within each check, the winner is found the same way (minimum confidence, minimum lead), but a check takes no part in the order above:
+            its clutter category offers the photo for trashing on its own, as a suggestion of its own, even when the subject or setting keeps it. This is in order to
+            allow the user to decide separately what to do about screenshots/accidental shots.
+            <br />
+            <br />
+            The system leans towards keeping, by design: a wrong offer costs much more than a missed one.
+            <ul>
+              <li>Keep beats clutter between the two sides: a subject that keeps wins over a setting that says clutter, and the other way round.</li>
+              <li>Not offered is the default: clutter has to win outright on a side. A tie, a winner without a say, or a neutral winner leaves the photo alone.</li>
+              <li>Neutral works against clutter: a neutral close behind stops clutter counting, and a photo nothing claims isn’t offered.</li>
+              <li>The “Keepers close behind keep it” setting as well as trip detection and face detection, when on, only ever help keepers.</li>
+              <li>Two things go the other way: checks offer a photo even when it is kept, and exceptions can make a pair clutter even in a keep setting.</li>
+            </ul>
+            <br />
+            <br />
+            Hover over a photo to see how it scored. Nothing is trashed from this page: it is for tuning the suggestions only.
+            <br />
+            All settings stay in this browser, until you ask Claude to bake them into the code.
+          </div>
         </details>
       </header>
       {/* The library, read and scored when the page opens: every photo against every description, the slow part. A saved change to the
@@ -1908,14 +1983,15 @@ export function AxesPage() {
         {counts && <p className="mono">{counts.photos.toLocaleString()} photos matched</p>}
         <div className="buttons clutter-show-all">
           <button disabled={progress !== null} onClick={() => void workOut()}>Read the library again</button>
-          <span className="muted small">Read and scored automatically when this page opens, which takes a while. Needed again only after a new scan finds new photos: saving changes to the categories or settings works out the suggestions again by itself.</span>
+          <Info>Read and scored automatically when this page opens, which takes a while. Needed again only after a new scan finds new photos: saving changes to the categories or settings works out the suggestions again by itself.</Info>
         </div>
       </section>
       <section className="card">
         {loaded.notes.map((note) => <p key={note} className="warn small">{note}</p>)}
         {saveProblem && <p className="warn small">{saveProblem}</p>}
         {momentsProblem && <p className="warn small">{momentsProblem}</p>}
-        <AxisListView list={{ categories: [...inUse], exceptions: list.exceptions }} changes={changesFromShipped} copied={copied} open={listOpen} onToggle={setListOpen} onCopy={copyChanges} canReset={worked !== null && progress === null && editing === null} onReset={resetToShipped}>
+        <AxisListView
+          list={{ categories: [...inUse], exceptions: list.exceptions }} changes={changesFromShipped} copied={copied} open={listOpen} onToggle={setListOpen} onCopy={copyChanges} canReset={worked !== null && progress === null && editing === null} onReset={resetToShipped}>
           <AxisEditor editing={editing ?? applied} edited={editing !== null} onChange={setEditing} settings={settings} scoring={scoring} problems={editProblems} working={editWorking} canSave={worked !== null && progress === null} onSave={() => void saveEdits()} onDiscard={() => { setEditing(null); setEditProblems([]); }} />
         </AxisListView>
       </section>
@@ -1923,159 +1999,180 @@ export function AxesPage() {
         <section className="card">
           <details className="clutter-settings">
           <summary>Settings{cardEdits.length > 0 && <span className="muted small"> · not saved yet</span>}</summary>
-          <div className="row">
-            <label>Photos for a suggestion <input type="number" value={minPhotos} step={5} min={0} onChange={(e) => Number.isFinite(e.target.valueAsNumber) && setMinPhotos(e.target.valueAsNumber)} /></label>
-            <span className="muted small">A category offering fewer isn't suggested (it is listed at the end of Suggested searches). Counts at once, without Save.</span>
-          </div>
-          <div className="segmented" role="group" aria-label="Scoring">
-            <button className={cardScoring === 'raw' ? 'selected' : ''} aria-pressed={cardScoring === 'raw'} onClick={() => setCard((t) => ({ ...t, scoring: 'raw' }))}>Raw scores</button>
-            <button className={cardScoring === 'evened' ? 'selected' : ''} aria-pressed={cardScoring === 'evened'} onClick={() => setCard((t) => ({ ...t, scoring: 'evened' }))}>Evened out</button>
-          </div>
-          <p className="muted small">
-            {cardScoring === 'raw'
+          <SettingsGroup title="Suggestions" info="A category offering fewer isn't suggested (it is listed at the end of Suggested searches). Counts at once, without Save.">
+            <SettingsField label="Photos for a suggestion">
+              <input type="number" value={minPhotos} step={5} min={0} onChange={(e) => Number.isFinite(e.target.valueAsNumber) && setMinPhotos(e.target.valueAsNumber)} />
+            </SettingsField>
+          </SettingsGroup>
+          <SettingsGroup
+            title="Scoring"
+            info={`${cardScoring === 'raw'
               ? 'Scores as the AI model gives them. Some descriptions (short, vague ones most) score high on every photo, so they win more often.'
-              : 'Each score is how far above that description\'s average over the whole library the photo is, counted in its usual spread: 0 is average, 2 is far above it. A description that is high on every photo no longer wins by default.'}{' '}
-            Each scoring keeps its own settings and weights.
-          </p>
-          <div className="row">
-            {leadField('subject', 'minScore', 'Subject: minimum score')}
-            {leadField('subject', 'margin', 'minimum lead')}
-          </div>
-          <div className="row">
-            {leadField('setting', 'minScore', 'Setting: minimum score')}
-            {leadField('setting', 'margin', 'minimum lead')}
-          </div>
-          {inUse.some((c) => c.axis === 'form') && (
-            <div className="row">
-              {leadField('form', 'minScore', 'Checks: minimum score')}
-              {leadField('form', 'margin', 'minimum lead')}
-            </div>
-          )}
-          {/* The two votes beside the lead, each a switch to measure what it does (2026-11-28). */}
-          <div className="row">
-            <label className="clutter-toggle">
-              <input type="checkbox" checked={cardSettings.keepersCloseBehind} onChange={(e) => setSettings((s) => ({ ...s, keepersCloseBehind: e.target.checked }))} /> Keepers close behind keep it
-            </label>
-            <label className="clutter-toggle">
-              <input type="checkbox" checked={cardSettings.checksAlone} onChange={(e) => setSettings((s) => ({ ...s, checksAlone: e.target.checked }))} /> Checks offer on their own
-            </label>
-          </div>
-          <p className="muted small">
-            On each side the leader must lead the other verdicts by its minimum lead. Besides that: a keeper close enough behind the leader (within that lead)
-            keeps the photo, and the checks (Screenshots, Quality) offer a photo even when its subject or setting keeps it. Off: only a keeper that leads keeps
-            it; a keeper of the subject or setting stops the checks too.
-          </p>
-          <div className="row">
-            <label className="clutter-toggle">
-              <input type="checkbox" checked={cardSettings.pooling > 0} onChange={(e) => toggle('pooling', e.target.checked)} /> Pooling
-            </label>
-            {cardSettings.pooling > 0 && number(cardSettings.pooling, (x) => setSettings((s) => ({ ...s, pooling: x })), cardScoring === 'raw' ? 0.005 : 0.05, 'Pooling')}
-            {cardSettings.pooling > 0 && <label>Most votes per pool {number(cardSettings.pooledVotes, (x) => setSettings((s) => ({ ...s, pooledVotes: x })), 1, 'Most votes per pool', { min: 1, max: POOLED_MAX })}</label>}
-            {cardSettings.pooling > 0 && (
-              <label className="clutter-toggle">
-                <input type="checkbox" checked={cardSettings.pooledRuns} onChange={(e) => setSettings((s) => ({ ...s, pooledRuns: e.target.checked }))} /> Stop at another verdict
-              </label>
-            )}
-            {cardSettings.pooling > 0 && cardSettings.keepersCloseBehind && (
-              <label className="clutter-toggle">
-                <input type="checkbox" checked={cardSettings.poolKeepers} onChange={(e) => setSettings((s) => ({ ...s, poolKeepers: e.target.checked }))} /> Pool keepers close behind
-              </label>
-            )}
-          </div>
-          <p className="muted small">
-            On each side, the descriptions of one verdict (clutter, keep, or neither) close behind the best add to it, and the lead is measured between those pools.
-            Each votes exp(−gap ÷ pooling), 1 when level with the best, then shrinks by how much it overlaps with one above it over the whole library: “a city view”, “a
-            landscape” and “a sky adventure” count about once, “a famous landmark” on its own. The best votes count, as many as “Most votes per pool” (3 to start with; 1 is the best alone): pool = best + pooling × ln(sum). With “Stop at
-            another verdict”, a pool counts its descriptions in score order only until the first of another verdict: two clutter, a keeper, two more clutter is two clutter
-            votes, not four. A keeper close behind the leader keeps the photo: with “Pool keepers close behind”, the keepers' pool is measured against
-            the leader's; without, their best description alone. Off: only the best counts.
-          </p>
-          <div className="row">
-            <label className="clutter-toggle">
-              <input type="checkbox" checked={cardSettings.trips.on} onChange={(e) => setTrips((t) => ({ ...t, on: e.target.checked }))} /> Trips
-            </label>
-          </div>
-          <p className="muted small">
-            On a day spent away (a keeper day: many photos of views, sights, museums or nature, far more than usual around then; or a time zone rarely used around
-            then), the clutter categories below are held back: kept, or offered only when clutter is further ahead. Trips only hold clutter back, never add any.
-          </p>
-          {cardSettings.trips.on && (
-            <>
-              <div className="row">
-                {tripField('awayPhotos', 'Keeper day: photos away, at least', 1)}
-                {tripField('awayShare', 'a share of at least', 0.05)}
-                {tripField('usualFactor', 'and × the usual share', 0.5)}
+              : 'Each score is how far above that description’s average over the whole library the photo is, counted in its usual spread: 0 is average, 2 is far above it. A description that is high on every photo no longer wins by default.'} Each scoring keeps its own settings and weights.`}
+          >
+            <SettingsWide>
+              <div className="segmented" role="group" aria-label="Scoring">
+                <button className={cardScoring === 'raw' ? 'selected' : ''} aria-pressed={cardScoring === 'raw'} onClick={() => setCard((t) => ({ ...t, scoring: 'raw' }))}>Raw scores</button>
+                <button className={cardScoring === 'evened' ? 'selected' : ''} aria-pressed={cardScoring === 'evened'} onClick={() => setCard((t) => ({ ...t, scoring: 'evened' }))}>Evened out</button>
               </div>
-              <div className="row">
-                {tripField('usualWindowDays', '“Usual” over ± days', 1)}
-                {tripField('bridgeDays', 'Join trip days up to this many days apart', 1)}
-                {tripField('dayStartHour', 'A day starts at (hour)', 1)}
-              </div>
-              <div className="row">
-                <label className="clutter-toggle">
-                  <input type="checkbox" checked={cardSettings.trips.timeZones} onChange={(e) => setTrips((t) => ({ ...t, timeZones: e.target.checked }))} /> Time zones
-                </label>
-                {cardSettings.trips.timeZones && tripField('homeZoneShare', 'home: a time zone on at least this share of the days around', 0.05)}
-              </div>
-              {tripProblem !== null && <p className="warn small">{tripProblem}</p>}
-              <table className="clutter-trip-rules">
+            </SettingsWide>
+          </SettingsGroup>
+          <SettingsGroup
+            title="Leads"
+            info="On each side the leader counts only with at least the minimum confidence, and only when it leads the other verdicts by the minimum lead. A category’s own minimum lead, set in the editor, replaces its side’s."
+          >
+            <SettingsWide>
+              <table className="settings-table">
+                <thead>
+                  <tr>
+                    <th />
+                    <th>minimum confidence</th>
+                    <th>minimum lead</th>
+                  </tr>
+                </thead>
                 <tbody>
-                  {tripRows.map((row) => (
-                    <tr key={row.id}>
-                      <td>{row.label}</td>
-                      <td>
-                        <select aria-label={`On a trip: ${row.label}`} value={row.choice} onChange={(e) => setTripRule(row, e.target.value as TripRuleRow['choice'])}>
-                          <option value="unchanged">unchanged on a trip</option>
-                          <option value="keep">kept on a trip</option>
-                          <option value="lead">on a trip, needs more lead</option>
-                        </select>
-                      </td>
-                      <td>{row.lead !== null && number(row.lead, (x) => setTripRule(row, 'lead', x), cardScoring === 'raw' ? 0.005 : 0.05, `On a trip: ${row.label}, more lead`)}</td>
+                  {(inUse.some((c) => c.axis === 'form') ? (['subject', 'setting', 'form'] as const) : (['subject', 'setting'] as const)).map((axis) => (
+                    <tr key={axis}>
+                      <th>{axis === 'subject' ? 'Subject' : axis === 'setting' ? 'Setting' : 'Checks'}</th>
+                      {(['minScore', 'margin'] as const).map((key) => (
+                        <td key={key}>
+                          {number(cardSettings[axis][key], (x) => setSettings((s) => ({ ...s, [axis]: { ...s[axis], [key]: x } })), cardScoring === 'raw' ? (key === 'margin' ? 0.002 : 0.005) : 0.05, `${axis} ${key === 'margin' ? 'minimum lead' : 'minimum confidence'}`)}
+                        </td>
+                      ))}
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </>
-          )}
-          {/* The face vote (2026-11-29, search/clutterFaces.ts): a face as one more description of People. */}
-          <div className="row">
-            <label className="clutter-toggle">
-              <input type="checkbox" checked={cardSettings.faces.weight > 0} disabled={cardScoring !== 'raw'} onChange={(e) => setFaces((v) => ({ ...v, weight: e.target.checked ? 1 : 0 }))} /> Face vote
-            </label>
-            {cardSettings.faces.weight > 0 && faceField('weight', 'weight', 0.1)}
-          </div>
-          <p className="muted small">
-            A face the face model finds counts as one more description of People, scored in the range People’s own descriptions score in this library: the least
-            face that counts as People’s typical score (the median of each photo’s best), a whole one as its strongest (the 99th percentile), times the weight. It
-            competes like any description: a face on a TV still has to beat Screens. Less sure faces, faces cut off and faces turned away count a little less. Raw
-            scores only.
-          </p>
-          {cardSettings.faces.weight > 0 && (
-            <>
+            </SettingsWide>
+          </SettingsGroup>
+          {/* The two votes beside the lead, each a switch to measure what it does (2026-11-28). */}
+          <SettingsGroup
+            title="Keepers"
+            info="A keeper close enough behind the leader (within its lead) keeps the photo. Off: only a keeper that leads keeps it."
+          >
+            <SettingsCheck label="Keepers close behind keep it" checked={cardSettings.keepersCloseBehind} onChange={(on) => setSettings((s) => ({ ...s, keepersCloseBehind: on }))} />
+          </SettingsGroup>
+          <SettingsGroup
+            title="Pooling"
+            info={
+              <>
+                On each side, the descriptions of one verdict (clutter, keep, or neither) close behind the best add to it, and the lead is measured between those pools.
+                Each votes exp(−gap ÷ pooling), 1 when level with the best, then shrinks by how much it overlaps with one above it over the whole library: “a city view”,
+                “a landscape” and “a sky adventure” count about once, “a famous landmark” on its own. The best votes count, as many as “Most votes per pool” (1 is the best
+                alone): pool = best + pooling × ln(sum). With “Stop at another verdict”, a pool counts its descriptions in score order only until the first of another
+                verdict: two clutter, a keeper, two more clutter is two clutter votes, not four. With “Pool keepers close behind”, the keepers’ pool is measured against
+                the leader’s; without, their best description alone. Off: only the best counts.
+              </>
+            }
+          >
+            <SettingsCheck label="Pooling" checked={cardSettings.pooling > 0} onChange={(on) => toggle('pooling', on)} />
+            {cardSettings.pooling > 0 && (
+              <>
+                <SettingsField label="How far behind a vote counts">{number(cardSettings.pooling, (x) => setSettings((s) => ({ ...s, pooling: x })), cardScoring === 'raw' ? 0.005 : 0.05, 'Pooling')}</SettingsField>
+                <SettingsField label="Most votes per pool">{number(cardSettings.pooledVotes, (x) => setSettings((s) => ({ ...s, pooledVotes: x })), 1, 'Most votes per pool', { min: 1, max: POOLED_MAX })}</SettingsField>
+                <SettingsCheck label="Stop at another verdict" checked={cardSettings.pooledRuns} onChange={(on) => setSettings((s) => ({ ...s, pooledRuns: on }))} />
+                {cardSettings.keepersCloseBehind && <SettingsCheck label="Pool keepers close behind" checked={cardSettings.poolKeepers} onChange={(on) => setSettings((s) => ({ ...s, poolKeepers: on }))} />}
+              </>
+            )}
+          </SettingsGroup>
+          <SettingsGroup
+            title="Trips"
+            info="On a day spent away (a keeper day: many photos of views, sights, museums or nature, far more than usual around then; or a time zone rarely used around then), the clutter categories below are held back: kept, or offered only when clutter is further ahead. Trips only hold clutter back, never add any."
+          >
+            <SettingsCheck label="Trips" checked={cardSettings.trips.on} onChange={(on) => setTrips((t) => ({ ...t, on }))} />
+            {cardSettings.trips.on && (
+              <>
+                {tripField('awayPhotos', 'Keeper day: photos away, at least', 1)}
+                {tripField('awayShare', 'and a share of the day of at least', 0.05)}
+                {tripField('usualFactor', 'and × the usual share', 0.5)}
+                {tripField('usualWindowDays', '“Usual” over ± days', 1)}
+                {tripField('bridgeDays', 'Join trip days up to this many days apart', 1)}
+                {tripField('dayStartHour', 'A day starts at (hour)', 1)}
+                <SettingsCheck label="Time zones" checked={cardSettings.trips.timeZones} onChange={(on) => setTrips((t) => ({ ...t, timeZones: on }))} />
+                {cardSettings.trips.timeZones && tripField('homeZoneShare', 'Home: a time zone on at least this share of the days around', 0.05)}
+                {tripProblem !== null && (
+                  <SettingsWide>
+                    <p className="warn small">{tripProblem}</p>
+                  </SettingsWide>
+                )}
+                <SettingsWide>
+                  <table className="clutter-trip-rules">
+                    <tbody>
+                      {tripRows.map((row) => (
+                        <tr key={row.id}>
+                          <td>{row.label}</td>
+                          <td>
+                            <select aria-label={`On a trip: ${row.label}`} value={row.choice} onChange={(e) => setTripRule(row, e.target.value as TripRuleRow['choice'])}>
+                              <option value="unchanged">unchanged on a trip</option>
+                              <option value="keep">kept on a trip</option>
+                              <option value="lead">on a trip, needs more lead</option>
+                            </select>
+                          </td>
+                          <td>{row.lead !== null && number(row.lead, (x) => setTripRule(row, 'lead', x), cardScoring === 'raw' ? 0.005 : 0.05, `On a trip: ${row.label}, more lead`)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </SettingsWide>
+              </>
+            )}
+          </SettingsGroup>
+          {/* Faces (2026-11-29): what a face that counts is, for "needs a face" and the face vote alike, then the vote. */}
+          <SettingsGroup
+            title="Faces"
+            info="A face the face model finds counts when it is at least this large, this sure, this whole and this much facing the camera (1 looks straight at it, 0 is a profile, from where the nose sits between the eyes; 0 counts every face). The same face counts for both: a category that needs a face drops out of a photo without one, and the face vote counts it for People."
+          >
+            {faceField('minSize', 'Counts from (share of the photo)', 0.001)}
+            {faceField('minCertainty', 'At least this sure (0–1)', 0.05)}
+            {faceField('maxCut', 'At most this much cut off (0–1)', 0.05)}
+            {faceField('minFacing', 'At least this much facing the camera (0–1)', 0.1)}
+            {faceProblem !== null && (
+              <SettingsWide>
+                <p className="warn small">{faceProblem}</p>
+              </SettingsWide>
+            )}
+            <SettingsWide>
               <div className="row">
-                {faceField('minSize', 'Counts from (share of the photo)', 0.005)}
-                {faceField('fullAt', 'Face size for the full vote (share of the photo)', 0.01)}
+                <button disabled={worked === null || findingFaces !== null || facesLeft === 0} onClick={() => void findEveryFace()}>{worked !== null && facesLeft === 0 ? 'Faces found in every photo' : 'Find faces in every photo'}</button>
+                {findingFaces !== null && <button onClick={() => (stopFaces.current = true)}>Stop</button>}
+                <span className="muted small">{facesText}</span>
               </div>
-              <p className="muted small">
-                A face of the smallest size that counts gets almost no vote; its vote grows with its size up to the full vote at this size. Larger faces get no more.
-              </p>
-              <div className="row">
-                {faceField('minCertainty', 'At least this sure (0–1)', 0.05)}
-                {faceField('maxCut', 'At most this much cut off (0–1)', 0.05)}
-                {faceField('minFacing', 'At least this much facing the camera (0–1)', 0.1)}
-              </div>
-              <p className="muted small">
-                Facing: 1 looks straight at the camera, 0 is a profile, from where the nose sits between the eyes. 0 counts every face; a face that counts still gets
-                less of a vote the more it is turned away (a profile 70%).
-              </p>
-              {faceProblem !== null && <p className="warn small">{faceProblem}</p>}
-            </>
-          )}
-          <div className="row">
-            <button disabled={worked === null || findingFaces !== null || facesLeft === 0} onClick={() => void findEveryFace()}>{worked !== null && facesLeft === 0 ? 'Faces found in every photo' : 'Find faces in every photo'}</button>
-            {findingFaces !== null && <button onClick={() => (stopFaces.current = true)}>Stop</button>}
-            <span className="muted small">{facesText}</span>
-          </div>
+            </SettingsWide>
+          </SettingsGroup>
+          <SettingsGroup
+            title="Face vote"
+            info={
+              <>
+                A face that counts is one more description of People, scored in the range People’s own descriptions score in this library: the least face that counts
+                as People’s typical score (the median of each photo’s best), one of the full vote’s size or larger as its strongest (the 99th percentile), times the
+                weight; between, by its size. It competes like any description: a face on a TV still has to beat Screens. Less sure faces, faces cut off and faces
+                turned away count a little less (a profile 70%). Not against: clutter whose photos carry a face of their own (an ID card’s, a person on a TV or in a
+                meme); when one of these is the best subject without the face, the face doesn’t vote. Raw scores only.
+              </>
+            }
+          >
+            <SettingsCheck label="Face vote" checked={cardSettings.faces.weight > 0} disabled={cardScoring !== 'raw'} onChange={(on) => setFaces((v) => ({ ...v, weight: on ? 1 : 0 }))} />
+            {cardSettings.faces.weight > 0 && (
+              <>
+                {faceField('weight', 'Weight', 0.1)}
+                {faceField('fullAt', 'Full vote from (share of the photo)', 0.01)}
+                <SettingsWide>
+                  {/* Clutter whose photos carry faces (2026-11-29): an ID card's, a TV's. */}
+                  <p className="settings-subhead">Not against</p>
+                  <div className="settings-choices">
+                    {inUse.filter((c) => c.verdict === 'clutter' && c.axis === 'subject').map((c) => (
+                      <SettingsCheck
+                        key={c.id}
+                        label={c.label}
+                        checked={cardSettings.faces.notAgainst.includes(c.id)}
+                        onChange={(on) => setFaces((v) => ({ ...v, notAgainst: on ? [...v.notAgainst, c.id] : v.notAgainst.filter((id) => id !== c.id) }))}
+                      />
+                    ))}
+                  </div>
+                </SettingsWide>
+              </>
+            )}
+          </SettingsGroup>
           <div className="buttons clutter-show-all">
             <button className="primary" disabled={cardEdits.length === 0 || tripProblem !== null || faceProblem !== null || worked === null || progress !== null} onClick={() => (editing !== null ? void saveEdits(editing) : setCardSaving(true))}>Save settings…</button>
             <button disabled={cardDraft === null} onClick={() => setCardDraft(null)}>Discard</button>
@@ -2092,7 +2189,7 @@ export function AxesPage() {
           <div className="buttons clutter-show-all clutter-results-export">
             <button disabled>Export summary to folder…</button>
           </div>
-          {['To suggest for deletion', 'Kept', 'Subject × setting matrix'].map((part) => (
+          {['To suggest for the trash', 'Kept', 'Subject × setting matrix'].map((part) => (
             <p key={part} className="clutter-results-part clutter-results-part-waiting">▸ {part}</p>
           ))}
         </section>
@@ -2108,12 +2205,13 @@ export function AxesPage() {
             {reviewing !== null && reviewing.endsWith('…') && (
               <button onClick={() => { cancelReview.current = true; setReviewing('Cancelling after this category…'); }}>Cancel</button>
             )}
-            <span className="muted small">{reviewing ?? 'Every clutter category’s Riskiest, Lowest scores and Just missed as numbered contact sheets, with each photo’s scores as text, into a folder you choose.'}</span>
+            {reviewing !== null ? <span className="muted small">{reviewing}</span> : <Info>Every clutter category’s Riskiest, Lowest scores and Just missed as numbered contact sheets, with each photo’s scores as text, into a folder you choose.</Info>}
           </div>
           {/* Its parts fold away, closed until wanted. */}
+          <ZoomLabellingContext.Provider value={resultsLabelling}>
           <details className="clutter-results-part">
-          <summary>To suggest for deletion</summary>
-          {counts.forms.length > 0 && <p className="muted small">By check, each a system of its own: a photo here may also be in another check, in a suggestion below, or kept by subjects and settings.</p>}
+          <summary>To suggest for the trash</summary>
+          {counts.forms.length > 0 && <Info>By check, each a system of its own: a photo here may also be in another check, in a suggestion below, or kept by subjects and settings.</Info>}
           {counts.forms.map((c) => <AxisCategoryCard key={c.category.id} count={c} worked={worked} scores={scores} settings={settings} exceptions={list.exceptions} preview={preview} openAll={() => openAll(c)} />)}
           {suggested.length === 0 && <p className="muted">None by subject and setting with these settings.</p>}
           {suggested.map((c) => <AxisCategoryCard key={c.category.id} count={c} worked={worked} scores={scores} settings={settings} exceptions={list.exceptions} preview={preview} openAll={() => openAll(c)} />)}
@@ -2121,9 +2219,10 @@ export function AxesPage() {
           </details>
           <details className="clutter-results-part">
           <summary>Kept</summary>
-          <p className="muted small">The photos each keep subject or setting keeps. A clutter photo here is one a keeper took away; check these hold the photos that should not be offered for the trash.</p>
+          <Info>The photos each keep subject or setting keeps. A clutter photo here is one a keeper took away; check these hold the photos that should not be offered for the trash.</Info>
           {counts.keepers.map((c) => <AxisCategoryCard key={c.category.id} count={c} worked={worked} scores={scores} settings={settings} exceptions={list.exceptions} preview={preview} openAll={() => openAll(c)} />)}
           </details>
+          </ZoomLabellingContext.Provider>
           {pairs.length > 0 && (
           <details className="clutter-results-part">
           <summary>Subject × setting matrix</summary>
@@ -2134,12 +2233,12 @@ export function AxesPage() {
           </div>
           {pairsBy === null ? (
             <>
-              <p className="muted small">Every pair of subject and setting, by those that count (or too close), most photos first ({Math.min(PAIR_ROWS, pairs.length)} of {pairs.length.toLocaleString()}). A pair that should come to something else is one for an exception.</p>
+              <Info>Every pair of subject and setting, by those that count (or too close), most photos first ({Math.min(PAIR_ROWS, pairs.length)} of {pairs.length.toLocaleString()}). A pair that should come to something else is one for an exception.</Info>
               <PairTable rows={pairs.slice(0, PAIR_ROWS)} onOpen={openPair} />
             </>
           ) : (
             <>
-              <p className="muted small">Every {pairsBy} with its pairs, the {pairsBy === 'subject' ? 'subjects' : 'settings'} with most photos first. Open one to see where it is found (or what is found there).</p>
+              <Info>Every {pairsBy} with its pairs, the {pairsBy === 'subject' ? 'subjects' : 'settings'} with most photos first. Open one to see where it is found (or what is found there).</Info>
               {groupPairs(pairs, pairsBy).map((g) => (
                 <details key={g.name} className="clutter-pair-group">
                   <summary>{g.name} <span className="muted small">· {g.count.toLocaleString()} photos in {g.rows.length.toLocaleString()} {g.rows.length === 1 ? 'pair' : 'pairs'}</span></summary>
@@ -2159,32 +2258,19 @@ export function AxesPage() {
           <div className="buttons clutter-show-all">
             <button disabled>Label edges and misses…</button>
             <button disabled>Label random photos…</button>
-            <button disabled>Label again: unsure or missing a kind…</button>
-            <button disabled>Label these again…</button>
             <button disabled>Copy scores</button>
             <span className="muted small">Once the library is read.</span>
           </div>
+          <p className="clutter-results-part clutter-results-part-waiting">▸ Review labels</p>
         </section>
       )}
       {counts && (
         <section className="card clutter-appear">
           <h2>Labelling lab</h2>
+          {bookProblem && <p className="warn">{bookProblem}</p>}
           <div className="buttons clutter-show-all">
-            <button onClick={() => openLabelling(false)}>Label edges and misses…</button>
-            <button onClick={() => openLabelling(true)}>Label random photos…</button>
-            <button disabled={!review || review.queue.length === 0} onClick={() => review && setLabelling({ queue: review.queue, history: [], random: true, review: true })}>
-              {review?.button ?? 'Review my random labels'}
-            </button>
-            <button disabled={restarted === null} onClick={() => restarted && setLabels(restarted)}>Start the review over</button>
-            <button disabled={againQueue.length === 0} onClick={() => setLabelling({ queue: againQueue, history: [], random: false, review: false })}>
-              Label again: unsure or missing a kind ({againQueue.length.toLocaleString()})…
-            </button>
-            <select aria-label="Which edge labels to answer again" disabled={!againChoice} value={againChoice?.kind ?? ''} onChange={(e) => setAgainKind(e.target.value)}>
-              {kindAgain.map((c) => <option key={c.kind} value={c.kind}>{c.option}</option>)}
-            </select>
-            <button disabled={!againChoice} onClick={() => againChoice && setLabelling({ queue: againChoice.queue, history: [], random: false, review: false })}>
-              Label these again…
-            </button>
+            <button disabled={!labelBook} onClick={() => openLabelling(false)}>Label edges and misses…</button>
+            <button disabled={!labelBook} onClick={() => openLabelling(true)}>Label random photos…</button>
             <button disabled={Object.keys(labels).length === 0} onClick={copyScores}>Copy scores</button>
             {scoresCopied && <span className="muted small">{scoresCopied}</span>}
             <span className="muted small">
@@ -2199,6 +2285,33 @@ export function AxesPage() {
               <ul className="small">{edge.lines.map((l) => <li key={l}>{l}</li>)}</ul>
             </details>
           )}
+          <details className="clutter-results-part">
+            <summary>Review labels</summary>
+            <Info>Every answer, yours and the agent’s, by where and when it was given. The latest answer for a photo is the one that counts, whichever screen gave it; a photo drawn at random stays so. Open a photo large to answer it again, or go through them one at a time: your answers are saved as yours.</Info>
+            <div className="buttons clutter-show-all clutter-review-filters">
+              <ReviewSelect label="Whose labels" value={reviewFilter.who} options={reviewWho} onChange={(who) => setReviewFilter((f) => ({ ...f, who }))} />
+              <ReviewSelect label="How the photo was drawn" value={reviewFilter.drawn} options={DRAWN_OPTIONS} onChange={(drawn) => setReviewFilter((f) => ({ ...f, drawn: drawn as ReviewFilter['drawn'] }))} />
+              <ReviewSelect label="Where it was answered" value={reviewFilter.via} options={VIA_OPTIONS} onChange={(via) => setReviewFilter((f) => ({ ...f, via: via as ReviewFilter['via'] }))} />
+              <ReviewSelect label="When it was answered" value={reviewFilter.day} options={reviewDays} onChange={(day) => setReviewFilter((f) => ({ ...f, day }))} />
+              <ReviewSelect label="The answer" value={reviewFilter.answer} options={ANSWER_OPTIONS} onChange={(answer) => setReviewFilter((f) => ({ ...f, answer: answer as ReviewFilter['answer'] }))} />
+              <ReviewSelect label="The kind" value={reviewFilter.kind} options={reviewKinds} onChange={(kind) => setReviewFilter((f) => ({ ...f, kind }))} />
+              <ReviewSelect label="Offered now" value={reviewFilter.offered} options={OFFERED_OPTIONS} onChange={(offered) => setReviewFilter((f) => ({ ...f, offered: offered as ReviewFilter['offered'] }))} />
+              <ReviewSelect label="Top subject or setting" value={reviewFilter.top} options={reviewTops} onChange={(top) => setReviewFilter((f) => ({ ...f, top }))} />
+              <label className="small"><input type="checkbox" checked={reviewCopies} onChange={(e) => setReviewCopies(e.target.checked)} /> Copies: the near-duplicates that take these labels</label>
+              <button onClick={() => setReviewFilter(anyFilter(reviewFilter.who))}>Clear the filters</button>
+            </div>
+            <div className="buttons clutter-show-all">
+              <button disabled={!labelBook || reviewCopies || reviewFound.length === 0} onClick={startReviewRun}>{reviewButtons.start}</button>
+              {reviewButtons.carryOn && reviewRun && reviewRunLeft && (
+                <button disabled={!labelBook || reviewRunLeft.length === 0} onClick={() => setLabelling({ queue: reviewRunLeft, history: [], via: 'review', random: false })}>{reviewButtons.carryOn}</button>
+              )}
+              <span className="muted small">{reviewLine(reviewCopies ? reviewTiles.length : reviewFound.length, reviewShown.length, reviewCopies)}</span>
+              {reviewShown.length < reviewTiles.length && <button onClick={() => setReviewAll(true)}>Show all</button>}
+            </div>
+            <ZoomLabellingContext.Provider value={reviewLabelling}>
+              <PhotoGrid tiles={reviewShown} preview={preview} />
+            </ZoomLabellingContext.Provider>
+          </details>
         </section>
       )}
       {labelling && (
@@ -2212,9 +2325,14 @@ export function AxesPage() {
           thumbUrl={labelThumb}
           preview={preview}
           onLabel={(key, label) => {
-            // A photo drawn at random stays so when labelled again (Label again…, or gone back to).
-            // In the review it is marked reviewed, so the review picks up where it left off.
-            setLabels((l) => ({ ...l, [key]: labelling.review ? reviewedLabel(label) : labelling.random || l[key]?.random ? { ...label, random: true } : label }));
+            // The latest answer is the one that holds, with where and when it was given; a photo drawn at random joins
+            // your random draw once answered.
+            const { via, random } = labelling;
+            const at = Date.now();
+            changeBook((b) => {
+              const next = answered(b, YOU, key, label, via, at);
+              return random ? drawnAtRandom(next, YOU, [key]) : next;
+            });
             setLabelling((s) => (s ? { ...s, queue: s.queue.filter((k) => k !== key), history: [...s.history, key] } : s));
           }}
           onSkip={(key) => setLabelling((s) => (s ? { ...s, queue: s.queue.filter((k) => k !== key), history: [...s.history, key] } : s))}
@@ -2225,7 +2343,7 @@ export function AxesPage() {
             setLabelling((s) => (s ? { ...s, queue: [last, ...s.queue], history: s.history.slice(0, -1) } : s));
             return true;
           }}
-          onClear={(key) => setLabels((l) => Object.fromEntries(Object.entries(l).filter(([k]) => k !== key)))}
+          onClear={(key) => changeBook((b) => cleared(b, YOU, key))}
           onClose={() => setLabelling(null)}
         />
       )}
@@ -2235,11 +2353,12 @@ export function AxesPage() {
           <summary>Lab folder <span className="muted small">· {lab.message}</span></summary>
           <div className="buttons clutter-show-all">
             {lab.state !== 'watching' && <button onClick={() => void connectLab()}>{lab.state === 'reconnect' ? 'Reconnect the lab folder' : 'Connect a lab folder…'}</button>}
-            <span className="muted small">Only for a coding agent working in the project: it writes request.json into lab/ there; this page applies it to the list and settings and writes the results back. Without one, leave it unconnected.</span>
+            <Info>Only for a coding agent working in the project: it writes request.json into lab/ there; this page applies it to the list and settings and writes the results back. Without one, leave it unconnected.</Info>
           </div>
         </details>
       </section>
       {pendingEdit && editWeighed && (
+        <ZoomLabellingContext.Provider value={changesLabelling}>
         <ChangePopup
           title="What the edits change"
           summary={editWeighed.summary}
@@ -2253,8 +2372,10 @@ export function AxesPage() {
           onApply={applyEdits}
           onCancel={() => setPendingEdit(null)}
         />
+        </ZoomLabellingContext.Provider>
       )}
       {cardWeighed && (
+        <ZoomLabellingContext.Provider value={changesLabelling}>
         <ChangePopup
           title="What the settings change"
           summary={cardWeighed.summary}
@@ -2268,6 +2389,7 @@ export function AxesPage() {
           onApply={applyCard}
           onCancel={() => setCardSaving(false)}
         />
+        </ZoomLabellingContext.Provider>
       )}
     </main>
   );
@@ -2307,6 +2429,16 @@ export function AxesFindsPage({ id }: { id: string }) {
   const preview: Preview = useCallback((thumbUrl: string, sizePx: number) => deps!.preview(thumbUrl, sizePx), [deps]);
   const buffing = finds?.buffing ?? null;
   const categories = useMemo(() => (finds ? finds.scored.map((s) => s.category) : []), [finds]);
+  // Your label for a photo opened large here, as in Results (2026-11-28): kept in the book the clutter page shares.
+  const { book: labelBook, change: changeBook } = useLabelBook();
+  const findsKindName = useMemo(() => kindNamer(categories), [categories]);
+  const findsLabelling = useMemo((): ZoomLabelling | null => (labelBook
+    ? {
+        label: (key) => zoomLabel(labelBook, key, undefined, findsKindName),
+        onAnswer: (key, verdict) => changeBook((b) => answered(b, YOU, key, buttonAnswer(answerOf(b, YOU, key), verdict), 'results', Date.now())),
+        onClear: (key) => changeBook((b) => cleared(b, YOU, key)),
+      }
+    : null), [labelBook, findsKindName, changeBook]);
 
   // The settings this tab counts with: the handed-over ones plus every buff applied from here.
   const [tuned, setTuned] = useState<AxisSettings | null>(null);
@@ -2317,11 +2449,11 @@ export function AxesFindsPage({ id }: { id: string }) {
   const [applyProblem, setApplyProblem] = useState<string | null>(null);
   const [applied, setApplied] = useState<string[]>([]);
   // The trips are the clutter page's, as found when the tab opened; their rules are this tab's settings'.
-  const matches = useMemo(() => (finds && buffing && tuned ? withTrips([...buffing.rows].map(([key, row]) => matchAxes(key, row, finds.scored, finds.overlap, tuned)), categories, tuned, finds.onTrip) : null), [finds, buffing, tuned, categories]);
+  const matches = useMemo(() => (finds && buffing && tuned ? withTrips([...buffing.rows].map(([key, row]) => matchAxes(key, row, finds.scored, finds.overlap, tuned, facedBy(tuned.faces)(key))), categories, tuned, finds.onTrip) : null), [finds, buffing, tuned, categories]);
   const weighed = useMemo(() => {
     if (!finds || !buffing || !tuned || !matches || !pending || pending.buff.by === null) return null;
     const after = withAxisBuff({ ...tuned, descriptionWeights: pending.balance }, pending.buff.description, pending.buff.by);
-    const afterMatches = withTrips([...buffing.rows].map(([key, row]) => matchAxes(key, row, finds.scored, finds.overlap, after)), categories, after, finds.onTrip);
+    const afterMatches = withTrips([...buffing.rows].map(([key, row]) => matchAxes(key, row, finds.scored, finds.overlap, after, facedBy(after.faces)(key))), categories, after, finds.onTrip);
     const lists: AxisLists = { before: categories, after: categories, exceptions: { before: finds.exceptions, after: finds.exceptions } };
     const effects = axisEffects(matches, afterMatches, lists, buffing.photos);
     const changes = weightChanges(tuned, after, categories);
@@ -2379,7 +2511,7 @@ export function AxesFindsPage({ id }: { id: string }) {
                 ? {
                     options: () => {
                       // Not clutter any more on this tab's side, with the buffs applied from it: nothing to buff.
-                      const match = matchAxes('', p.row, finds.scored, finds.overlap, tuned);
+                      const match = matchAxes('', p.row, finds.scored, finds.overlap, tuned, facedBy(tuned.faces)(p.mediaKey));
                       const now = sideOutcome(match, categories, finds.exceptions, finds.side);
                       if (now.verdict !== 'clutter') return null;
                       return axisBuffsFor(p.row, finds.scored, finds.overlap, tuned, finds.exceptions, finds.side, MAX_BUFFS[finds.scoring]).map((b): BuffOption => ({ key: String(b.category), label: axisBuffButton(b), onChoose: b.by === null ? null : () => chooseBuff(b, p.mediaKey) }));
@@ -2436,13 +2568,15 @@ export function AxesFindsPage({ id }: { id: string }) {
         <section className="card">
           <h2>Buffs applied from this tab</h2>
           {applied.map((line, i) => <p key={i} className="small">{line}</p>)}
-          <p className="muted small">They are in the clutter page’s weights. This list stays as it was when the tab opened, to compare; open it again from the clutter page to see it with them.</p>
+          <Info>They are in the clutter page’s weights. This list stays as it was when the tab opened, to compare; open it again from the clutter page to see it with them.</Info>
         </section>
       )}
       {!finds && !problem && <section className="card"><p className="working" role="status"><span className="spinner-inline" />Getting the finds from the clutter page…</p></section>}
       {finds && (
         <section className="card">
-          <PhotoGrid tiles={tiles} preview={preview} />
+          <ZoomLabellingContext.Provider value={findsLabelling}>
+            <PhotoGrid tiles={tiles} preview={preview} />
+          </ZoomLabellingContext.Provider>
         </section>
       )}
       {pending && weighed && (

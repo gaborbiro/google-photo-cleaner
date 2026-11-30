@@ -64,8 +64,8 @@ export function withTrips(matches: readonly AxisMatch[], categories: readonly Ax
 }
 
 /** The library's rows matched with [settings], trips found and applied. With trips off, the plain matches and no trips. */
-export function matchLibrary(rows: ReadonlyMap<string, Float32Array>, scored: ScoredAxis[], overlap: Overlap, settings: AxisSettings, photos: ReadonlyMap<string, Dated>): { matches: AxisMatch[]; trips: Trips } {
-  const plain = [...rows].map(([key, row]) => matchAxes(key, row, scored, overlap, settings));
+export function matchLibrary(rows: ReadonlyMap<string, Float32Array>, scored: ScoredAxis[], overlap: Overlap, settings: AxisSettings, photos: ReadonlyMap<string, Dated>, facedOf: (mediaKey: string) => boolean | null = () => null): { matches: AxisMatch[]; trips: Trips } {
+  const plain = [...rows].map(([key, row]) => matchAxes(key, row, scored, overlap, settings, facedOf(key)));
   const categories = scored.map((s) => s.category);
   const trips = findTrips(settings.trips.on ? tripPhotosOf(plain, categories, photos) : [], settings.trips);
   return { matches: withTrips(plain, categories, settings, trips.byPhoto), trips };

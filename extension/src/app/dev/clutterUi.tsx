@@ -2,10 +2,11 @@
 // clutterAxes.tsx): photo grids, a photo opened large, the hover card, number fields, collapsible parts,
 // and the popup that shows what a change does before it is made.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { hoverCardTop, stayButton, stayTitle, typedNumber, type Breakdown, type CaptionPart, type CategoryKind, type ChangeSummary } from '../search/clutter';
 import type { TextPart } from '../search/clutterAxes';
+import type { ZoomLabel } from '../search/labelReview';
 
 /** Photos scored between pauses, so the page keeps drawing while it works. */
 export const CHUNK = 500;
@@ -246,6 +247,40 @@ function BuffButtons({ tile }: { tile: Tile }) {
   );
 }
 
+/**
+ * Labelling a photo opened large (2026-11-28): where a page provides it (Results, Review labels, a category's finds),
+ * the photo opened large says what it is labelled and has buttons to answer it there.
+ */
+export interface ZoomLabelling {
+  label: (mediaKey: string) => ZoomLabel;
+  onAnswer: (mediaKey: string, verdict: 'keep' | 'clutter' | 'unsure') => void;
+  onClear: (mediaKey: string) => void;
+}
+
+export const ZoomLabellingContext = createContext<ZoomLabelling | null>(null);
+
+const ANSWER_BUTTONS = [
+  { verdict: 'keep', text: 'Keep. Don’t offer' },
+  { verdict: 'clutter', text: 'Clutter. Fine to offer' },
+  { verdict: 'unsure', text: 'Unsure' },
+] as const;
+
+/** Your answer for a photo opened large, given or changed with a click; the latest answer is the one that holds. */
+function ZoomLabelButtons({ mediaKey, labelling }: { mediaKey: string; labelling: ZoomLabelling }) {
+  const view = labelling.label(mediaKey);
+  return (
+    <div className="viewer-buttons clutter-zoom-label">
+      <div className="segmented" role="group" aria-label="Your label">
+        {ANSWER_BUTTONS.map((b) => (
+          <button key={b.verdict} className={view.chosen === b.verdict ? 'selected' : ''} aria-pressed={view.chosen === b.verdict} onClick={() => labelling.onAnswer(mediaKey, b.verdict)}>{b.text}</button>
+        ))}
+      </div>
+      <button disabled={view.chosen === null} onClick={() => labelling.onClear(mediaKey)}>Clear my label</button>
+      <span className="muted small">{view.yours}{view.agent && <><br />{view.agent}</>}</span>
+    </div>
+  );
+}
+
 /** One photo large and uncropped, as Google Photos gives it; ← and → move through the grid, Esc closes. */
 export function Zoom({ tiles, index, preview, onMove, onClose }: { tiles: Tile[]; index: number; preview: Preview; onMove: (index: number) => void; onClose: () => void }) {
   const tile = tiles[index]!;
@@ -275,6 +310,7 @@ export function Zoom({ tiles, index, preview, onMove, onClose }: { tiles: Tile[]
     else if (e.key === 'ArrowRight') next();
   });
   const scores = useMemo(() => (tile.everything ?? tile.breakdowns)(), [tile]);
+  const labelling = useContext(ZoomLabellingContext);
   return (
     <div className="viewer clutter-viewer" role="dialog" aria-modal="true" aria-label="Photo">
       <div className="clutter-viewer-body">
@@ -293,6 +329,7 @@ export function Zoom({ tiles, index, preview, onMove, onClose }: { tiles: Tile[]
         <a href={`https://photos.google.com/photo/${tile.mediaKey}`} target="_blank" rel="noreferrer"><button tabIndex={-1}>Open in Google Photos <span aria-hidden="true">↗</span></button></a>
         <button onClick={onClose}><kbd>Esc</kbd> · Close</button>
       </div>
+      {labelling && <ZoomLabelButtons mediaKey={tile.mediaKey} labelling={labelling} />}
       <BuffButtons key={tile.mediaKey} tile={tile} />
     </div>
   );
@@ -370,6 +407,84 @@ export function Thumb({ number, photo, preview, breakdowns, nudge, onZoom }: { n
  * A number that may be left empty ([value] undefined): typed as text, so a minus sign or a lone "0." can
  * be typed on the way to a number; only what reads as a number is passed on.
  */
+/**
+ * An explanation hidden behind a small round "i" (2026-11-30: the Settings panel's paragraphs were too much to read past):
+ * a click shows it under the button, another hides it.
+ */
+export function Info({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="clutter-info">
+      <InfoButton open={open} onToggle={() => setOpen((o) => !o)} />
+      {open && <p className="muted small clutter-info-text">{children}</p>}
+    </div>
+  );
+}
+
+/**
+ * The round "i" alone, for an explanation shown elsewhere (in a folding part's heading, its text under the heading). In a
+ * heading it neither opens nor closes the part.
+ */
+export function InfoButton({ open, onToggle, label = 'How it works' }: { open: boolean; onToggle: () => void; label?: string }) {
+  return (
+    <button
+      className={open ? 'clutter-info-button open' : 'clutter-info-button'}
+      aria-expanded={open}
+      aria-label={label}
+      title="How it works"
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onToggle();
+      }}
+    >
+      i
+    </button>
+  );
+}
+
+/**
+ * A group of the Settings panel (2026-11-30): its title with the "i" beside it, the explanation under the title when
+ * opened, then its controls, one to a line, labels in one column and fields in the next.
+ */
+export function SettingsGroup({ title, info, children }: { title: string; info: ReactNode; children?: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section className="settings-group">
+      <h3>
+        {title}
+        <InfoButton open={open} onToggle={() => setOpen((o) => !o)} label={`How it works: ${title}`} />
+      </h3>
+      {open && <p className="muted small clutter-info-text">{info}</p>}
+      {children !== undefined && <div className="settings-fields">{children}</div>}
+    </section>
+  );
+}
+
+/** A labelled field in a settings group: the label in the first column, the field in the second. */
+export function SettingsField({ label, children }: { label: ReactNode; children: ReactNode }) {
+  return (
+    <label className="settings-field">
+      <span>{label}</span>
+      {children}
+    </label>
+  );
+}
+
+/** A switch in a settings group, on a line of its own. */
+export function SettingsCheck({ label, checked, disabled, onChange }: { label: ReactNode; checked: boolean; disabled?: boolean; onChange: (checked: boolean) => void }) {
+  return (
+    <label className="settings-check">
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} /> {label}
+    </label>
+  );
+}
+
+/** Anything else in a settings group (buttons, a table, a warning), across both columns. */
+export function SettingsWide({ children }: { children: ReactNode }) {
+  return <div className="settings-wide">{children}</div>;
+}
+
 export function OptionalNumber({ value, label, placeholder, onChange }: { value: number | undefined; label: string; placeholder: string; onChange: (value: number | undefined) => void }) {
   const [text, setText] = useState(value === undefined ? '' : String(value));
   // Changed from outside (cleared, another scoring): show it, unless the text already says it ("0.010" stays as typed).

@@ -25,8 +25,11 @@ export const FACE_INPUT = 640;
 /** OpenCV's defaults for YuNet: a face counts from this score, and of two boxes overlapping more than this, the lower goes. */
 export const FACE_MIN_SCORE = 0.6;
 export const FACE_OVERLAP = 0.3;
-/** The model, for what is kept of its answers: faces found by another model would be found afresh. */
-export const FACE_MODEL = 'yunet-2023mar';
+/**
+ * The model and how it is run, for what is kept of its answers: faces found another way are found afresh. "two sizes"
+ * (2026-11-29): each photo looked at full size and at half (dev/faceModel.ts), for faces filling the photo.
+ */
+export const FACE_MODEL = 'yunet-2023mar, two sizes';
 const STRIDES = [8, 16, 32] as const;
 const MARKS = 5;
 

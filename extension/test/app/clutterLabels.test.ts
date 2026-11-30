@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { apart, countAxes, kindOf, matchAxes, PLAIN_AXIS_SETTINGS, type AxisCategory, type ScoredAxis } from '../../src/app/search/clutterAxes';
-import { copiedLine, earlierAnswer, edgeLines, edgeScores, kindChoices, kindGuesses, moveInGrid, oneOfEachMoment, withDuplicates, labelAgainQueue, labelExamples, faceLabelPhotos, labelLine, labelMetrics, labelParts, labelSample, OTHER_KIND, offeredIn, randomSample, readLabels, reviewedLabel, reviewQueue, kindAgainChoices, blindSample, blindDrawOf, BLIND_DRAWS_KEPT, relabelBlind, rememberBlindDraw, sameBlindDraw, agentSample, agentLine, bothLabels, isRandomDraw, withoutRandom, reviewStartedOver, saveLabels, scoreLabels, scoresChange, scoresLine, scoresReport, type LabelScores, type Labels } from '../../src/app/search/clutterLabels';
+import { copiedLine, earlierAnswer, edgeLines, edgeScores, kindChoices, kindGuesses, moveInGrid, oneOfEachMoment, withDuplicates, labelExamples, faceLabelPhotos, labelLine, labelMetrics, labelParts, labelSample, OTHER_KIND, offeredIn, randomSample, readLabels, blindSample, blindDrawOf, BLIND_DRAWS_KEPT, relabelBlind, rememberBlindDraw, sameBlindDraw, agentSample, agentLine, bothLabels, isRandomDraw, withoutRandom, saveLabels, scoreLabels, scoresChange, scoresLine, scoresReport, type LabelScores, type Labels } from '../../src/app/search/clutterLabels';
 
 const v = (...xs: number[]) => Float32Array.from(xs);
 const cat = (id: string, axis: 'subject' | 'setting' | 'form', verdict: 'clutter' | 'keep' | 'neutral', descriptions: string[]): AxisCategory => ({ id, label: id[0]!.toUpperCase() + id.slice(1), kind: kindOf(verdict), axis, verdict, descriptions });
@@ -96,78 +96,6 @@ describe('labels: the user’s verdict on photos, to score the suggestions again
     expect(faceLabelPhotos(matches, list, [], some, labels, 10, 'f1')).toEqual(drawn);
     expect(faceLabelPhotos(matches, list, [], some, labels, 2, 'f1')).toHaveLength(2);
   });
-  it('asks again about unsure and taste, and clutter missed with no kind; not what counts as it is', () => {
-    const labels: Labels = {
-      tag: { verdict: 'clutter', kind: null }, // no kind, but offered (Products): counts as it is
-      till: { verdict: 'unsure', kind: null, random: true }, // asked again, and random it stays (on the page)
-      selfie: { verdict: 'clutter', kind: null }, // no kind, missed: which category should have found it?
-      shot: { verdict: 'taste', kind: null }, // taste, from before
-      vague: { verdict: 'keep', kind: null },
-      blur: { verdict: 'clutter', kind: OTHER_KIND },
-    };
-    expect(labelAgainQueue(matches, list, [], photos, labels)).toEqual(['till', 'selfie', 'shot']);
-    // Only photos that may be trashed.
-    expect(labelAgainQueue(matches, list, [], new Map([...photos, ['till', { eligible: false, approved: false }]]), labels)).toEqual(['selfie', 'shot']);
-  });
-
-  it('reviews the random labels, in library order, picking up where it left off', () => {
-    const labels: Labels = {
-      tag: { verdict: 'clutter', kind: 'products', random: true },
-      till: { verdict: 'keep', kind: null, random: true, reviewed: true }, // reviewed already
-      selfie: { verdict: 'keep', kind: null }, // not random
-      shot: { verdict: 'unsure', kind: null, random: true },
-    };
-    expect(reviewQueue(matches, photos, labels)).toEqual({ queue: ['tag', 'shot'], button: 'Review my random labels (2 of 3 left)…' });
-    // Only photos that may be trashed, counted in the total too.
-    expect(reviewQueue(matches, new Map([...photos, ['shot', { eligible: false, approved: false }]]), labels)).toEqual({ queue: ['tag'], button: 'Review my random labels (1 of 2 left)…' });
-    // Answered in the review: random and reviewed, whatever the answer.
-    const answered = { ...labels, tag: reviewedLabel({ verdict: 'keep', kind: null }), shot: reviewedLabel({ verdict: 'clutter', kind: 'screenshots' }) };
-    expect(answered.tag).toEqual({ verdict: 'keep', kind: null, random: true, reviewed: true });
-    expect(reviewQueue(matches, photos, answered)).toEqual({ queue: [], button: 'Review my random labels (all 3 reviewed)' });
-    // Kept and read back; reviewed only on a random label.
-    expect(readLabels(saveLabels(answered))).toEqual(answered);
-    expect(() => readLabels(JSON.stringify({ x: { verdict: 'keep', kind: null, reviewed: true } }))).toThrow('can’t be read');
-    // Started over: every answer kept, every random label back in the review.
-    const over = reviewStartedOver(answered)!;
-    expect(over.tag).toEqual({ verdict: 'keep', kind: null, random: true });
-    expect(over.selfie).toEqual(labels.selfie);
-    expect(reviewQueue(matches, photos, over).queue).toEqual(['tag', 'till', 'shot']);
-    // Nothing reviewed: nothing to start over.
-    expect(reviewStartedOver(over)).toBeNull();
-  });
-
-  it('offers the edge labels of each kind and verdict to answer again, leaving random labels to their review', () => {
-    const labels: Labels = {
-      tag: { verdict: 'clutter', kind: 'products' },
-      vague: { verdict: 'clutter', kind: 'products' },
-      blur: { verdict: 'clutter', kind: 'products', random: true }, // random: its own review
-      till: { verdict: 'keep', kind: 'products' }, // the same kind, kept
-      selfie: { verdict: 'keep', kind: 'people' },
-      shot: { verdict: 'unsure', kind: null },
-      receipt: { verdict: 'clutter', kind: OTHER_KIND }, // not among the photos: left out
-    };
-    const kinds = list.map((c) => ({ id: c.id, label: c.label }));
-    expect(kindAgainChoices(matches, photos, labels, kinds, list).filter((c) => !c.kind.startsWith('top:'))).toEqual([
-      // By kind, A to Z, whatever the list's order; clutter before keep.
-      { kind: 'keep:people', option: 'Keep · People (1)', queue: ['selfie'] },
-      { kind: 'clutter:products', option: 'Clutter · Products (2)', queue: ['tag', 'vague'] },
-      { kind: 'keep:products', option: 'Keep · Products (1)', queue: ['till'] },
-    ]);
-    // Clutter with no kind that fits, too.
-    expect(kindAgainChoices(matches, photos, { ...labels, shot: { verdict: 'clutter', kind: OTHER_KIND } }, kinds, list)[0]).toEqual({ kind: 'clutter:other', option: 'Clutter · Other: kind missing (1)', queue: ['shot'] });
-    // Only photos that may be trashed.
-    const tagApproved = new Map([...photos, ['tag', { eligible: true, approved: true }]]);
-    expect(kindAgainChoices(matches, tagApproved, labels, kinds, list)[1]).toEqual({ kind: 'clutter:products', option: 'Clutter · Products (1)', queue: ['vague'] });
-    // By what it looks like, whatever the answer: the edge labels whose best subject is that one (blur is random).
-    expect(kindAgainChoices(matches, photos, labels, kinds, list).filter((c) => c.kind.startsWith('top:'))).toEqual([
-      { kind: 'top:people', option: 'Top subject · People (1)', queue: ['selfie'] },
-      { kind: 'top:products', option: 'Top subject · Products (3)', queue: ['tag', 'shot', 'vague'] }, // shot: the screenshot, its subject Products though its form decides it
-      { kind: 'top:receipts', option: 'Top subject · Receipts (1)', queue: ['till'] },
-      // And by setting: Shops is the only one, so every edge label.
-      { kind: 'top:shops', option: 'Top setting · Shops (5)', queue: ['tag', 'till', 'selfie', 'shot', 'vague'] },
-    ]);
-  });
-
   it('draws labelled photos for the agent to label blind, the same each time, the answers kept apart by number', () => {
     const labels: Labels = {
       tag: { verdict: 'clutter', kind: 'products' },
@@ -194,7 +122,7 @@ describe('labels: the user’s verdict on photos, to score the suggestions again
   it('relabels the photos of a blind draw by their numbers, only when the draw is the one recorded', () => {
     const labels: Labels = {
       tag: { verdict: 'clutter', kind: 'products' },
-      selfie: { verdict: 'keep', kind: 'people', random: true, reviewed: true },
+      selfie: { verdict: 'keep', kind: 'people', random: true },
       shot: { verdict: 'unsure', kind: null },
       blur: { verdict: 'clutter', kind: 'products' },
     };
@@ -208,16 +136,15 @@ describe('labels: the user’s verdict on photos, to score the suggestions again
     expect(sameBlindDraw(draw.answers.slice(1), draw.answers)).toBe(false);
 
     const n = (key: string) => draw.keys.indexOf(key) + 1;
-    const done = relabelBlind(draw.keys, [{ number: n('selfie'), verdict: 'unsure', kind: null }, { number: n('shot'), verdict: 'clutter', kind: OTHER_KIND }, { number: n('tag'), verdict: 'keep', kind: 'people' }], labels, list);
-    expect(done).toEqual({ labels: {
-      ...labels,
-      // Random and reviewed stay as they were.
-      selfie: { verdict: 'unsure', kind: null, random: true, reviewed: true },
-      shot: { verdict: 'clutter', kind: OTHER_KIND },
-      tag: { verdict: 'keep', kind: 'people' },
-    } });
+    const done = relabelBlind(draw.keys, [{ number: n('selfie'), verdict: 'unsure', kind: null }, { number: n('shot'), verdict: 'clutter', kind: OTHER_KIND }, { number: n('tag'), verdict: 'keep', kind: 'people' }], list);
+    // By key, in the order given, for the label book (where a photo drawn at random stays so: labelBook.test.ts).
+    expect(done).toEqual({ answers: [
+      { key: 'selfie', verdict: 'unsure', kind: null },
+      { key: 'shot', verdict: 'clutter', kind: OTHER_KIND },
+      { key: 'tag', verdict: 'keep', kind: 'people' },
+    ] });
     // Refused whole, changing nothing: a number not drawn, a kind of the other side, a setting no one labels with, a kind with unsure.
-    const problem = (edits: Parameters<typeof relabelBlind>[1]) => (relabelBlind(draw.keys, edits, labels, list) as { problem: string }).problem;
+    const problem = (edits: Parameters<typeof relabelBlind>[1]) => (relabelBlind(draw.keys, edits, list) as { problem: string }).problem;
     expect(problem([{ number: n('shot'), verdict: 'unsure', kind: null }, { number: 5, verdict: 'keep', kind: null }])).toBe("#5 isn't in the draw of 4.");
     expect(problem([{ number: 1, verdict: 'clutter', kind: 'people' }])).toBe("#1: \"people\" isn't a kind for clutter.");
     expect(problem([{ number: 1, verdict: 'keep', kind: 'shops' }])).toBe("#1: \"shops\" isn't a kind for keep.");
@@ -260,7 +187,7 @@ describe('labels: the user’s verdict on photos, to score the suggestions again
     expect(isRandomDraw(draws, 'd2')).toBe(false);
     expect(isRandomDraw(draws, 'd3')).toBe(false);
     expect(blindDrawOf(draws, 'd1')).toEqual(['tag', 'shot']);
-    expect(relabelBlind(['tag', 'shot'], [{ number: 2, verdict: 'clutter', kind: 'screenshots' }], {}, list, { random: true })).toEqual({ labels: { shot: { verdict: 'clutter', kind: 'screenshots', random: true } } });
+    expect(relabelBlind(['tag', 'shot'], [{ number: 2, verdict: 'clutter', kind: 'screenshots' }], list)).toEqual({ answers: [{ key: 'shot', verdict: 'clutter', kind: 'screenshots' }] });
     const user: Labels = { tag: { verdict: 'keep', kind: null, random: true }, shot: { verdict: 'unsure', kind: null } };
     const agent: Labels = { tag: { verdict: 'clutter', kind: 'products' }, blur: { verdict: 'clutter', kind: 'products', random: true } };
     expect(withoutRandom(user)).toEqual({ shot: user.shot });

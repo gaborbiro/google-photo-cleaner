@@ -42,7 +42,7 @@ import {
 } from './clutter';
 import { STARTING_TRIP_SETTINGS, tripSettingsProblem, type TripSettings } from './trips';
 import type { Face } from '../ai/faces';
-import { FACE_DESCRIPTION, FACE_VOTE_OFF, faceNote, faceVoteProblem, type FaceVote } from './clutterFaces';
+import { FACE_DESCRIPTION, FACE_VOTE_OFF, facedOf, faceNote, faceVoteProblem, type FaceVote } from './clutterFaces';
 
 export type Axis = 'subject' | 'setting' | 'form';
 /** The two sides whose verdicts decide keep or clutter; forms are decided in their checks ([checkOutcome]). */
@@ -59,6 +59,12 @@ export interface AxisCategory extends Category {
    * back Screenshots only). Missing on a form kept before checks existed: [DEFAULT_CHECK]. Only on forms.
    */
   check?: string;
+  /**
+   * Whether it counts only with a face in the photo (2026-11-29: People, Children): without a face the face model
+   * finds and the face vote's checks pass ([faceStrength]), it drops out of its side for that photo, as if it weren't
+   * in the list. A photo the face model hasn't looked at keeps it. Only when set.
+   */
+  needsFace?: true;
 }
 
 /** The check of a form saved before checks existed: they all competed in one, as they do in it. */
@@ -97,6 +103,8 @@ export interface AxisList {
 export const kindOf = (verdict: Verdict): CategoryKind => (verdict === 'clutter' ? 'clutter' : 'counterweight');
 
 const subject = (id: string, label: string, verdict: Verdict, descriptions: string[]): AxisCategory => ({ id, label, kind: kindOf(verdict), axis: 'subject', verdict, descriptions });
+/** [category], counting only with a face in the photo ([AxisCategory.needsFace]). */
+const needsFace = (category: AxisCategory): AxisCategory => ({ ...category, needsFace: true });
 const setting = (id: string, label: string, verdict: Verdict, descriptions: string[]): AxisCategory => ({ id, label, kind: kindOf(verdict), axis: 'setting', verdict, descriptions });
 const form = (check: string, id: string, label: string, verdict: Verdict, descriptions: string[]): AxisCategory => ({ id, label, kind: kindOf(verdict), axis: 'form', verdict, descriptions, check });
 
@@ -136,11 +144,13 @@ export const AXIS_LIST: AxisList = {
     // again or to give it away. Most people take these; "household items around the home" held them back as
     // neutral. 11 more found for 1 more wrong in 783 labels. 2026-11-23: Everyday objects (neutral) folded in,
     // and the tools from Things to fix; its riskiest are rooms, to check with labels.
-    subject('homeitems', 'Things to buy, sell or show', 'clutter', [
-      'a single object on a table, photographed to show someone', 'an almost empty bottle or packet', 'an item laid out to be sold online',
-      'a charger, cable or battery pack', 'a household product photographed at home', 'a tool on a workbench', 'tools laid out for a repair',
+    // Things at home to show (2026-11-29, was Things to buy, sell or show): "around the home" on the bottles, chargers and
+    // appliances, so they no longer take the same things on shop shelves or in other people's places.
+    subject('homeitems', 'Things at home to show', 'clutter', [
+      'a single object on a table, photographed to show someone', 'an almost empty bottle or packet around the home', 'an item laid out to be sold online',
+      'a charger, cable or battery pack around the home', 'a household product photographed at home', 'a tool on a workbench', 'tools laid out for a repair',
       // No "a bookshelf full of books" (2026-11-26): it took bookshops and libraries.
-      'furniture in a room', 'kitchen appliances', 'household items around the home',
+      'furniture in a room', 'kitchen appliances around the home', 'household items around the home',
     ]),
     // Flat viewings and moving (labels, lab r21): rooms photographed to compare flats or to show the state of a
     // place when moving in or out, and the boxes and vans of a move; once the move is done they're clutter.
@@ -168,12 +178,13 @@ export const AXIS_LIST: AxisList = {
     // A person on stairs (lab r16): Things at home took a person on a staircase at home.
     // A person in a room, holding up a picture (lab r22d): Flat viewings took a person in a kitchen and one holding
     // a framed picture in a show flat. 3 fewer wrong for 8 less clutter found in 561 labels.
-    // An audience (lab r9, raw scores): people in a wide shot lost to what was in front of them, audiences at talks
-    // went to Whiteboards. "A person working at a desk" kept desk setups with nobody in them; "a person working"
-    // and "friends working together" keep the people without the desks (2026-11-26).
+    // "A person working at a desk" kept desk setups with nobody in them; "a person working" and "friends working
+    // together" keep the people without the desks (2026-11-26).
+    // No "an audience at a talk or show" (2026-11-29, backs of heads; the user's call). Not needing a face (lab fg, sp,
+    // tz: 15 keepers offered became 50–56; people seen from behind, looking down or at a laptop lost People).
     subject('people', 'People', 'keep', [
       'a portrait of a person', 'a group of people smiling', 'a selfie', 'people at a party', 'a couple together', 'a family photo', 'friends together', 'photo of a person holding a phone',
-      'a mirror selfie', 'grandparents with their grandchildren', 'people sharing a meal', 'people dancing', 'a pregnant belly', 'an audience at a talk or show',
+      'a mirror selfie', 'grandparents with their grandchildren', 'people sharing a meal', 'people dancing', 'a pregnant belly',
       'a person on stairs or in a hallway', 'a person standing in a room at home', 'a person holding up a picture or poster',
       // 2026-11-23 (lab e03): people at a meal or a café went to Food and drink and Things to buy; a person on a
       // train or posing by a car went to Transport and Vehicles.
@@ -186,8 +197,9 @@ export const AXIS_LIST: AxisList = {
       'people sitting in a classroom', 'a crowd of people at a school event', 'a selfie in front of a shop', 'a person wearing a funny hat',
     ]),
     // "A child using a tablet or computer": children at computers went to Photos of screens. "In a shopping trolley" (lab e03): to Products.
+    // A child's drawing is a thing made, in Hobbies (2026-11-29).
     subject('children', 'Children', 'keep', [
-      'a baby', 'a child playing', 'a toddler', 'children at a birthday party', "a child's drawing", 'a child using a tablet or computer', 'a child in school uniform', 'a school play or performance',
+      'a baby', 'a child playing', 'a toddler', 'children at a birthday party', 'a child using a tablet or computer', 'a child in school uniform', 'a school play or performance',
       'a child in a shopping trolley',
     ]),
     subject('celebrations', 'Festive things', 'keep', [
@@ -208,7 +220,9 @@ export const AXIS_LIST: AxisList = {
     ]),
     subject('hobbies', 'Hobbies and things made', 'keep', ['a handmade craft project', 'knitting or sewing', 'a painting or drawing in progress', 'a Lego or model build', 'a musical instrument', 'a board game being played',
       // 2026-11-27: soldering at a desk and a painted Gundam went to Things to buy, sell or show.
-      'a person soldering or building electronics', 'a painted model figure or toy robot']),
+      'a person soldering or building electronics', 'a painted model figure or toy robot',
+      // 2026-11-29: from Children, which needs a face now.
+      "a child's drawing"]),
     subject('memories', 'Old photos and keepsakes', 'keep', [
       'a scanned old photograph', 'an old printed photo', 'a handwritten letter from family', 'an old paper document', 'an ultrasound scan picture', 'a page of an old photo album', 'a framed family photo',
       // 2026-11-27: a certificate and an old ID portrait went to Documents, a framed collage of tickets to Things to show.
@@ -223,10 +237,9 @@ export const AXIS_LIST: AxisList = {
     // Neutral, not keep: greeting images with flowers are memes.
     subject('plants', 'Plants and flowers', 'neutral', ['a flower in bloom', 'a bouquet of flowers', 'a houseplant', 'a tree in blossom']),
     subject('vehicles', 'Vehicles', 'neutral', ['a classic car', 'a motorbike', 'a boat', 'a bicycle', 'a train', 'an aeroplane']),
-    // Keep (2026-11-26): outfits and looks are a person's, people differ on them (docs/clutter-rules.md), and as
-    // neutral they let a clutter subject win. Clothes on a hanger, shoes and jewellery not worn are things in a shop.
-    // ("warn" as on the page, where it was measured; to correct with the next tuning.)
-    subject('clothes', 'Outfits and looks', 'keep', ['a pair of shoes warn', 'an outfit laid out', 'painted fingernails', 'jewellery or a watch warn']),
+    // Clutter (2026-11-29, the user's): an outfit laid out, shoes and a watch worn, painted nails, photographed to show
+    // them. A person wearing them is People's. ("warn" as on the page, where it was measured; to correct with the next tuning.)
+    subject('clothes', 'Outfits and looks', 'clutter', ['a pair of shoes warn', 'an outfit laid out', 'painted fingernails', 'jewellery or a watch warn']),
     subject('health', 'Health and body', 'neutral', ['a close-up of skin', 'an injury or bruise', 'a plaster cast or bandage']),
     // A subject for buildings (lab r8–r9): without one, shop fronts, station halls and buildings went to Signs and
     // Parking. Its own descriptions: "a shop front with its sign" stays a setting (Streets), whose places it
@@ -331,8 +344,6 @@ export interface AxisSettings {
   poolKeepers: boolean;
   /** Whether a keeper close behind the leader keeps the photo ([AxisPick.keeper]); off, only a keeper that leads keeps it (2026-11-28). */
   keepersCloseBehind: boolean;
-  /** Whether a check offers a photo on its own, though its subject or setting keeps it; off, a keeper stops the checks too (2026-11-28). */
-  checksAlone: boolean;
   /** Whether and how days away are found (search/trips.ts). */
   trips: TripSettings;
   /** What a trip does to each clutter category, by its id ([TripRule]); one not named is unchanged. */
@@ -415,8 +426,8 @@ export const POOLED_MAX = 20;
  * run larger; for them a minimum score of 0 means at least the description's average.
  */
 export const PLAIN_AXIS_SETTINGS: Record<Scoring, AxisSettings> = {
-  raw: { subject: { minScore: 0, margin: 0.02 }, setting: { minScore: 0, margin: 0.02 }, form: { minScore: 0, margin: 0.02 }, margins: {}, categoryWeights: {}, descriptionWeights: {}, pooling: 0, pooledVotes: POOLED, pooledRuns: false, poolKeepers: true, keepersCloseBehind: true, checksAlone: true, trips: STARTING_TRIP_SETTINGS, tripRules: {}, removed: [], faces: FACE_VOTE_OFF },
-  evened: { subject: { minScore: 0, margin: 0.3 }, setting: { minScore: 0, margin: 0.3 }, form: { minScore: 0, margin: 0.3 }, margins: {}, categoryWeights: {}, descriptionWeights: {}, pooling: 0, pooledVotes: POOLED, pooledRuns: false, poolKeepers: true, keepersCloseBehind: true, checksAlone: true, trips: STARTING_TRIP_SETTINGS, tripRules: {}, removed: [], faces: FACE_VOTE_OFF },
+  raw: { subject: { minScore: 0, margin: 0.02 }, setting: { minScore: 0, margin: 0.02 }, form: { minScore: 0, margin: 0.02 }, margins: {}, categoryWeights: {}, descriptionWeights: {}, pooling: 0, pooledVotes: POOLED, pooledRuns: false, poolKeepers: true, keepersCloseBehind: true, trips: STARTING_TRIP_SETTINGS, tripRules: {}, removed: [], faces: FACE_VOTE_OFF },
+  evened: { subject: { minScore: 0, margin: 0.3 }, setting: { minScore: 0, margin: 0.3 }, form: { minScore: 0, margin: 0.3 }, margins: {}, categoryWeights: {}, descriptionWeights: {}, pooling: 0, pooledVotes: POOLED, pooledRuns: false, poolKeepers: true, keepersCloseBehind: true, trips: STARTING_TRIP_SETTINGS, tripRules: {}, removed: [], faces: FACE_VOTE_OFF },
 };
 
 /** What the page starts with: the plain settings, raw ones tuned with the shipped list ([AXIS_LIST]), whose ids and descriptions they name. */
@@ -442,7 +453,6 @@ export const STARTING_AXIS_SETTINGS: Record<Scoring, AxisSettings> = {
     // Off (2026-11-28, the user's trial on the page): a keeper close behind kept photos the clutter category was
     // right about, and the categories they left were wrong for them anyway. Only a keeper that leads keeps.
     keepersCloseBehind: false,
-    checksAlone: true,
     trips: STARTING_TRIP_SETTINGS,
     tripRules: STARTING_TRIP_RULES.raw,
     removed: [],
@@ -570,6 +580,24 @@ function runFrom(best: number, members: Set<number>, axis: number[], scores: Flo
   return out;
 }
 
+/**
+ * [row] with the face vote's description at the bottom when the best subject without it is one the vote doesn't count
+ * against ([FaceVote.notAgainst]: a face on an ID card or a TV is the clutter's, not a person's); as given otherwise.
+ */
+function withoutFaceAgainst(row: Float32Array, scored: ScoredAxis[], settings: AxisSettings): Float32Array {
+  if (settings.faces.notAgainst.length === 0) return row;
+  const starts = descriptionStarts(scored as ScoredCategory[]);
+  const at = scored.findIndex((s) => s.category.descriptions.includes(FACE_DESCRIPTION));
+  if (at < 0) return row;
+  const place = starts[at]! + scored[at]!.category.descriptions.indexOf(FACE_DESCRIPTION);
+  const without = Float32Array.from(row);
+  without[place] = Math.min(...row) - 1;
+  const scores = weightedScores(without, scored as ScoredCategory[], settings);
+  let best = -1;
+  for (const [i, s] of scored.entries()) if (s.category.axis === 'subject' && (best < 0 || scores[i]!.score > scores[best]!.score)) best = i;
+  return best >= 0 && settings.faces.notAgainst.includes(scored[best]!.category.id) ? without : row;
+}
+
 /** A keep category heard on one axis: near the top, if not first. */
 export interface Keeper {
   /** Index into the categories. */
@@ -618,8 +646,8 @@ export interface AxisMatch {
   setting: AxisPick;
   /** One per check ([checksOf]), in its order: its best form against its forms of another verdict. */
   checks: CheckPick[];
-  /** Whether the checks offer it whatever its subject and setting say ([AxisSettings.checksAlone]). */
-  checksAlone: boolean;
+  /** Whether it has a face that counts (null: the face model hasn't looked); without one, categories that need a face are left out. */
+  faced: boolean | null;
 }
 
 export interface CheckPick extends AxisPick {
@@ -629,9 +657,10 @@ export interface CheckPick extends AxisPick {
 /**
  * The photo's best subject, best setting and best form, each against the others of its own axis only,
  * from its scores ([row], raw or evened out, as [settings] are for), weighted and pooled with
- * [settings]; [overlap] is how the descriptions overlap, for pooling.
+ * [settings]; [overlap] is how the descriptions overlap, for pooling; [faced], whether it has a face that counts.
  */
-export function matchAxes(mediaKey: string, row: Float32Array, scored: ScoredAxis[], overlap: Overlap, settings: AxisSettings): AxisMatch {
+export function matchAxes(mediaKey: string, given: Float32Array, scored: ScoredAxis[], overlap: Overlap, settings: AxisSettings, faced: boolean | null = null): AxisMatch {
+  const row = withoutFaceAgainst(given, scored, settings);
   const all = weightedDescriptionScores(row, scored as ScoredCategory[], settings);
   if (overlap.width !== all.length) throw new Error(`The overlaps (${overlap.width}) don't fit the descriptions (${all.length})`);
   if (!(settings.pooling >= 0)) throw new Error(`Pooling must be 0 or more (${settings.pooling})`);
@@ -642,7 +671,8 @@ export function matchAxes(mediaKey: string, row: Float32Array, scored: ScoredAxi
   // Strictly higher: on a tie the earlier category wins.
   const highest = (among: number[]) => among.reduce<number | null>((b, i) => (b === null || scores[i]!.score > scores[b]!.score ? i : b), null);
   const pick = (axis: SideAxis, check: string | null = null): AxisPick | null => {
-    const on = scored.map((_, i) => i).filter((i) => scored[i]!.category.axis === axis && (check === null || checkOf(scored[i]!.category) === check));
+    // A category that needs a face drops out without one, as if it weren't in the list (2026-11-29).
+    const on = scored.map((_, i) => i).filter((i) => scored[i]!.category.axis === axis && (check === null || checkOf(scored[i]!.category) === check) && !(faced === false && scored[i]!.category.needsFace));
     if (on.length === 0) return null;
     const best = highest(on)!;
     const { score, description } = scores[best]!;
@@ -679,7 +709,7 @@ export function matchAxes(mediaKey: string, row: Float32Array, scored: ScoredAxi
   const settingPick = pick('setting');
   if (!subjectPick || !settingPick) throw new Error(`Matching needs at least one ${subjectPick ? 'setting' : 'subject'} category`);
   const checks = checksOf(scored.map((s) => s.category)).map((check): CheckPick => ({ ...pick('form', check)!, check }));
-  return { mediaKey, subject: subjectPick, setting: settingPick, checks, checksAlone: settings.checksAlone };
+  return { mediaKey, subject: subjectPick, setting: settingPick, checks, faced };
 }
 
 /** What a photo comes to: clutter (in [category], the one that made it so), kept (by [category]), or neither. */
@@ -726,15 +756,13 @@ function pickOf(match: AxisMatch, categories: readonly AxisCategory[], category:
 /**
  * What a photo comes to in [check], on its own: clutter (a suggestion of its own) when the check's best form
  * counts (clearly ahead of every form of the check of another verdict) and is clutter; otherwise none, with
- * [Outcome.category] the best form, to name it, or null when the list has no such check. Keepers don't stop it,
- * unless the checks don't offer alone ([AxisMatch.checksAlone]): then a keeper of the subject or setting does.
+ * [Outcome.category] the best form, to name it, or null when the list has no such check. Keepers don't stop it (a
+ * switch for that, 2026-11-28, was removed 2026-11-30: off, it gutted Screenshots).
  */
 export function checkOutcome(match: AxisMatch, categories: readonly AxisCategory[], check: string): Outcome {
   const f = match.checks.find((c) => c.check === check);
   if (!f) return { verdict: 'none', category: null, reason: `no ${check} check in the list` };
   const label = categories[f.best]!.label;
-  const keeper = match.checksAlone ? null : (match.subject.keeper ?? match.setting.keeper);
-  if (keeper && f.counts && categories[f.best]!.verdict === 'clutter') return { verdict: 'none', category: f.best, reason: `${label}, but ${categories[keeper.index]!.label} keeps it` };
   if (f.counts && categories[f.best]!.verdict === 'clutter') return { verdict: 'clutter', category: f.best, reason: `${label} is clutter` };
   return { verdict: 'none', category: f.best, reason: f.counts ? label : `${label}, too close` };
 }
@@ -901,7 +929,7 @@ const verdictKind = (v: Verdict): BreakdownRow['kind'] => (v === 'clutter' ? 'cl
  */
 export function axisBreakdown(row: Float32Array, scored: ScoredAxis[], overlap: Overlap, settings: AxisSettings, exceptions: readonly PairException[], shown: number | 'large', faces?: readonly Face[] | null): AxisBreakdown {
   const categories = scored.map((s) => s.category);
-  const match = matchAxes('', row, scored, overlap, settings);
+  const match = matchAxes('', row, scored, overlap, settings, facedOf(faces, settings.faces));
   const outcome = axisOutcome(match, categories, exceptions);
   const scores = weightedScores(row, scored as ScoredCategory[], settings);
   const starts = descriptionStarts(scored as ScoredCategory[]);
@@ -913,7 +941,11 @@ export function axisBreakdown(row: Float32Array, scored: ScoredAxis[], overlap: 
     const w = (settings.categoryWeights[c.id] ?? 0) + (settings.descriptionWeights[d] ?? 0);
     return w === 0 ? null : `${w > 0 ? '+' : '−'}${w.toFixed(3).replace('-', '')}`;
   };
-  const side = (pick: AxisPick, on: (c: AxisCategory) => boolean, name: string, check: string | null = null): BreakdownSide => {
+  const side = (pick: AxisPick, onSide: (c: AxisCategory) => boolean, name: string, check: string | null = null): BreakdownSide => {
+    // Those that need a face, left out for want of one: not listed, and named after the lead (2026-11-29).
+    const leftOut = (c: AxisCategory) => match.faced === false && c.needsFace === true;
+    const on = (c: AxisCategory) => onSide(c) && !leftOut(c);
+    const without = categories.filter((c) => onSide(c) && leftOut(c)).map((c) => c.label);
     const listed = entries(on);
     const keep = shown === 'large' ? Math.max(LARGE_MIN_ROWS, Math.ceil(listed.length * LARGE_SHARE)) : shown;
     const top = listed.sort((a, b) => b.score - a.score).slice(0, keep);
@@ -944,7 +976,10 @@ export function axisBreakdown(row: Float32Array, scored: ScoredAxis[], overlap: 
     const status = pick.counts ? 'counts' : 'too close';
     const say = pick.counts ? '' : ', no say';
     const ownName = pick.ownVotes > 1 ? `Top ${pick.ownVotes} ${kindWord} votes` : categories[pick.best]!.label;
-    const detail = `${ownName}, ${against} · ${status}${say}${keeper}`;
+    // Why there is no face that counts, as the face vote's note says it (2026-11-29: a full-length selfie's face was
+    // under the minimum size, which the card didn't say).
+    const faceless = without.length > 0 ? ` · without a face (${faceNote(faces ?? null, settings.faces)}), ${without.join(' and ')} left out` : '';
+    const detail = `${ownName}, ${against} · ${status}${say}${keeper}${faceless}`;
     return {
       title: `${name}: ${detail}`,
       detail,
@@ -1355,9 +1390,9 @@ export function axisSections(categories: readonly AxisCategory[]): { axis: Axis;
   ];
 }
 
-/** A check's heading: "Check: Screenshots, a system of its own: its clutter forms offer a photo whatever anything else decides; its neutral ones hold them back". */
+/** A check's heading: "Check: Screenshots, a system of its own: its clutter categories offer a photo whatever anything else decides; its neutral ones hold them back". */
 export function checkTitle(check: string): string {
-  return `Check: ${check}, a system of its own: its clutter forms offer a photo whatever anything else decides; its neutral ones hold them back`;
+  return `Check: ${check}, a system of its own: its clutter categories offer a photo whatever anything else decides; its neutral ones hold them back`;
 }
 
 /** How many different descriptions (phrases) the list's categories have, each counted once. */
@@ -1365,14 +1400,14 @@ export function axisDescriptionCount(list: AxisList): number {
   return new Set(list.categories.flatMap((c) => c.descriptions)).size;
 }
 
-/** "21 subjects, 7 settings and 2 forms in 1 check, 1 exception"; forms are left out when there are none. */
+/** "21 subjects, 7 settings and 1 check (2 categories), 1 exception"; checks are left out when there are none. */
 export function axisListSummary(list: AxisList): string {
   const count = (axis: Axis, one: string, many: string) => {
     const k = list.categories.filter((c) => c.axis === axis).length;
     return `${k} ${k === 1 ? one : many}`;
   };
   const has = (axis: Axis) => list.categories.some((c) => c.axis === axis);
-  const parts = [count('subject', 'subject', 'subjects'), count('setting', 'setting', 'settings'), ...(has('form') ? [`${count('form', 'form', 'forms')} in ${checksOf(list.categories).length === 1 ? '1 check' : `${checksOf(list.categories).length} checks`}`] : [])];
+  const parts = [count('subject', 'subject', 'subjects'), count('setting', 'setting', 'settings'), ...(has('form') ? [`${checksOf(list.categories).length === 1 ? '1 check' : `${checksOf(list.categories).length} checks`} (${count('form', 'category', 'categories')})`] : [])];
   const exceptions = list.exceptions.length;
   return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]!}${exceptions > 0 ? `, ${exceptions} ${exceptions === 1 ? 'exception' : 'exceptions'}` : ''}`;
 }
@@ -1440,8 +1475,9 @@ export function readAxisTuning(text: string | null, categories: readonly AxisCat
       if (!(Number.isInteger(x) && (x as number) >= 1 && (x as number) <= POOLED_MAX)) throw new Error(`The saved settings have no whole number from 1 to ${POOLED_MAX} for the votes a pool counts`);
       return x as number;
     };
-    const saved = s as Partial<AxisSettings> & { baseline?: unknown };
+    const saved = s as Partial<AxisSettings> & { baseline?: unknown; checksAlone?: unknown };
     if (saved.baseline !== undefined && saved.baseline !== null) notes.push(`The ${scoring} floor is gone (2026-11-28): it only took screenshots away.`);
+    if (saved.checksAlone === false) notes.push(`The ${scoring} checks offer on their own again: the switch is gone (2026-11-30), as off it gutted Screenshots.`);
     return {
       subject: lead(s.subject, 'subject'),
       setting: lead(s.setting, 'setting'),
@@ -1457,7 +1493,6 @@ export function readAxisTuning(text: string | null, categories: readonly AxisCat
       poolKeepers: s.poolKeepers === undefined ? true : flagOf(s.poolKeepers, 'pooling keepers'),
       // Saved before they were switches (2026-11-28): on, as they always were.
       keepersCloseBehind: s.keepersCloseBehind === undefined ? true : flagOf(s.keepersCloseBehind, 'keepers close behind'),
-      checksAlone: s.checksAlone === undefined ? true : flagOf(s.checksAlone, 'checks offering alone'),
       trips: readTrips(s.trips, start.trips, scoring),
       // Saved before trips came: the rules to start with, as trips are off until turned on.
       tripRules: s.tripRules === undefined ? STARTING_TRIP_RULES[scoring] : readTripRules(s.tripRules),
@@ -1500,9 +1535,15 @@ export function readAxisTuning(text: string | null, categories: readonly AxisCat
     if (saved === undefined) return FACE_VOTE_OFF;
     const problem = faceVoteProblem(saved);
     if (problem !== null) throw new Error(`The saved ${scoring} face vote can't be used: ${problem}`);
-    const v = saved as Omit<FaceVote, 'minFacing'> & { minFacing?: number };
+    const v = saved as Omit<FaceVote, 'minFacing' | 'notAgainst'> & { minFacing?: number; notAgainst?: string[] };
     if (scoring === 'evened' && v.weight > 0) throw new Error('The face vote works on raw scores only');
-    return { weight: v.weight, fullAt: v.fullAt, minCertainty: v.minCertainty, minSize: v.minSize, maxCut: v.maxCut, minFacing: v.minFacing ?? 0 };
+    // Categories no longer in the list dropped, as weights are.
+    const notAgainst = (v.notAgainst ?? []).filter((id) => {
+      if (ids.has(id)) return true;
+      notes.push(`Dropped “${id}” from what the ${scoring} face vote doesn't count against, no longer in the list.`);
+      return false;
+    });
+    return { weight: v.weight, fullAt: v.fullAt, minCertainty: v.minCertainty, minSize: v.minSize, maxCut: v.maxCut, minFacing: v.minFacing ?? 0, notAgainst };
   };
   const readTripRules = (saved: unknown): Record<string, TripRule> => {
     const out: Record<string, TripRule> = {};

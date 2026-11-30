@@ -101,6 +101,34 @@ describe('clutter by subject and setting', () => {
     expect(outcome(v(0.59, 0.3, 0.3, 0.7, 0.4, 0.3, 0.6))).toEqual({ verdict: 'none', category: null, reason: 'nothing that counts says clutter' });
   });
 
+  it('leaves out a category that needs a face when the photo has none, and only then (2026-11-29)', () => {
+    // People needs a face. Hands round a cake: People 0.65 leads Food 0.6, in a shop.
+    const faced = [products, { ...people, needsFace: true as const }, repairs, shops, museums, carparks, food];
+    const fs: ScoredAxis[] = faced.map((category, i) => ({ category, vectors: [v(...faced.map((_, j) => (i === j ? 1 : 0)))] }));
+    const cake = v(0.3, 0.65, 0.3, 0.7, 0.4, 0.3, 0.6);
+    const at = (f: boolean | null) => axisOutcome(matchAxes('p', cake, fs, free(fs), settings, f), faced, []);
+    // A face, or not looked at yet: People keeps, as always.
+    expect(at(true)).toEqual({ verdict: 'keep', category: 1, reason: 'People keeps' });
+    expect(at(null)).toEqual({ verdict: 'keep', category: 1, reason: 'People keeps' });
+    // No face: People is out, as if not in the list, and Food leads (neutral): nothing offers it.
+    const none = matchAxes('p', cake, fs, free(fs), settings, false);
+    expect(none.faced).toBe(false);
+    expect(none.subject.best).toBe(6);
+    expect(at(false).verdict).toBe('none');
+    // Out of the pools too: Products 0.62 against Food 0.6 alone, not People's 0.65, so it counts.
+    expect(axisOutcome(matchAxes('p', v(0.66, 0.65, 0.3, 0.7, 0.4, 0.3, 0.6), fs, free(fs), settings, false), faced, []).verdict).toBe('clutter');
+    // The hover card says what was left out; with faces given, it works out whether one counts with the face vote's checks.
+    const card = axisBreakdown(cake, fs, free(fs), settings, [], 3, []);
+    expect(card.sides[0]!.detail).toMatch(/· without a face \(no face found\), People left out$/);
+    // Too small a face: the card says so.
+    const small = axisBreakdown(cake, fs, free(fs), settings, [], 3, [{ x: 0.4, y: 0.2, w: 0.07, h: 0.1, score: 0.95, cut: 0, marks: [0.42, 0.24, 0.46, 0.24, 0.44, 0.27, 0.425, 0.29, 0.455, 0.29] }]);
+    expect(small.sides[0]!.detail).toMatch(/without a face \(a face that doesn’t count: 0\.7% of the photo, 0\.95 sure, .*smaller than 1%\), People left out$/);
+    expect(card.sides[0]!.rows.map((r) => r.label)).not.toContain('People');
+    expect(axisBreakdown(cake, fs, free(fs), settings, [], 3, null).sides[0]!.detail).not.toMatch(/without a face/);
+    // A category that doesn't need one is never left out.
+    expect(axisOutcome(matchAxes('p', cake, scored, free(scored), settings, false), categories, []).verdict).toBe('keep');
+  });
+
   it('lets an exception for the exact pair decide, when both count', () => {
     const exceptions: PairException[] = [{ subject: 'repairs', setting: 'museums', verdict: 'clutter' }, { subject: 'products', setting: 'shops', verdict: 'keep' }];
     expect(outcome(v(0.3, 0.4, 0.7, 0.4, 0.7, 0.3, 0), exceptions)).toEqual({ verdict: 'clutter', category: 2, reason: 'Exception: Repairs in Museums' });
@@ -296,7 +324,8 @@ describe('clutter by subject and setting', () => {
     // 2026-11-23: Everyday objects folded into Things to buy; Close-up, no clear place added; paper clutter in keep settings.
     // 2026-11-26: Accidental shots a form in a Quality check against Intended photos; Architecture and interiors added.
     // 2026-11-27: Documents in a museum no longer an exception (a cuneiform tablet is an exhibit).
-    expect(axisListSummary(AXIS_LIST)).toBe('35 subjects, 14 settings and 4 forms in 2 checks, 39 exceptions');
+    // A check's categories counted by their check, not as "forms" (2026-11-30).
+    expect(axisListSummary(AXIS_LIST)).toBe('35 subjects, 14 settings and 2 checks (4 categories), 39 exceptions');
     // Each exception names a clutter subject and a keep setting of the list.
     const byId = new Map(AXIS_LIST.categories.map((c) => [c.id, c]));
     expect(AXIS_LIST.exceptions.every((e) => byId.get(e.subject)?.axis === 'subject' && byId.get(e.setting)?.axis === 'setting' && byId.get(e.setting)?.verdict === 'keep')).toBe(true);
@@ -353,11 +382,6 @@ describe('form: screenshots, decided on their own', () => {
     const selfieShot = match(v(0.7, 0.3, 0.6, 0.7, 0.58));
     expect(axisOutcome(selfieShot, list, []).verdict).toBe('keep');
     expect(checkOutcome(selfieShot, list, 'Screenshots').verdict).toBe('clutter');
-    // Unless the checks don't offer alone (2026-11-28): then People's keeping it stops Screenshots too.
-    const deferring = match(v(0.7, 0.3, 0.6, 0.7, 0.58), { ...settings, checksAlone: false });
-    expect(checkOutcome(deferring, list, 'Screenshots')).toEqual({ verdict: 'none', category: 3, reason: 'Screenshots, but People keeps it' });
-    // A screenshot whose content is clutter is still offered.
-    expect(checkOutcome(match(v(0.3, 0.7, 0.6, 0.7, 0.58), { ...settings, checksAlone: false }), list, 'Screenshots').verdict).toBe('clutter');
     // Its outcome says what happens to it: offered, by its check, not "Kept".
     const breakdownOf = (row: Float32Array, s = settings) => axisBreakdown(row, formScored, free(formScored), s, [], 2).outcome;
     expect(breakdownOf(v(0.7, 0.3, 0.6, 0.7, 0.58))).toBe('Offered by its check: Screenshots · subject and setting: People keeps');
@@ -722,8 +746,13 @@ describe("the page's saved settings, one set per scoring", () => {
     // The evened-out ones start as shipped (plain until 2026-11-26, when the page's were shipped).
     // Trips came later (2026-11-26): off, with the rules to start with. The votes a pool counts (2026-11-27): the 3 it always was.
     // Directions taken out (2026-11-28): none.
-    expect(tuning).toEqual({ scoring: 'raw', settings: { raw: { ...old, pooling: 0, pooledVotes: 3, pooledRuns: false, poolKeepers: true, keepersCloseBehind: true, checksAlone: true, trips: STARTING_TRIP_SETTINGS, tripRules: STARTING_TRIP_RULES.raw, removed: [], faces: FACE_VOTE_OFF }, evened: STARTING_AXIS_SETTINGS.evened } });
+    expect(tuning).toEqual({ scoring: 'raw', settings: { raw: { ...old, pooling: 0, pooledVotes: 3, pooledRuns: false, poolKeepers: true, keepersCloseBehind: true, trips: STARTING_TRIP_SETTINGS, tripRules: STARTING_TRIP_RULES.raw, removed: [], faces: FACE_VOTE_OFF }, evened: STARTING_AXIS_SETTINGS.evened } });
     expect(notes).toEqual(['The settings were saved before evening out came to subject and setting: they are the raw settings now, and the evened-out ones start afresh.']);
+    // Saved with the checks not offering alone, a switch removed 2026-11-30: they offer on their own again, and it says so.
+    const off = { scoring: 'raw', settings: { raw: { ...STARTING_AXIS_SETTINGS.raw, checksAlone: false }, evened: STARTING_AXIS_SETTINGS.evened } };
+    const read = readAxisTuning(JSON.stringify(off), AXIS_LIST.categories);
+    expect(read.tuning.settings.raw).not.toHaveProperty('checksAlone');
+    expect(read.notes).toContain('The raw checks offer on their own again: the switch is gone (2026-11-30), as off it gutted Screenshots.');
     // Saved with a number of votes: kept; one that can't be: refused.
     const saved = { scoring: 'raw', settings: { raw: { ...STARTING_AXIS_SETTINGS.raw, pooledVotes: 5 }, evened: STARTING_AXIS_SETTINGS.evened } };
     expect(readAxisTuning(JSON.stringify(saved), AXIS_LIST.categories).tuning.settings.raw.pooledVotes).toBe(5);
@@ -752,7 +781,7 @@ describe("the page's saved settings, one set per scoring", () => {
   });
 
   it('reads the face vote, off when saved before it came, and refuses one it cannot use', () => {
-    const vote = { weight: 1.5, fullAt: 0.06, minCertainty: 0.9, minSize: 0.02, maxCut: 0.2, minFacing: 0.4 };
+    const vote = { weight: 1.5, fullAt: 0.06, minCertainty: 0.9, minSize: 0.02, maxCut: 0.2, minFacing: 0.4, notAgainst: ['repairs'] };
     const saved = (raw: unknown, evened: unknown = FACE_VOTE_OFF) => JSON.stringify({ scoring: 'raw', settings: { raw: { ...STARTING_AXIS_SETTINGS.raw, faces: raw }, evened: { ...STARTING_AXIS_SETTINGS.evened, faces: evened } } });
     expect(readAxisTuning(saved(vote), list).tuning.settings.raw.faces).toEqual(vote);
     expect(STARTING_AXIS_SETTINGS.raw.faces).toEqual(FACE_VOTE_OFF);
@@ -765,6 +794,13 @@ describe("the page's saved settings, one set per scoring", () => {
     // A vote saved before the minimum facing came counts faces turned any way.
     const { minFacing: _, ...older } = vote;
     expect(readAxisTuning(saved(older), list).tuning.settings.raw.faces).toEqual({ ...vote, minFacing: 0 });
+    // Saved before what it doesn't count against came (2026-11-29): it counts against everything; an id no longer in the list is dropped, and said.
+    const { notAgainst: __, ...unlisted } = vote;
+    expect(readAxisTuning(saved(unlisted), list).tuning.settings.raw.faces).toEqual({ ...vote, notAgainst: [] });
+    const gone = readAxisTuning(saved({ ...vote, notAgainst: ['repairs', 'nothing'] }), list);
+    expect(gone.tuning.settings.raw.faces.notAgainst).toEqual(['repairs']);
+    expect(gone.notes).toContain("Dropped “nothing” from what the raw face vote doesn't count against, no longer in the list.");
+    expect(() => readAxisTuning(saved({ ...vote, notAgainst: 'repairs' }), list)).toThrow('must be a list of ids');
     expect(() => readAxisTuning(saved({ ...vote, minFacing: 1.5 }), list)).toThrow('minimum facing must be from 0 to 1');
     expect(() => readAxisTuning(saved({ ...vote, weight: -1 }), list)).toThrow('weight must be from 0 to 5');
     expect(() => readAxisTuning(saved(FACE_VOTE_OFF, vote), list)).toThrow('The face vote works on raw scores only');
@@ -861,7 +897,7 @@ describe('editing subjects and settings', () => {
     expect(list.find((c) => c.id === 'repairs')).toMatchObject({ axis: 'form', check: 'Poor quality' });
     // Only forms carry a check.
     expect(list.find((c) => c.id === 'products')).not.toHaveProperty('check');
-    expect(listChanges(withForms, list)).toEqual(['Repairs is now a form in the Poor quality check', 'Added form Night (neutral) in the Poor quality check']);
+    expect(listChanges(withForms, list)).toEqual(['Repairs is now in the Poor quality check', 'Added Night (neutral) in the Poor quality check']);
     expect(listChanges(withForms, listOf(setCheck(draftOf(withForms), 'photos', 'Other')).list)).toEqual(['Photos is now in the Other check']);
     expect(isShipped(listOf(setCheck(draftOf(withForms), 'photos', 'Other')).list, withForms)).toBe(false);
     // A check with no name is named at Save; only a form can be put in a check.

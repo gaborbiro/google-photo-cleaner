@@ -34,14 +34,10 @@ export interface PhotoLabel {
   kind: string | null;
   /**
    * Drawn at random from the whole library ([randomSample]), not picked for being a close call: these
-   * alone show the library's precision and recall ([labelMetrics]). Absent on labels from the mixed sample.
+   * alone show the library's precision and recall ([labelMetrics]). Worked out from the label book's draw
+   * ([labelsOf] in labelBook.ts), whichever screen gave the answer.
    */
   random?: true;
-  /**
-   * Answered again in "Review my random labels" ([reviewQueue]), so the review can stop and pick up where it
-   * left off (2026-11-25: the way the labeller answers had changed since the first labels). Only on random labels.
-   */
-  reviewed?: true;
   /**
    * Not given here but copied from a near-duplicate's label ([withDuplicates]): worked out each time, never
    * kept, so it follows the label it came from. Never random.
@@ -166,22 +162,31 @@ export function kindChoices(answer: 'keep' | 'clutter', guesses: readonly string
   return [...side.map((k, i) => ({ kind: k.id, label: k.label, key: KIND_KEYS[i] ?? '' })), { kind: OTHER_KIND, label: 'Other: kind missing', key: 'o' }];
 }
 
-/** Labels as kept ([saveLabels]); refused with the reason when they can't be read, so none are lost silently. */
-export function readLabels(text: string | null): Labels {
+/**
+ * A label as kept before the label book (until 2026-11-28, `dev-clutter-labels`): [reviewed] when answered again in
+ * "Review my random labels", which only random labels were.
+ */
+export type KeptLabel = PhotoLabel & { reviewed?: true };
+
+/**
+ * Labels as kept before the label book ([saveLabels]), read once to move them into it; refused with the reason when
+ * they can't be read, so none are lost silently.
+ */
+export function readLabels(text: string | null): Record<string, KeptLabel> {
   if (text === null) return {};
   const saved = JSON.parse(text) as unknown;
   if (typeof saved !== 'object' || saved === null || Array.isArray(saved)) throw new Error('The labels kept aren’t a set of labels');
   for (const [key, label] of Object.entries(saved as Record<string, unknown>)) {
-    const l = label as Partial<PhotoLabel> | null;
+    const l = label as Partial<KeptLabel> | null;
     if (typeof l !== 'object' || l === null || (l.verdict !== 'keep' && l.verdict !== 'clutter' && l.verdict !== 'unsure' && l.verdict !== 'taste') || !(l.kind === null || typeof l.kind === 'string')) throw new Error(`A label kept can’t be read (${key.slice(0, 6)}…)`);
     if ((l.verdict === 'unsure' || l.verdict === 'taste') && l.kind !== null) throw new Error('A label kept gives a kind to a photo labelled unsure or taste');
     if (l.random !== undefined && l.random !== true) throw new Error(`A label kept can’t be read (${key.slice(0, 6)}…)`);
     if (l.reviewed !== undefined && (l.reviewed !== true || l.random !== true)) throw new Error(`A label kept can’t be read (${key.slice(0, 6)}…)`);
   }
-  return saved as Labels;
+  return saved as Record<string, KeptLabel>;
 }
 
-export function saveLabels(labels: Labels): string {
+export function saveLabels(labels: Record<string, KeptLabel>): string {
   return JSON.stringify(labels);
 }
 
@@ -373,24 +378,6 @@ export function faceLabelPhotos(matches: AxisMatch[], categories: readonly AxisC
   return shuffled(chosen, random(hash(seed))).slice(0, size);
 }
 
-/**
- * The photos to label again, in library order (2026-11-23, once the neutral subjects became kinds): those
- * labelled unsure or taste, which count for nothing and were mostly neutral things that now have a kind; and
- * clutter with no kind that no category offers, where the kind is what says which category should have found
- * it. Only photos that may be trashed.
- */
-export function labelAgainQueue(matches: AxisMatch[], categories: readonly AxisCategory[], exceptions: readonly PairException[], photos: Map<string, ClutterPhoto>, labels: Labels): string[] {
-  return matches
-    .filter((m) => {
-      const label = labels[m.mediaKey];
-      const photo = photos.get(m.mediaKey);
-      if (!label || !photo || !photo.eligible || photo.approved) return false;
-      if (label.verdict === 'unsure' || label.verdict === 'taste') return true;
-      return label.verdict === 'clutter' && label.kind === null && offeredIn(m, categories, exceptions).length === 0;
-    })
-    .map((m) => m.mediaKey);
-}
-
 /** The suggestions [matches] make, scored against [labels]: per category, what it offers rightly, harmlessly and wrongly, and what it misses. */
 export function scoreLabels(matches: AxisMatch[], categories: readonly AxisCategory[], exceptions: readonly PairException[], photos: Map<string, ClutterPhoto>, labels: Labels): LabelScores {
   const clutterIds = categories.filter((c) => c.verdict === 'clutter');
@@ -452,69 +439,6 @@ export function randomSample(matches: AxisMatch[], photos: Map<string, ClutterPh
   return { queue: drawn.filter((k) => labels[k] === undefined), reused: drawn.filter((k) => labels[k] !== undefined) };
 }
 
-/**
- * The random labels to answer again, in library order: those not yet reviewed ([PhotoLabel.reviewed]), only
- * photos that may be trashed (the others count for nothing). Each comes with its earlier answer shown.
- */
-export function reviewQueue(matches: AxisMatch[], photos: Map<string, ClutterPhoto>, labels: Labels): { queue: string[]; button: string } {
-  const random = matches.filter((m) => {
-    const photo = photos.get(m.mediaKey);
-    return labels[m.mediaKey]?.random === true && photo !== undefined && photo.eligible && !photo.approved;
-  });
-  const queue = random.filter((m) => labels[m.mediaKey]!.reviewed !== true).map((m) => m.mediaKey);
-  const n = (x: number) => x.toLocaleString();
-  const button = queue.length === 0 ? `Review my random labels (all ${n(random.length)} reviewed)` : `Review my random labels (${n(queue.length)} of ${n(random.length)} left)…`;
-  return { queue, button };
-}
-
-/**
- * The labels with the review started over: every answer kept, none marked reviewed, so each random label
- * comes back (2026-11-25: halfway through, the labeller's idea of clutter, keep and taste became clearer).
- * Null when nothing is reviewed, so there is nothing to start over.
- */
-export function reviewStartedOver(labels: Labels): Labels | null {
-  if (!Object.values(labels).some((l) => l.reviewed === true)) return null;
-  return Object.fromEntries(Object.entries(labels).map(([k, l]) => {
-    const { reviewed: _, ...rest } = l;
-    return [k, rest];
-  }));
-}
-
-/** One kind's labels to answer again: [kind] and its [queue], and the [option] that names it. */
-export interface KindAgain { kind: string; option: string; queue: string[] }
-
-/**
- * The edge labels (not random) of each kind and verdict, to answer again in library order, only photos that may be
- * trashed (2026-11-26: shop fronts were labelled Signs, clutter, before the labeller settled on unsure for them).
- * Random labels are left to "Review my random labels", which keeps track of what it has seen. Kinds with no
- * such labels are left out; each shows its earlier answer. [categories]: the list the [matches] were made with.
- */
-export function kindAgainChoices(matches: AxisMatch[], photos: Map<string, ClutterPhoto>, labels: Labels, kinds: readonly { id: string; label: string }[], categories: readonly AxisCategory[]): KindAgain[] {
-  // Other too ("kind missing"): food and drink was labelled so before it had categories of its own.
-  // By kind, A to Z (clutter before keep within one).
-  const byName = [...kinds, { id: OTHER_KIND, label: 'Other: kind missing' }].sort((a, b) => a.label.localeCompare(b.label, 'en'));
-  const edge = (m: AxisMatch) => {
-    const label = labels[m.mediaKey];
-    const photo = photos.get(m.mediaKey);
-    return label !== undefined && label.random !== true && photo !== undefined && photo.eligible && !photo.approved;
-  };
-  // Also by the AI's top subject or setting for the photo, whatever the answer (2026-11-26: outfits labelled Keep ·
-  // People, before the rules made them unsure; café interiors): the labelled photos whose best one is that one.
-  const top = (axis: 'subject' | 'setting') => categories.flatMap((c, i) => (c.axis === axis ? [{ c, i }] : [])).sort((a, b) => a.c.label.localeCompare(b.c.label, 'en'));
-  return [
-    ...byName.flatMap((kind) => (['clutter', 'keep'] as const).map((verdict) => {
-      const queue = matches.filter((m) => edge(m) && labels[m.mediaKey]!.verdict === verdict && labels[m.mediaKey]!.kind === kind.id).map((m) => m.mediaKey);
-      return { kind: `${verdict}:${kind.id}`, option: `${verdict === 'clutter' ? 'Clutter' : 'Keep'} · ${kind.label} (${queue.length.toLocaleString()})`, queue };
-    })),
-    ...(['subject', 'setting'] as const).flatMap((axis) => top(axis).map(({ c, i }) => {
-      const queue = matches.filter((m) => edge(m) && m[axis].best === i).map((m) => m.mediaKey);
-      return { kind: `top:${c.id}`, option: `Top ${axis} · ${c.label} (${queue.length.toLocaleString()})`, queue };
-    })),
-  ]
-    .filter((c) => c.queue.length > 0)
-;
-}
-
 /** The user's answer for one photo of a blind sample, by its number on the sheets; no photo key. */
 export interface BlindAnswer { number: number; verdict: PhotoLabel['verdict']; kind: string | null; random: boolean; offered: string[] }
 
@@ -558,14 +482,22 @@ export interface BlindEdit {
   kind: string | null;
 }
 
+/** A photo's new answer from a blind draw's [BlindEdit], by its key. */
+export interface KeyedAnswer {
+  key: string;
+  verdict: 'keep' | 'clutter' | 'unsure';
+  kind: string | null;
+}
+
 /**
- * [labels] with the photos of a blind draw ([keys], numbered from 1) answered as [edits] say, for the user who asked the
- * agent to: random and reviewed stay as they were, with [extra] added (random, for the agent's labels of a random draw). Refused, changing nothing, when a number isn't in the draw or a kind
- * can't go with its verdict (unsure has none; keep and clutter take one of their side's kinds, Other or none).
+ * The photos of a blind draw ([keys], numbered from 1) answered as [edits] say, by key, to go into the label book
+ * (the user's, when they asked the agent to relabel; the agent's own). Refused, changing nothing, when a number isn't
+ * in the draw or a kind can't go with its verdict (unsure has none; keep and clutter take one of their side's kinds,
+ * Other or none).
  */
-export function relabelBlind(keys: readonly string[], edits: readonly BlindEdit[], labels: Labels, categories: readonly AxisCategory[], extra: Partial<PhotoLabel> = {}): { labels: Labels } | { problem: string } {
+export function relabelBlind(keys: readonly string[], edits: readonly BlindEdit[], categories: readonly AxisCategory[]): { answers: KeyedAnswer[] } | { problem: string } {
   const problems: string[] = [];
-  const next = { ...labels };
+  const answers: KeyedAnswer[] = [];
   for (const e of edits) {
     const key = keys[e.number - 1];
     if (!Number.isInteger(e.number) || key === undefined) {
@@ -577,10 +509,9 @@ export function relabelBlind(keys: readonly string[], edits: readonly BlindEdit[
       problems.push(`#${e.number}: "${e.kind}" isn't a kind for ${e.verdict}.`);
       continue;
     }
-    const old = labels[key];
-    next[key] = { ...(old ?? {}), ...extra, verdict: e.verdict, kind: e.kind };
+    answers.push({ key, verdict: e.verdict, kind: e.kind });
   }
-  return problems.length > 0 ? { problem: problems.join(' ') } : { labels: next };
+  return problems.length > 0 ? { problem: problems.join(' ') } : { answers };
 }
 
 /** How many blind draws the page remembers ([rememberBlindDraw]), the latest kept. */
@@ -658,11 +589,6 @@ function hash(text: string): number {
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
   return h >>> 0;
-}
-
-/** A label answered in the review: random and reviewed. */
-export function reviewedLabel(label: PhotoLabel): PhotoLabel {
-  return { ...label, random: true, reviewed: true };
 }
 
 /** How many random photos "Label random photos…" offers at a time. */

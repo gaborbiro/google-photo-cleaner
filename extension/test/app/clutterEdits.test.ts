@@ -10,6 +10,7 @@ import {
   isShipped,
   withCardSettings,
   listChanges,
+  readAxisList,
   listOf,
   moveDescription,
   removeCategory,
@@ -17,6 +18,7 @@ import {
   renameCategory,
   rewordDescription,
   setVerdict,
+  setNeedsFace,
   settingsForList,
   tuningEdits,
   weightEdits,
@@ -86,6 +88,23 @@ describe('editing the list of subjects and settings', () => {
     ]);
     expect(() => removeCategory(draft, 'gone')).toThrow('No category gone');
     expect(() => removeDescription(draft, 'people', 9)).toThrow('No description 9 in People');
+  });
+
+  it('makes a category need a face, says so, keeps it through saving, and refuses anything else for it (2026-11-29)', () => {
+    let draft = draftOf(list);
+    expect(draft.every((c) => c.needsFace === false)).toBe(true);
+    draft = setNeedsFace(draft, 'people', true);
+    const saved = listOf(draft).list;
+    expect(saved.find((c) => c.id === 'people')!.needsFace).toBe(true);
+    expect(saved.find((c) => c.id === 'memes')!).not.toHaveProperty('needsFace');
+    expect(listChanges(list, saved)).toEqual(['People now needs a face']);
+    expect(listChanges(saved, list)).toEqual(['People no longer needs a face']);
+    expect(isShipped(saved, list)).toBe(false);
+    expect(draftOf(saved).find((c) => c.id === 'people')!.needsFace).toBe(true);
+    const shipped = { categories: list, exceptions: [] };
+    expect(readAxisList(JSON.stringify({ categories: saved, exceptions: [] }), shipped).list.categories).toEqual(saved);
+    const bad = saved.map((c) => (c.id === 'people' ? { ...c, needsFace: 'yes' } : c));
+    expect(readAxisList(JSON.stringify({ categories: bad, exceptions: [] }), shipped).notes[0]).toContain('isn’t a list of subjects and settings');
   });
 
   it('names what must be put right before saving, and puts nothing right itself', () => {
@@ -188,9 +207,9 @@ describe('the Settings card, saved before it counts', () => {
     const keepers = tuning('raw', { ...raw, poolKeepers: false });
     expect(tuningEdits(tuning('raw'), keepers)).toEqual(['Raw scores: pooling keepers close behind off (was on)']);
     expect(withCardSettings(tuning('raw'), keepers).settings.raw.poolKeepers).toBe(false);
-    const votes = tuning('raw', { ...raw, keepersCloseBehind: false, checksAlone: false });
-    expect(tuningEdits(tuning('raw'), votes)).toEqual(['Raw scores: keepers close behind keep it off (was on)', 'Raw scores: checks offer on their own off (was on)']);
-    expect(withCardSettings(tuning('raw'), votes).settings.raw).toMatchObject({ keepersCloseBehind: false, checksAlone: false });
+    const votes = tuning('raw', { ...raw, keepersCloseBehind: false });
+    expect(tuningEdits(tuning('raw'), votes)).toEqual(['Raw scores: keepers close behind keep it off (was on)']);
+    expect(withCardSettings(tuning('raw'), votes).settings.raw).toMatchObject({ keepersCloseBehind: false });
   });
 
   it('says what is taken out of every fingerprint, and the card keeps it as applied (only the lab sets it)', () => {

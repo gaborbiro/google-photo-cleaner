@@ -459,6 +459,9 @@ p.clutter-results-part-waiting { font-size: 18px; font-weight: 650; }
 .clutter-edit-description input[type="text"], .clutter-add input[type="text"] { flex: 1 1 260px; min-width: 0; }
 /* Buffs: under a photo opened large, and what one changes, in a popup that scrolls. */
 .clutter-buffs { align-items: center; }
+/* Your label under a photo opened large (Results, Review labels), and Review labels' filters (2026-11-28). */
+.clutter-zoom-label { align-items: center; }
+.clutter-review-filters select { max-width: 18rem; }
 .clutter-popup { position: fixed; inset: 0; z-index: 110; background: #00000099; display: flex; align-items: center; justify-content: center; padding: var(--space-6); }
 .clutter-popup-box { width: min(1200px, 100%); max-height: 100%; overflow-y: auto; margin: 0; }
 .clutter-popup-photos { margin-top: var(--space-4); }
@@ -605,6 +608,35 @@ button.clutter-answer.clutter { border: 2px solid var(--pc-trash); }
 .clutter-viewer-scores .clutter-card-scoring + .clutter-card-scoring.clutter-card-joined { margin-top: 4px; padding-top: 0; border-top: none; }
 /* A title of several lines (an outcome, a side's name and its scoring) breaks where it says, at the usual line height (2026-11-27). */
 .clutter-card-title.clutter-card-side { white-space: pre-line; }
+/* The Settings panel in groups (2026-11-30): a title with its "i", then one control to a line, labels and fields in columns. */
+.settings-group { padding-top: var(--space-3); border-top: 1px solid var(--pc-border); }
+.settings-group > h3 { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-2); font-size: 15px; font-weight: 650; }
+.settings-group > .clutter-info-text { margin: 0 0 var(--space-2); }
+.settings-fields { display: grid; grid-template-columns: max-content max-content; gap: var(--space-2) var(--space-4); align-items: center; }
+.settings-field { display: contents; }
+.settings-field input[type='number'] { width: 8em; }
+.settings-check, .settings-wide { grid-column: 1 / -1; }
+.settings-check { display: flex; align-items: center; gap: var(--space-2); }
+.settings-wide > p { margin: 0; }
+.settings-subhead { font-weight: 600; margin: var(--space-2) 0 var(--space-1); }
+.settings-choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--space-1) var(--space-4); }
+.settings-table { border-collapse: collapse; }
+.settings-table th, .settings-table td { padding: 2px var(--space-4) 2px 0; text-align: left; font-weight: 400; border-bottom: none; }
+.settings-table thead th { color: var(--pc-muted); font-size: 13px; }
+.settings-table input[type='number'] { width: 8em; }
+/* An explanation behind a small round "i" (2026-11-30). */
+.clutter-info { margin: 2px 0 var(--space-2); }
+.clutter-info-button { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 22px; height: 22px; min-height: 0; padding: 0; border-radius: 50%; font: italic 650 13px/1 Georgia, serif; color: var(--pc-muted); }
+.clutter-info-button.open { color: var(--pc-text); border-color: var(--pc-text); }
+.clutter-info-text { margin: var(--space-1) 0 0; max-width: 72ch; }
+.clutter-info-text ul { margin: var(--space-1) 0; padding-left: var(--space-5); }
+.clutter-intro-text { margin-top: var(--space-2); max-width: 90ch; }
+.clutter-intro-text ul { margin: var(--space-1) 0; padding-left: var(--space-5); }
+/* Beside buttons on a line: the "i" stays beside them, its text opens on a line of its own under them, from the left (2026-11-30). */
+.row > .clutter-info, .buttons > .clutter-info { display: contents; }
+/* No width limit here: with one, the text fit beside the buttons instead of under them. */
+.row > .clutter-info > .clutter-info-text, .buttons > .clutter-info > .clutter-info-text { flex-basis: 100%; max-width: none; }
+summary .clutter-info-button { vertical-align: middle; margin-left: var(--space-1); }
 /* The ↓ between a side before and after a change, centred under both (2026-11-27). */
 .clutter-card-title.clutter-card-arrow { text-align: center; }
 .clutter-card table { border-collapse: collapse; margin-bottom: 6px; }

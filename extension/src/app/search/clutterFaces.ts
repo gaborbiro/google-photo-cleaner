@@ -20,6 +20,11 @@ export interface FaceVote {
   maxCut: number;
   /** How much a face must look at the camera ([facing], 0–1) to count: 0 counts profiles too (2026-11-29). */
   minFacing: number;
+  /**
+   * Clutter categories (ids) whose photos carry faces, an ID card's or a TV's (2026-11-29): with one of them the best
+   * subject without the face, the face doesn't vote, so a face on a driving licence can't keep it.
+   */
+  notAgainst: string[];
 }
 
 /**
@@ -27,7 +32,7 @@ export interface FaceVote {
  * and a hand, were 0.6–0.8), 1% of the photo (smaller: mostly faces on screens and cards, or far away), at most 30%
  * cut off, the whole vote from 5% (a selfie is 10–30%), and faces turned any way (a profile is still a person).
  */
-export const FACE_VOTE_OFF: FaceVote = { weight: 0, fullAt: 0.05, minCertainty: 0.85, minSize: 0.01, maxCut: 0.3, minFacing: 0 };
+export const FACE_VOTE_OFF: FaceVote = { weight: 0, fullAt: 0.05, minCertainty: 0.85, minSize: 0.01, maxCut: 0.3, minFacing: 0, notAgainst: [] };
 
 /** The category a face votes for: the People subject. */
 export const FACE_CATEGORY = 'people';
@@ -46,14 +51,16 @@ export function faceVoteProblem(vote: unknown): string | null {
   // Left out: a vote saved before it came, which counts faces turned any way.
   if (v.minFacing !== undefined && !share(v.minFacing)) return 'the face vote’s minimum facing must be from 0 to 1';
   if (!share(v.fullAt) || (v.fullAt as number) < (v.minSize as number)) return 'the face vote’s size for the whole vote must be from its minimum size to 1';
+  // Left out: a vote saved before it came, which votes against every category.
+  if (v.notAgainst !== undefined && !(Array.isArray(v.notAgainst) && v.notAgainst.every((id) => typeof id === 'string'))) return 'the categories the face vote doesn’t count against must be a list of ids';
   return null;
 }
 
-/** "weight 1, whole at 5%, at least 0.85 sure, 1% of the photo, 30% cut off" (and ", facing at least 50%" when set), or "off". */
+/** "weight 1, whole at 5%, at least 0.85 sure, 1% of the photo, 30% cut off" (and ", facing at least 50%", ", not against cards" when set), or "off". */
 export function faceVoteLine(vote: FaceVote): string {
   if (vote.weight === 0) return 'off';
   const pct = (x: number) => `${+(x * 100).toFixed(2)}%`;
-  return `weight ${vote.weight}, whole at ${pct(vote.fullAt)}, at least ${vote.minCertainty} sure, ${pct(vote.minSize)} of the photo, ${pct(vote.maxCut)} cut off${vote.minFacing > 0 ? `, facing at least ${pct(vote.minFacing)}` : ''}`;
+  return `weight ${vote.weight}, whole at ${pct(vote.fullAt)}, at least ${vote.minCertainty} sure, ${pct(vote.minSize)} of the photo, ${pct(vote.maxCut)} cut off${vote.minFacing > 0 ? `, facing at least ${pct(vote.minFacing)}` : ''}${vote.notAgainst.length > 0 ? `, not against ${vote.notAgainst.join(', ')}` : ''}`;
 }
 
 /** The line beside "Find faces in every photo": how many photos the face model has looked at, and how far it is. */
@@ -101,6 +108,14 @@ export function faceStrength(faces: readonly Face[], vote: FaceVote): number | n
     if (strength !== null && (best === null || strength > best)) best = strength;
   }
   return best;
+}
+
+/**
+ * Whether a photo has a face that counts with [vote]'s checks (certainty, size, cut off, facing), for the categories
+ * that need one ([AxisCategory.needsFace]); null when the face model hasn't looked at it ([faces] null or left out).
+ */
+export function facedOf(faces: readonly Face[] | null | undefined, vote: FaceVote): boolean | null {
+  return faces === null || faces === undefined ? null : faceStrength(faces, vote) !== null;
 }
 
 /** [faceStrength] of one face: null when it doesn't count. */

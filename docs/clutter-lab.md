@@ -73,21 +73,36 @@ the scores and the edges, and the samples skip them and ask one photo of each mo
 photo drawn at random that has a copy keeps it as its own, now random. The page says how many are copied
 next to the labels' line.
 
-**Review my random labels…** (2026-11-25) goes through the random labels again in library order, each with its
-earlier answer marked, and remembers where it stopped (`reviewQueue`); **Start the review over** keeps every answer
-and brings them all back (`reviewStartedOver`). Under Keep, the keep settings (Adventures and events,
-Occasions…) are kinds too (`isLabelKind`): what should have kept a photo is sometimes where it was.
+**The label book** (2026-11-28, `search/labelBook.ts`, in the browser as `dev-clutter-label-book`): every
+labeller's answers in one place, yours (`you`) and the agent's (`agent`), one answer per photo per labeller. The
+latest answer is the one that holds, from whichever screen gave it: the idea of clutter changes over time. Each
+answer keeps where it was given (Label edges and misses, Label random photos, Review labels, Results, the lab
+folder) and when. Which photos were drawn at random is kept apart, per labeller, as how a photo was chosen, not
+what was said about it: a photo drawn at random and answered again later, anywhere, stays random, and its newer
+answer counts in the random scores. One labeller's answers never touch another's; the lab compares them (`both`).
+The labels kept before the book (`dev-clutter-labels`, `dev-clutter-agent-labels`) were carried over whole the
+first time the page opened, with no date (none was kept); where each was given is told from its marks: answered in
+the old Review my random labels → Review labels, otherwise random → Label random photos, the rest → Label edges and
+misses. The old keys are left as they were. Under Keep, the keep settings (Adventures and events, Occasions…) are
+kinds too (`isLabelKind`): what should have kept a photo is sometimes where it was.
 
-**Label these again…** (2026-11-26), beside a list of kinds such as "Clutter · Signs and timetables (40)", goes
-through the edge labels (not random) of that kind and verdict again, each with its earlier answer marked
-(`kindAgainChoices`): shop fronts had been labelled Signs before they became unsure. The list is A to Z by
-kind, with Other: kind missing among them. After the kinds, **Top subject · Clothes and looks** and **Top setting · …**
-bring back the edge labels whose best subject or setting (the AI's view) is that one, whatever the answer
-(outfits labelled Keep · People; café interiors).
+**In Results** (2026-11-28): a photo opened large, in a category's samples or in the tab of all its finds, has
+**Keep. Don't offer**, **Clutter. Fine to offer** and **Unsure**, which save your answer there and then (with the
+kind given before when the answer is the same; none otherwise), and **Clear my label**. Beside them, your label
+(or the near-duplicate's it takes) and the agent's. Labelling a keeper found among a category's photos is the
+point: it counts in all labels' precision at once, and in the random ones' when the photo was drawn at random.
 
-**Label again: unsure or missing a kind…** asks again about photos labelled unsure or taste, and clutter with
-no kind that no category offers (`labelAgainQueue`), the old answer ringed; a random photo stays random when
-labelled again.
+**Review labels** (2026-11-28, `search/labelReview.ts`), folded in the Labelling lab, finds answers again by
+filters: whose (yours or the agent's), how the photo was drawn (at random or not), where it was answered, on which
+day (in this computer's time zone; "no date" for those carried over), the answer, the kind (or none given), whether
+the list offers it now, and the AI's top subject or setting. They are shown in a grid, each with its answer under
+it (the first 200, then Show all); opened large, they can be answered as in Results. **Copies** shows instead the
+moments whose labels near-duplicates take, the labelled photos first, then the copies. **Go through these one at
+a time…** asks each again on the labelling screen, its earlier answer marked; your answers are saved as yours, also
+when going through the agent's. The go-through is remembered (`dev-clutter-review-run`): **Carry on…** brings back
+its photos you haven't answered since it started. It replaces Review my random labels (drawn at random), Label these
+again (a kind and answer, or a top subject or setting) and Label again: unsure or missing a kind (unsure, taste,
+and clutter with no kind not offered now).
 
 **Simple mode**, a switch at the top of the answers, off by default, for anyone: the answer alone, **Space**
 keep, **Delete** clutter, **U** unsure, and the AI's guess at the kind in small type as a hint. Precision,
@@ -97,12 +112,11 @@ and to decide first whether they'd mind the photo being offered for the trash. K
 
 The sample (`labelSample` in `clutterLabels.ts`): each clutter category's riskiest 8 and just missed 6, 40
 photos that are "neither", and 150 from the whole library (what shows clutter missed altogether), only
-photos that may be trashed, shuffled, none labelled already. The labels stay in the browser
-(`dev-clutter-labels`).
+photos that may be trashed, shuffled, none labelled already. The labels stay in the browser, in the label book.
 
 **Label random photos…** draws 100 photos at a time at random from the whole library (only photos that may be
-trashed) and marks their labels `random`; a drawn photo labelled before in the sample above keeps its verdict
-and is marked random too, so the close calls aren't left out. The mixed sample is for finding mistakes fast;
+trashed) and adds them to your random draw once answered; a drawn photo labelled before in the sample above keeps its
+answer and joins the draw too, so the close calls aren't left out. The mixed sample is for finding mistakes fast;
 the random labels alone measure the library: **precision** (of the labelled photos offered, the share that is
 clutter) and **recall** (of the labelled clutter, the share offered), shown in the labels line on the page.
 Both are for the whole list, not per category (per category: right, another kind, wrong and missed, in Copy
@@ -164,12 +178,12 @@ folder `lab/<id>/` already has a `result.json` is done and is not run again.
   model, which takes a while the first time.
 - `scoring` (optional): `raw` or `evened`; the settings below are that scoring's.
 - `settings` (optional): fields of `AxisSettings` to replace (`subject`, `setting`, `form`, `margins`,
-  `categoryWeights`, `descriptionWeights`, `pooling`, `pooledVotes` (how many of a pool's votes count, 1 to 20; 3 to start with), `pooledRuns` (true: a pool counts only its run, down to the first description of another verdict), `poolKeepers` (false: a keeper close behind is judged by its best description alone, not pooled), `keepersCloseBehind` (false: only a keeper that leads keeps a photo), `checksAlone` (false: a keeper of the subject or setting stops the checks too), `removed` (raw scores only, 2026-11-28: leans
+  `categoryWeights`, `descriptionWeights`, `pooling`, `pooledVotes` (how many of a pool's votes count, 1 to 20; 3 to start with), `pooledRuns` (true: a pool counts only its run, down to the first description of another verdict), `poolKeepers` (false: a keeper close behind is judged by its best description alone, not pooled), `keepersCloseBehind` (false: only a keeper that leads keeps a photo), `removed` (raw scores only, 2026-11-28: leans
   taken out of every photo's fingerprint before it is scored, `[{ "label": "Writing", "toward": ["a photo with writing on it"],
   "away": ["a photo"], "strength": 1 }]`: the direction from the average of `away`'s descriptions to `toward`'s, taken out by
   `strength` from 0 to 1, so writing in the background stops pulling a photo to Signs or Products; `search/clutter.ts`
   `withoutDirections`), `faces` (raw scores only, 2026-11-29: the face vote, `{ "weight": 1, "fullAt": 0.05,
-  "minCertainty": 0.85, "minSize": 0.01, "maxCut": 0.3, "minFacing": 0 }`, weight 0 off: a face the face model finds that is sure,
+  "minCertainty": 0.85, "minSize": 0.01, "maxCut": 0.3, "minFacing": 0, "notAgainst": [] }`, weight 0 off; `notAgainst`, clutter categories whose photos carry faces (`cards`, `screens`): when one is the best subject without the face, the face doesn't vote; a face the face model finds that is sure,
   large, whole and facing the camera enough (`minFacing` 0–1, 1 straight on, 0 a profile; left out, 0) counts as one more description of People, scored from People's typical score in the library (the median of each
   photo's best) up to its strongest (99th percentile) by the face's size up to `fullAt`, a little less when barely sure, cut off
   or turned away, times `weight`; `search/clutterFaces.ts`)); a field replaces the whole of it.
@@ -187,8 +201,8 @@ folder `lab/<id>/` already has a `result.json` is done and is not run again.
   key. The agent writes its own labels down before it opens that file. The page keeps the photos of its last
   10 draws in the browser (never in `lab/`), so their numbers keep naming the same photos.
 - `relabel` (optional): `{ "from": "<a blind request's id>", "labels": [{ "number": 3, "verdict": "unsure",
-  "kind": null }, …] }` saves new answers for that draw's photos, by number, as the user's labels (random and
-  reviewed kept). Only when the user asks the agent to relabel them. `kind` is a category id of the verdict's side,
+  "kind": null }, …] }` saves new answers for that draw's photos, by number, as the user's latest answers, given in the lab folder (a photo drawn at random stays so).
+  Only when the user asks the agent to relabel them. `kind` is a category id of the verdict's side,
   `"other"`, or null; unsure has none. A draw from before the page kept them is drawn again, and used only when all
   its answers match `blind-answers.json`; otherwise, or for a number or kind that doesn't fit, it is refused and
   nothing changes. The scores in its result are from before.
@@ -201,8 +215,8 @@ folder `lab/<id>/` already has a `result.json` is done and is not run again.
   and recall; `edge` is each clutter category's and form's 24 riskiest and its just missed, where tuning
   happens. The page keeps the draw in the browser, like a blind one.
 - `agentLabel` (optional): `{ "from": "<a draw's id>", "labels": [...] }`, as `relabel`, saves the agent's
-  answers by number in a store of its own, apart from the user's labels, which stay the reference. A random
-  draw's answers count as random. The page says how many the agent has labelled.
+  answers by number as the agent's in the label book, never mixed with the user's, which stay the reference. A
+  random draw's photos join the agent's random draw. The page says how many the agent has labelled.
 - `open` (optional): `{ "from": "<a draw's id>", "number": 2 }` opens that photo in Google Photos in a new tab, for
   the user to find it there. A draw is a blind one, the agent's, or a run's label sheets, kept as `<id>-labels`
   (which `relabel` takes too). The key goes only to the browser, never to a file.
@@ -215,6 +229,11 @@ folder `lab/<id>/` already has a `result.json` is done and is not run again.
   gives each number's answer, kind, whether random, the categories that offer it, its best subject and lead, and how
   many faces, the largest one's share of the photo and the surest face's score; no keys. `open` and `zoom` take
   `<id>-facelabels`. The faces found are kept while the page is open, so asking again is quick. Nothing is kept or used.
+- **Needs a face** (2026-11-29): a category in the list can need a face (`"needsFace": true`, the "needs a face" tick
+  box in the editor; People and Children ship with it). In a photo where the face model found no face that passes the
+  face vote's checks (certainty, size, cut off, facing; whatever the vote's weight), it drops out of its side, as if
+  it weren't in the list, and the hover card says so. A photo the face model hasn't looked at yet keeps it, so it
+  does nothing until faces are found (`findFaces`, or "Find faces in every photo").
 - `findFaces` (optional, default false): looks for faces in every photo not looked at yet before measuring, so the face vote
   counts them all (a photo not looked at counts as without a face; the result's notes say how many were). Kept in the page's
   cache (`dev-clutter-cache`, version 2), so it is done once; refused if stopped before the end. Settings has the same as

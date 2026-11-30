@@ -21,6 +21,8 @@ export interface DraftCategory {
   verdict: Verdict;
   /** A form's check ([AxisCategory.check]); null for a subject or setting. Kept while it is moved to another axis and back. */
   check: string | null;
+  /** Whether it counts only with a face in the photo ([AxisCategory.needsFace]). */
+  needsFace: boolean;
   descriptions: DraftDescription[];
 }
 
@@ -28,7 +30,7 @@ export type Draft = DraftCategory[];
 
 /** A draft of [list], to edit. */
 export function draftOf(list: readonly AxisCategory[]): Draft {
-  return list.map((c) => ({ id: c.id, label: c.label, axis: c.axis, verdict: c.verdict, check: c.axis === 'form' ? checkOf(c) : null, descriptions: c.descriptions.map((text) => ({ text, was: text })) }));
+  return list.map((c) => ({ id: c.id, label: c.label, axis: c.axis, verdict: c.verdict, check: c.axis === 'form' ? checkOf(c) : null, needsFace: c.needsFace === true, descriptions: c.descriptions.map((text) => ({ text, was: text })) }));
 }
 
 /** The list a draft makes, and the descriptions reworded in it (the words before → after), so their weights carry over. */
@@ -41,6 +43,7 @@ export function listOf(draft: Draft): { list: AxisCategory[]; renames: Record<st
     axis: c.axis,
     verdict: c.verdict,
     ...(c.axis === 'form' ? { check: (c.check ?? DEFAULT_CHECK).trim() } : {}),
+    ...(c.needsFace ? { needsFace: true as const } : {}),
     descriptions: c.descriptions.map((d) => {
       const text = d.text.trim();
       if (d.was !== null && d.was !== text) renames[d.was] = text;
@@ -165,6 +168,11 @@ export function verdictChoices(axis: Axis, current: Verdict): Verdict[] {
   return allowed.includes(current) ? allowed : [...allowed, current];
 }
 
+/** A draft's category made to count only with a face in the photo, or not ([AxisCategory.needsFace]). */
+export function setNeedsFace(draft: Draft, id: string, needsFace: boolean): Draft {
+  return changed(draft, id, (c) => ({ ...c, needsFace }));
+}
+
 /** A draft's category given [verdict]: clutter, keep or neutral; its kind follows. */
 export function setVerdict(draft: Draft, id: string, verdict: Verdict): Draft {
   return changed(draft, id, (c) => ({ ...c, verdict }));
@@ -179,7 +187,7 @@ export function addAxisCategory(draft: Draft, label: string, axis: Axis, verdict
   const ids = new Set(draft.map((c) => c.id));
   let id = base;
   for (let i = 2; ids.has(id); i++) id = `${base}-${i}`;
-  const category: DraftCategory = { id, label, axis, verdict, check: axis === 'form' ? check?.trim() || firstCheck(draft) : null, descriptions: [] };
+  const category: DraftCategory = { id, label, axis, verdict, check: axis === 'form' ? check?.trim() || firstCheck(draft) : null, needsFace: false, descriptions: [] };
   const last = draft.map((c) => c.axis).lastIndexOf(axis);
   return last < 0 ? [...draft, category] : [...draft.slice(0, last + 1), category, ...draft.slice(last + 1)];
 }
@@ -239,7 +247,7 @@ export function exceptionProblems(draft: Draft, exceptions: readonly PairExcepti
 
 /** Whether [list] is the same as [shipped]: the same categories, names, axes, verdicts and descriptions, in the same order. */
 export function isShipped(list: readonly AxisCategory[], shipped: readonly AxisCategory[]): boolean {
-  const form = (l: readonly AxisCategory[]) => JSON.stringify(l.map((c) => [c.id, c.label, c.axis, c.verdict, c.axis === 'form' ? checkOf(c) : null, c.descriptions]));
+  const form = (l: readonly AxisCategory[]) => JSON.stringify(l.map((c) => [c.id, c.label, c.axis, c.verdict, c.axis === 'form' ? checkOf(c) : null, c.needsFace === true, c.descriptions]));
   return form(list) === form(shipped);
 }
 
@@ -257,12 +265,14 @@ export function listChanges(from: readonly AxisCategory[], list: readonly AxisCa
   for (const c of list) {
     const was = before.get(c.id);
     const check = c.axis === 'form' ? checkOf(c) : null;
-    if (!was) lines.push(`Added ${c.axis} ${c.label} (${c.verdict})${check === null ? '' : ` in the ${check} check`}`);
+    // A check's categories are named by their check, not as "forms" (2026-11-30: one concept fewer).
+    if (!was) lines.push(check === null ? `Added ${c.axis} ${c.label} (${c.verdict})` : `Added ${c.label} (${c.verdict}) in the ${check} check`);
     else {
       if (was.label !== c.label) lines.push(`Renamed ${was.label} to ${c.label}`);
-      if (was.axis !== c.axis) lines.push(`${c.label} is now a ${c.axis}${check === null ? '' : ` in the ${check} check`}`);
+      if (was.axis !== c.axis) lines.push(check === null ? `${c.label} is now a ${c.axis}` : `${c.label} is now in the ${check} check`);
       else if (check !== null && checkOf(was) !== check) lines.push(`${c.label} is now in the ${check} check`);
       if (was.verdict !== c.verdict) lines.push(`${c.label} is now ${c.verdict}`);
+      if ((was.needsFace === true) !== (c.needsFace === true)) lines.push(`${c.label} ${c.needsFace ? 'now needs a face' : 'no longer needs a face'}`);
     }
   }
   for (const c of from) if (!after.has(c.id)) lines.push(`Removed category ${c.label}`);
@@ -351,7 +361,6 @@ export function tuningEdits(before: AxisTuning, after: AxisTuning, labelOf: (id:
     line('most votes per pool', was.pooledVotes, now.pooledVotes, '');
     line('pooling stops at another verdict', was.pooledRuns ? 'on' : 'off', now.pooledRuns ? 'on' : 'off', '');
     line('keepers close behind keep it', was.keepersCloseBehind ? 'on' : 'off', now.keepersCloseBehind ? 'on' : 'off', '');
-    line('checks offer on their own', was.checksAlone ? 'on' : 'off', now.checksAlone ? 'on' : 'off', '');
     line('pooling keepers close behind', was.poolKeepers ? 'on' : 'off', now.poolKeepers ? 'on' : 'off', '');
     const onOff = (x: boolean) => (x ? 'on' : 'off');
     const [t, u] = [was.trips, now.trips];
@@ -382,7 +391,7 @@ export function tuningEdits(before: AxisTuning, after: AxisTuning, labelOf: (id:
  */
 export function withCardSettings(current: AxisTuning, draft: AxisTuning): AxisTuning {
   const card = (now: AxisSettings, from: AxisSettings): AxisSettings => ({
-    ...now, subject: from.subject, setting: from.setting, form: from.form, pooling: from.pooling, pooledVotes: from.pooledVotes, pooledRuns: from.pooledRuns, poolKeepers: from.poolKeepers, keepersCloseBehind: from.keepersCloseBehind, checksAlone: from.checksAlone, trips: from.trips, tripRules: from.tripRules, faces: from.faces,
+    ...now, subject: from.subject, setting: from.setting, form: from.form, pooling: from.pooling, pooledVotes: from.pooledVotes, pooledRuns: from.pooledRuns, poolKeepers: from.poolKeepers, keepersCloseBehind: from.keepersCloseBehind, trips: from.trips, tripRules: from.tripRules, faces: from.faces,
   });
   return { scoring: draft.scoring, settings: { raw: card(current.settings.raw, draft.settings.raw), evened: card(current.settings.evened, draft.settings.evened) } };
 }
@@ -434,7 +443,7 @@ export function readAxisList(text: string | null, shipped: AxisList): { list: Ax
   }
   const isCategory = (c: unknown): c is AxisCategory => {
     const x = c as Partial<AxisCategory> | null;
-    return typeof x === 'object' && x !== null && typeof x.id === 'string' && typeof x.label === 'string' && AXES.includes(x.axis as Axis) && (x.verdict === 'clutter' || x.verdict === 'keep' || x.verdict === 'neutral') && x.kind === kindOf(x.verdict) && Array.isArray(x.descriptions) && x.descriptions.every((d) => typeof d === 'string') && (x.check === undefined || (x.axis === 'form' && typeof x.check === 'string'));
+    return typeof x === 'object' && x !== null && typeof x.id === 'string' && typeof x.label === 'string' && AXES.includes(x.axis as Axis) && (x.verdict === 'clutter' || x.verdict === 'keep' || x.verdict === 'neutral') && x.kind === kindOf(x.verdict) && Array.isArray(x.descriptions) && x.descriptions.every((d) => typeof d === 'string') && (x.check === undefined || (x.axis === 'form' && typeof x.check === 'string')) && (x.needsFace === undefined || x.needsFace === true);
   };
   const isException = (e: unknown): e is PairException => {
     const x = e as Partial<PairException> | null;

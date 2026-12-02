@@ -337,8 +337,13 @@ describe('clutter by subject and setting', () => {
     expect(axisSections(AXIS_LIST.categories).map((s) => [s.axis, s.categories.length])).toEqual([['subject', 35], ['setting', 14], ['form', 2], ['form', 2]]);
     const named = (id: string) => AXIS_LIST.categories.find((c) => c.id === id)!;
     // Screenshots are a form, against Not a screenshot: as a setting they won wherever no place fitted.
-    // Photos of screens stay a subject.
-    expect([named('screenshots').axis, named('screenshots').verdict, named('photos').label, named('screens').axis]).toEqual(['form', 'clutter', 'Not a screenshot', 'subject']);
+    expect([named('screenshots').axis, named('screenshots').verdict, named('photos').label]).toEqual(['form', 'clutter', 'Not a screenshot']);
+    // Photos of screens are in the check since 2026-12-02 (lab ss2), not a subject of their own.
+    expect(AXIS_LIST.categories.some((c) => c.id === 'screens')).toBe(false);
+    // Only the smartwatch's stayed: computer and TV screens are photos of screens, labelled by what they show.
+    expect(named('screenshots').descriptions).toContain('a photo of a smartwatch screen');
+    expect(named('screenshots').descriptions).not.toEqual(expect.arrayContaining(['a photo of a computer screen']));
+    expect(named('screenshots').descriptions).not.toEqual(expect.arrayContaining(['a photo of a TV screen']));
     // Magnets taken out (2026-11-21): beds went to Labels on a bedding care label, front doors to Parcels.
     expect(descriptions).not.toContain('a care label on bedding');
     expect(descriptions).not.toContain('a parcel on a doorstep');
@@ -394,6 +399,34 @@ describe('form: screenshots, decided on their own', () => {
     // With no form in the list, there are no checks; a check not in the list comes to nothing.
     expect(matchAxes('p', v(0.3, 0.7, 0.6), formScored.slice(0, 3), free(formScored.slice(0, 3)), settings).checks).toEqual([]);
     expect(checkOutcome(chat, list, 'Poor quality')).toEqual({ verdict: 'none', category: null, reason: 'no Poor quality check in the list' });
+  });
+
+  it('lets the keepers and the face named for a check stop it, and nothing else', () => {
+    const selfieShot = v(0.7, 0.3, 0.6, 0.7, 0.58);
+    const stops = (keepers: string[], face: boolean) => ({ ...settings, checkStoppers: { Screenshots: { keepers, face } } });
+    // People named: the screenshot of a selfie, kept by People, isn't offered by the check, which says why.
+    expect(checkOutcome(match(selfieShot, stops(['people'], false)), list, 'Screenshots')).toEqual({ verdict: 'none', category: 3, reason: 'Screenshots, stopped by People' });
+    // Not named, or another check named: it still offers.
+    expect(checkOutcome(match(selfieShot, stops([], false)), list, 'Screenshots').verdict).toBe('clutter');
+    expect(checkOutcome(match(selfieShot, { ...settings, checkStoppers: { Quality: { keepers: ['people'], face: false } } }), list, 'Screenshots').verdict).toBe('clutter');
+    // A face stops it only when one counts, and not when the best subject is one the face vote doesn't count against.
+    const chatRow = v(0.3, 0.7, 0.6, 0.7, 0.58);
+    const faced = (s: AxisSettings, has: boolean | null) => matchAxes('p', chatRow, formScored, free(formScored), s, has);
+    expect(checkOutcome(faced(stops([], true), true), list, 'Screenshots')).toEqual({ verdict: 'none', category: 3, reason: 'Screenshots, stopped by a face' });
+    expect(checkOutcome(faced(stops([], true), false), list, 'Screenshots').verdict).toBe('clutter');
+    expect(checkOutcome(faced(stops([], true), null), list, 'Screenshots').verdict).toBe('clutter');
+    expect(checkOutcome(faced({ ...stops([], true), faces: { ...settings.faces, notAgainst: ['products'] } }, true), list, 'Screenshots').verdict).toBe('clutter');
+    // A check that isn't clutter anyway stays as it was.
+    expect(checkOutcome(match(v(0.7, 0.3, 0.6, 0.647, 0.68), stops(['people'], true)), list, 'Screenshots').reason).toBe('Not a screenshot');
+    // Saved and read back; a check or keeper no longer in the list is dropped, and said.
+    const tuning = (checkStoppers: unknown) => JSON.stringify({ scoring: 'raw', settings: { raw: { ...settings, checkStoppers } } });
+    expect(readAxisTuning(tuning({ Screenshots: { keepers: ['people'], face: true } }), list).tuning.settings.raw.checkStoppers).toEqual({ Screenshots: { keepers: ['people'], face: true } });
+    const gone = readAxisTuning(tuning({ Screenshots: { keepers: ['people', 'products'], face: false }, Quality: { keepers: [], face: true } }), list);
+    expect(gone.tuning.settings.raw.checkStoppers).toEqual({ Screenshots: { keepers: ['people'], face: false } });
+    expect(gone.notes).toEqual(['Dropped “products” from what stops the raw check Screenshots: not a keep category in the list.', 'Dropped what stops the raw check Quality, no longer in the list.']);
+    expect(() => readAxisTuning(tuning({ Screenshots: { keepers: 'people', face: true } }), list)).toThrow('need keepers (ids) and face');
+    const { checkStoppers: _, ...before } = settings;
+    expect(readAxisTuning(JSON.stringify({ scoring: 'raw', settings: { raw: before } }), list).tuning.settings.raw.checkStoppers).toEqual({});
   });
 
   it('splits a line into category names, in their verdict’s kind, and descriptions, the same way everywhere', () => {
@@ -617,6 +650,32 @@ describe('pooling, where descriptions that overlap share a vote', () => {
     expect(m.subject.lead).toBeCloseTo(m.subject.ownScore - m.subject.rivalScore!, 6);
   });
 
+  it('pools each other verdict apart when asked: the lead is over the strongest of them, not all of them together', () => {
+    // Tools (clutter) 0.66; Views (keep) 0.645; Streets, here a neutral subject, 0.645. Together keep and neutral pool to
+    // 0.645 + 0.02 x ln 2, within 0.02 of Tools; apart, each is 0.645 alone, 0.015 behind.
+    const streetsSubject = cat('streets', 'subject', 'neutral', ['a street']);
+    const place = cat('place', 'setting', 'neutral', ['p']);
+    const tri: ScoredAxis[] = [tools, views, streetsSubject, place].map((category, k) => ({ category, vectors: category.descriptions.map((_, i) => v(...Array.from({ length: 5 }, (_, j) => (j === [0, 1, 3, 4][k]! + (k === 1 ? i : 0) ? 1 : 0)))) }));
+    const row = v(0.66, 0.645, 0.2, 0.645, 0.3);
+    const strict = { ...pooling, keepersCloseBehind: false };
+    const together = matchAxes('p', row, tri, apart(5), strict);
+    expect(together.subject.rivalScore).toBeCloseTo(0.645 + 0.02 * Math.log(2), 6);
+    expect(together.subject.counts).toBe(false);
+    const separate = matchAxes('p', row, tri, apart(5), { ...strict, poolApart: true });
+    expect(separate.subject.rivalScore).toBeCloseTo(0.645, 6);
+    expect(separate.subject.lead).toBeCloseTo(0.015, 6);
+    // On a tie, the verdict met first: Views, the keeper.
+    expect(separate.subject.rival).toBe(1);
+    // Needing 0.01, Tools counts apart but not together.
+    const less = { ...strict, margins: { tools: 0.01 } };
+    expect(matchAxes('p', row, tri, apart(5), less).subject.counts).toBe(false);
+    expect(matchAxes('p', row, tri, apart(5), { ...less, poolApart: true }).subject.counts).toBe(true);
+    // The card names the rival pool's verdict.
+    const two = v(0.66, 0.645, 0.645, 0.2, 0.3);
+    expect(axisBreakdown(two, tri, apart(5), { ...strict, poolApart: true }, [], 3).sides[0]!.detail).toMatch(/ahead of the top 2 keeper votes/);
+    expect(axisBreakdown(two, tri, apart(5), strict, [], 3).sides[0]!.detail).toMatch(/ahead of the top 2 non-clutter votes/);
+  });
+
   it('counts only the three largest votes, so a photo nothing describes well gains little for their number', () => {
     const many = cat('many', 'subject', 'keep', ['a', 'b', 'c', 'd', 'e']);
     const lone = cat('lone', 'subject', 'clutter', ['x']);
@@ -745,8 +804,8 @@ describe("the page's saved settings, one set per scoring", () => {
     const { tuning, notes } = readAxisTuning(JSON.stringify(old), list);
     // The evened-out ones start as shipped (plain until 2026-11-26, when the page's were shipped).
     // Trips came later (2026-11-26): off, with the rules to start with. The votes a pool counts (2026-11-27): the 3 it always was.
-    // Directions taken out (2026-11-28): none.
-    expect(tuning).toEqual({ scoring: 'raw', settings: { raw: { ...old, pooling: 0, pooledVotes: 3, pooledRuns: false, poolKeepers: true, keepersCloseBehind: true, trips: STARTING_TRIP_SETTINGS, tripRules: STARTING_TRIP_RULES.raw, removed: [], faces: FACE_VOTE_OFF }, evened: STARTING_AXIS_SETTINGS.evened } });
+    // Directions taken out (2026-11-28): none. What stops a check (2026-12-01): nothing.
+    expect(tuning).toEqual({ scoring: 'raw', settings: { raw: { ...old, pooling: 0, pooledVotes: 3, pooledRuns: false, poolApart: false, poolKeepers: true, keepersCloseBehind: true, trips: STARTING_TRIP_SETTINGS, tripRules: STARTING_TRIP_RULES.raw, removed: [], faces: FACE_VOTE_OFF, checkStoppers: {} }, evened: STARTING_AXIS_SETTINGS.evened } });
     expect(notes).toEqual(['The settings were saved before evening out came to subject and setting: they are the raw settings now, and the evened-out ones start afresh.']);
     // Saved with the checks not offering alone, a switch removed 2026-11-30: they offer on their own again, and it says so.
     const off = { scoring: 'raw', settings: { raw: { ...STARTING_AXIS_SETTINGS.raw, checksAlone: false }, evened: STARTING_AXIS_SETTINGS.evened } };

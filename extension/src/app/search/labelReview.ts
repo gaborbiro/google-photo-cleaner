@@ -4,10 +4,10 @@
 // unsure or missing a kind, and Label these again, which were each one such filter. Also what a photo opened large
 // says about its labels, with buttons to answer it there.
 
-import { offeredIn, OTHER_KIND, type LabelVerdict, type Labels, type PhotoLabel } from './clutterLabels';
-import type { AxisCategory, AxisMatch, PairException } from './clutterAxes';
+import { kindChoices, offeredIn, OTHER_KIND, type LabelVerdict, type Labels, type PhotoLabel } from './clutterLabels';
+import { AXIS_LIST, GONE_CATEGORIES, type AxisCategory, type AxisMatch, type Outcome, type PairException, type Verdict } from './clutterAxes';
 import type { ClutterPhoto } from './clutter';
-import { AGENT, answerOf, labellerOf, LABEL_SOURCES, YOU, type Answer, type LabelBook, type LabelSource } from './labelBook';
+import { AGENT, answered, answerOf, labellerOf, LABEL_SOURCES, YOU, type Answer, type LabelBook, type LabelSource } from './labelBook';
 
 export interface ReviewFilter {
   /** Whose answers: [YOU], [AGENT]… */
@@ -97,7 +97,7 @@ const SOURCE_NAMES: Record<LabelSource, string> = {
 
 export const VIA_OPTIONS: readonly FilterOption[] = [{ value: 'any', label: 'Answered anywhere' }, ...LABEL_SOURCES.map((s) => ({ value: s, label: `Answered in ${SOURCE_NAMES[s]}` }))];
 
-const VERDICT_NAMES: Record<LabelVerdict, string> = { keep: 'Keep', clutter: 'Clutter', unsure: 'Unsure', taste: 'Taste' };
+const VERDICT_NAMES: Record<LabelVerdict, string> = { keep: 'Keep', clutter: 'Clutter', unsure: 'Either', taste: 'Taste' };
 
 export const ANSWER_OPTIONS: readonly FilterOption[] = [{ value: 'any', label: 'Any answer' }, ...(['keep', 'clutter', 'unsure', 'taste'] as const).map((v) => ({ value: v, label: VERDICT_NAMES[v] }))];
 
@@ -145,10 +145,20 @@ export function topOptions(categories: readonly AxisCategory[]): FilterOption[] 
   return [{ value: 'any', label: 'Any top subject or setting' }, ...of('subject'), ...of('setting')];
 }
 
-/** A kind's name for [categories]: Other, the category's label, or the id of a kind the list no longer has. */
+/**
+ * A kind's name for [categories]: Other, the category's label; for a category the list no longer has, its label in the
+ * shipped list or among those taken out of it ([GONE_CATEGORIES]), marked gone ("Screen photos (gone from the list)", 2026-12-02: the bare id "screens" showed); else its id.
+ */
 export function kindNamer(categories: readonly AxisCategory[]): (id: string) => string {
   const names = new Map(categories.map((c) => [c.id, c.label]));
-  return (id) => (id === OTHER_KIND ? 'Other' : names.get(id) ?? id);
+  const shipped = new Map([...Object.entries(GONE_CATEGORIES), ...AXIS_LIST.categories.map((c) => [c.id, c.label] as const)]);
+  return (id) => {
+    if (id === OTHER_KIND) return 'Other';
+    const name = names.get(id);
+    if (name !== undefined) return name;
+    const gone = shipped.get(id);
+    return gone === undefined ? id : `${gone} (gone from the list)`;
+  };
 }
 
 /** "28 Nov 14:05" for [at], in this computer's time zone. */
@@ -162,6 +172,86 @@ const answerWords = (a: { verdict: LabelVerdict; kind: string | null }, kindName
 /** An answer in a line, under a photo or beside it opened large: "Keep · People · in Results · 28 Nov 14:05". */
 export function answerCaption(a: Answer, kindName: (id: string) => string): string {
   return `${answerWords(a, kindName)} · in ${SOURCE_NAMES[a.via]} · ${a.at === null ? 'no date' : when(a.at)}`;
+}
+
+/** The badge's signs: kept (pinned in the library) and trashed; the agent's answers start with a robot. */
+export const BADGE_SIGNS = { keep: '📌', clutter: '🗑️', agent: '🤖' } as const;
+
+/** One row of a [labelBadge]: an answer, and whether its verdict is wrong for the category (big) or only its category (slight). */
+export interface BadgeRow {
+  text: string;
+  wrongVerdict: boolean;
+}
+
+/** Which photos the stamp filter shows: all, only those labelled with the other verdict, or any stamped. */
+export type OtherwiseFilter = 'all' | 'verdict' | 'any';
+
+/**
+ * A stamp for a photo shown in [category]'s photos when a label says otherwise (2026-12-02), a row per labeller, yours
+ * first: "📌 People" in a clutter category, "🤖 🗑️ Screenshots" (the agent's) in Products; a sign alone for an answer
+ * with no category. Two strengths, as the mistakes differ: the other verdict (Keep in a clutter category, Clutter in a
+ * keep one) is wrong; the same verdict with a category that isn't doing the work is slight: Clutter of a kind that
+ * doesn't offer the photo ([offered], the clutter categories that do), Keep of another keep kind (one keeper is
+ * credited with a photo). No row for an answer that fits, Clutter of a kind that offers it too (a smartwatch photo
+ * in Screenshots, labelled Outfits, which also offers it), or one with no category to differ (Either, taste, the same
+ * verdict with no kind, or a kind no longer in the list, [kinds]). Null with no row.
+ */
+export function labelBadge(book: LabelBook, key: string, category: StampTarget, kinds: ReadonlySet<string>, offered: readonly string[], kindName: (id: string) => string): BadgeRow[] | null {
+  const rows = ([[YOU, ''], [AGENT, `${BADGE_SIGNS.agent} `]] as const).flatMap(([who, sign]): BadgeRow[] => {
+    const a = answerOf(book, who, key);
+    if (!a || (a.verdict !== 'keep' && a.verdict !== 'clutter')) return [];
+    const kind = a.kind !== null && (a.kind === OTHER_KIND || kinds.has(a.kind)) ? a.kind : null;
+    const text = `${sign}${BADGE_SIGNS[a.verdict]}${kind === null ? '' : ` ${kindName(kind)}`}`;
+    if (a.verdict !== category.verdict) return [{ text, wrongVerdict: true }];
+    if (category.id === null || kind === null || kind === category.id || (a.verdict === 'clutter' && offered.includes(kind))) return [];
+    return [{ text, wrongVerdict: false }];
+  });
+  return rows.length === 0 ? null : rows;
+}
+
+/**
+ * What a photo's labels are stamped against ([labelBadge]): a category, or with no [id], neither offered nor kept by one
+ * (where a change leaves a photo: any Keep fits it, Clutter is the other verdict).
+ */
+export interface StampTarget {
+  id: string | null;
+  verdict: Verdict;
+}
+
+/** Where a change leaves a photo ([after], an outcome over [categories]), to stamp its labels against: its category, or none. */
+export function stampTarget(after: Outcome, categories: readonly AxisCategory[]): StampTarget {
+  if (after.verdict === 'none' || after.category === null) return { id: null, verdict: 'keep' };
+  const c = categories[after.category];
+  if (!c) throw new Error('A change leaves a photo in a category that isn’t in the list');
+  return { id: c.id, verdict: c.verdict };
+}
+
+/** Whether a photo's stamp ([labelBadge]) passes [filter]. */
+export function passesOtherwise(rows: readonly BadgeRow[] | null, filter: OtherwiseFilter): boolean {
+  if (filter === 'all') return true;
+  return rows !== null && (filter === 'any' || rows.some((r) => r.wrongVerdict));
+}
+
+/** Of [keys], shown in [category]'s photos, those whose stamp passes [filter] ([passesOtherwise]). */
+export function labelledOtherwise(book: LabelBook, keys: readonly string[], category: { id: string; verdict: Verdict }, kinds: ReadonlySet<string>, offeredOf: (key: string) => readonly string[], filter: OtherwiseFilter): string[] {
+  return keys.filter((k) => passesOtherwise(labelBadge(book, k, category, kinds, offeredOf(k), (id) => id), filter));
+}
+
+/** "3 of 120 with the other verdict", or "… labelled otherwise": the filter's line. */
+export function otherwiseLine(found: number, of: number, filter: Exclude<OtherwiseFilter, 'all'>): string {
+  return `${found.toLocaleString()} of ${of.toLocaleString()} ${filter === 'verdict' ? 'with the other verdict' : 'labelled otherwise'}`;
+}
+
+/** The filter's choices. */
+export const OTHERWISE_OPTIONS: readonly { value: OtherwiseFilter; label: string }[] = [
+  { value: 'all', label: 'All photos' },
+  { value: 'verdict', label: 'Wrong verdict' },
+  { value: 'any', label: 'Any mismatch' },
+];
+
+/** The photos [labels] gives [kind], in a fixed order (by key), for a sheet to relabel by number (2026-12-02). */
+export function agentLabelledAs(labels: Labels, kind: string): string[] {
+  return Object.keys(labels).filter((k) => labels[k]!.kind === kind).sort();
 }
 
 /** A near-duplicate's label a photo takes ([withDuplicates]), in a line: "Copy: Keep · People". */
@@ -179,6 +269,18 @@ export function copiedGroups(keys: readonly string[], own: Labels, seen: Labels,
     .filter((m) => m.some((k) => wanted.has(k)))
     .map((m) => ({ from: m.filter((k) => own[k] !== undefined), copies: m.filter((k) => seen[k]?.copied === true) }))
     .filter((g) => g.copies.length > 0);
+}
+
+/**
+ * Review labels' grid once a label changes while the filters stay: the photos it showed ([shown]) keep their places,
+ * even those the new answer no longer fits, so a photo relabelled while open stays open with its new answer
+ * (2026-12-01: labelling an Unsure photo Keep closed it). Photos [found] that now fit come after them. Only photos
+ * [who] still has an answer for stay.
+ */
+export function heldReview(book: LabelBook, who: string, shown: readonly string[], found: readonly string[]): string[] {
+  const kept = shown.filter((k) => answerOf(book, who, k) !== undefined);
+  const known = new Set(kept);
+  return [...kept, ...found.filter((k) => !known.has(k))];
 }
 
 /** How many photos a review found, and how many of them the grid shows. */
@@ -237,6 +339,96 @@ export interface ZoomLabel {
   /** The agent's answer, when it gave one. */
   agent: string | null;
   chosen: LabelVerdict | null;
+}
+
+/**
+ * Which category your Keep or Clutter for a photo opened large is about (2026-11-30: reviewing Results, a photo can
+ * be clutter but offered by the wrong category): the question, that side's kinds to choose from, which is shown, and
+ * whether it is saved. For clutter, the categories that offer the photo come first, marked, so a right one is saved
+ * with one press; otherwise the AI's best guess of that side ([kindChoices]). A kind saved before that is no longer
+ * among them (a category since taken out) is still shown. With no answer yet it asks too, so a category is given in
+ * one step: for a photo offered, which clutter category should have offered it, otherwise which keeper should have
+ * kept it; nothing is shown as chosen, and choosing one gives that answer ([withKind]). Null for Unsure or taste: an
+ * answer of its own, with no category (2026-11-30: the clutter categories under a photo just labelled Unsure misled).
+ */
+export interface KindPicker {
+  question: string;
+  choices: { kind: string; label: string }[];
+  /** The kind shown as chosen: the one saved, or else the first choice; '' with no Keep or Clutter given. */
+  shown: string;
+  shownLabel: string;
+  saved: boolean;
+}
+
+/** The side a category is given for: your Keep or Clutter, or else Clutter for a photo offered, Keep for one not. */
+function kindSide(answer: Answer | undefined, offered: readonly string[]): { verdict: 'keep' | 'clutter'; answered: boolean } {
+  if (answer !== undefined && (answer.verdict === 'keep' || answer.verdict === 'clutter')) return { verdict: answer.verdict, answered: true };
+  return { verdict: offered.length > 0 ? 'clutter' : 'keep', answered: false };
+}
+
+export function kindPicker(answer: Answer | undefined, guesses: readonly string[], kinds: readonly { id: string; label: string; verdict: Verdict }[], offered: readonly string[], kindName: (id: string) => string): KindPicker | null {
+  if (answer !== undefined && (answer.verdict === 'unsure' || answer.verdict === 'taste')) return null;
+  const { verdict, answered } = kindSide(answer, offered);
+  const side = kindChoices(verdict, guesses, kinds);
+  const offering = verdict === 'clutter' ? offered.filter((id) => side.some((c) => c.kind === id)) : [];
+  const choices = [
+    ...offering.map((id) => ({ kind: id, label: `${kindName(id)} (offered it)` })),
+    ...side.filter((c) => !offering.includes(c.kind)).map((c) => ({ kind: c.kind, label: c.label })),
+  ];
+  const kind = answered ? answer!.kind : null;
+  if (kind !== null && !choices.some((c) => c.kind === kind)) choices.unshift({ kind, label: kindName(kind) });
+  const shown = answered ? choices.find((c) => c.kind === (kind ?? choices[0]!.kind))! : { kind: '', label: '' };
+  const question = verdict === 'keep' ? 'What should have kept it?' : 'What should have offered it?';
+  return {
+    question: answered ? question : `${verdict === 'keep' ? 'Keep' : 'Clutter'}: ${question.toLowerCase()} Choosing one labels it ${verdict === 'keep' ? 'Keep' : 'Clutter'}.`,
+    choices,
+    shown: shown.kind,
+    shownLabel: shown.label,
+    saved: kind !== null,
+  };
+}
+
+/** Your answer with [kind] given for it, from a photo opened large: your Keep or Clutter, or the one [kindPicker] asked about. */
+export function withKind(answer: Answer | undefined, offered: readonly string[], kind: string): { verdict: LabelVerdict; kind: string } {
+  return { verdict: kindSide(answer, offered).verdict, kind };
+}
+
+/**
+ * Confirming a clutter category's finds once every photo in it was looked at and the wrong ones relabelled
+ * (2026-11-30): the rest are right, so each photo neither you nor the agent answered becomes Clutter with that
+ * category, and a Clutter of yours with no category gets it. Your Keep, Unsure, taste and a Clutter with a category
+ * are left as they are: they are the corrections; so is a photo only the agent answered, which you left because you
+ * agreed with it. Null when there is nothing left to label.
+ */
+export interface ConfirmCategory {
+  keys: string[];
+  button: string;
+  question: string;
+  done: string;
+}
+
+function toConfirm(book: LabelBook, key: string): boolean {
+  const answer = answerOf(book, YOU, key);
+  if (answer === undefined) return answerOf(book, AGENT, key) === undefined;
+  return answer.verdict === 'clutter' && answer.kind === null;
+}
+
+export function confirmCategory(book: LabelBook, keys: readonly string[], kind: string, kindName: (id: string) => string): ConfirmCategory | null {
+  const left = keys.filter((k) => toConfirm(book, k));
+  if (left.length === 0) return null;
+  const photos = `${left.length.toLocaleString()} ${left.length === 1 ? 'photo' : 'photos'}`;
+  const label = `Clutter · ${kindName(kind)}`;
+  return {
+    keys: left,
+    button: `Confirm the rest as ${kindName(kind)}…`,
+    question: `Label ${left.length.toLocaleString()} of the ${keys.length.toLocaleString()} photos here ${label}: those neither you nor the agent labelled, and your Clutter with no category? The other labels stay as they are.`,
+    done: `Labelled ${photos} ${label}.`,
+  };
+}
+
+/** [book] with [keys] confirmed as Clutter with [kind] ([confirmCategory]), skipping any answered since in the meantime. */
+export function confirmedCategory(book: LabelBook, keys: readonly string[], kind: string, at: number): LabelBook {
+  return keys.reduce((b, k) => (toConfirm(b, k) ? answered(b, YOU, k, { verdict: 'clutter', kind }, 'results', at) : b), book);
 }
 
 export function zoomLabel(book: LabelBook, key: string, copied: PhotoLabel | undefined, kindName: (id: string) => string): ZoomLabel {

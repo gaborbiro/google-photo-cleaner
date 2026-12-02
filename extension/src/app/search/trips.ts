@@ -133,6 +133,11 @@ export interface TripDay {
   usualShare: number;
   /** The time zone most of its photos were taken in; null when none is known. */
   offsetMs: number | null;
+  /** Of its counted photos, those with a time zone, and those in [offsetMs] (2026-12-01: shown in a photo's trip reasoning). */
+  zoned: number;
+  inZone: number;
+  /** The share of the days around it (with a time zone) whose time zone is [offsetMs]; null when unknown. */
+  zoneShare: number | null;
   /** Whether that time zone is home around then; null when unknown. */
   homeZone: boolean | null;
   /** Why it is part of a trip; null when it isn't. */
@@ -179,6 +184,9 @@ function mostCommon(counts: Map<number, number>): number | null {
   return best;
 }
 
+/** A day joined to a trip without counted photos of its own. */
+const NO_PHOTOS: Omit<TripDay, 'day' | 'reason'> = { photos: 0, away: 0, usualShare: 0, offsetMs: null, zoned: 0, inZone: 0, zoneShare: null, homeZone: null };
+
 /** The trips in [photos], with [settings]. With trips off, none. */
 export function findTrips(photos: readonly TripPhoto[], settings: TripSettings): Trips {
   const problem = tripSettingsProblem(settings);
@@ -213,14 +221,19 @@ export function findTrips(photos: readonly TripPhoto[], settings: TripSettings):
     const usualShare = median(around.map(([, a]) => a.away / a.photos));
     const offsetMs = zoneOf.get(day)!;
     let homeZone: boolean | null = null;
+    let zoneShare: number | null = null;
     if (offsetMs !== null) {
       const zones = around.map(([d]) => zoneOf.get(d)!).filter((z): z is number => z !== null);
-      homeZone = zones.filter((z) => z === offsetMs).length >= settings.homeZoneShare * zones.length;
+      const same = zones.filter((z) => z === offsetMs).length;
+      zoneShare = same / zones.length;
+      homeZone = same >= settings.homeZoneShare * zones.length;
     }
+    const zoned = [...t.offsets.values()].reduce((a, b) => a + b, 0);
+    const inZone = offsetMs === null ? 0 : t.offsets.get(offsetMs)!;
     const share = t.away / t.photos;
     const keeperDay = t.away >= settings.awayPhotos && share >= Math.max(settings.awayShare, settings.usualFactor * usualShare);
     const otherZone = settings.timeZones && homeZone === false;
-    days.set(day, { day, photos: t.photos, away: t.away, usualShare, offsetMs, homeZone, reason: otherZone ? 'TIME_ZONE' : keeperDay ? 'KEEPER_DAY' : null });
+    days.set(day, { day, photos: t.photos, away: t.away, usualShare, offsetMs, zoned, inZone, zoneShare, homeZone, reason: otherZone ? 'TIME_ZONE' : keeperDay ? 'KEEPER_DAY' : null });
   }
 
   // Trip days close together are one trip, with the days between them; but not across a day known to be
@@ -236,7 +249,7 @@ export function findTrips(photos: readonly TripPhoto[], settings: TripSettings):
     for (const day of between) {
       const known = days.get(day);
       if (known) known.reason = 'BETWEEN';
-      else days.set(day, { day, photos: 0, away: 0, usualShare: 0, offsetMs: null, homeZone: null, reason: 'BETWEEN' });
+      else days.set(day, { ...NO_PHOTOS, day, reason: 'BETWEEN' });
     }
   }
 
@@ -252,7 +265,7 @@ export function findTrips(photos: readonly TripPhoto[], settings: TripSettings):
     if (!t?.travelling || days.get(day)?.reason) return false;
     const known = days.get(day);
     if (known) known.reason = 'TRAVEL_DAY';
-    else days.set(day, { day, photos: 0, away: 0, usualShare: 0, offsetMs: null, homeZone: null, reason: 'TRAVEL_DAY' });
+    else days.set(day, { ...NO_PHOTOS, day, reason: 'TRAVEL_DAY' });
     return true;
   };
   for (const run of runs) {
@@ -277,6 +290,69 @@ export function findTrips(photos: readonly TripPhoto[], settings: TripSettings):
     }
   }
   return { byPhoto, trips, days };
+}
+
+/** What trips read of one photo besides its match, for its reasoning ([tripReasoning]). */
+export interface TripFacts {
+  takenAtMs: number;
+  takenOffsetMs: number | null;
+  locationField: LocationField | null;
+}
+
+/** "UTC+1", "UTC+5:30", "UTC−3", "UTC+0". */
+export function offsetName(offsetMs: number): string {
+  const minutes = Math.round(Math.abs(offsetMs) / 60_000);
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return `UTC${offsetMs < 0 ? '−' : '+'}${hours}${rest === 0 ? '' : `:${String(rest).padStart(2, '0')}`}`;
+}
+
+/** A trip day by its calendar, "12 Mar 2019": days count from 1 January 1970 where the photos were taken. */
+export function tripDayName(day: number): string {
+  return new Date(day * DAY_MS).toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+const pctOf = (x: number) => `${Math.round(x * 100)}%`;
+const LOCATION_TEXT: Record<LocationField, string> = { COORDINATES: 'it has a location', ELSEWHERE: 'it has a location (read elsewhere)', EMPTY: 'it has no location' };
+
+/**
+ * Why a photo is, or isn't, on a trip (2026-12-01: photos sent by friends were found on trips), a line each, for its
+ * score card on the developer page: its own time zone and whether it has a location (never where), its day's photos
+ * that suggest being away against what a keeper day needs, the day's time zone against home's, and for a day joined
+ * to a trip, the days it was joined by. Null with trips off. Only for the screen: never stored or logged.
+ */
+export function tripReasoning(photo: TripFacts, trips: Trips, settings: TripSettings): string[] | null {
+  if (!settings.on) return null;
+  const dayNumber = tripDayOf(photo, settings.dayStartHour);
+  const day = trips.days.get(dayNumber);
+  const reason = day?.reason ?? null;
+  const lines = [reason === null ? 'Not on a trip' : `On a trip: ${TRIP_REASON_TEXT[reason]}`];
+  const zone = photo.takenOffsetMs === null ? 'time zone unknown' : `in ${offsetName(photo.takenOffsetMs)}`;
+  lines.push(`This photo: ${tripDayName(dayNumber)}, ${zone}; ${photo.locationField === null ? 'location not read' : LOCATION_TEXT[photo.locationField]}`);
+  if (!day || day.photos === 0) {
+    lines.push('Its day has no photos that count (screenshots and memes don’t)');
+  } else {
+    const needed = Math.max(settings.awayShare, settings.usualFactor * day.usualShare);
+    const keeper = day.away >= settings.awayPhotos && day.away / day.photos >= needed;
+    lines.push(`Away: ${day.away} of the day’s ${count(day.photos, 'photo', 'photos')} (${pctOf(day.away / day.photos)}); a keeper day needs ${settings.awayPhotos} and ${pctOf(needed)} (usual then ${pctOf(day.usualShare)}): ${keeper ? 'yes' : 'no'}`);
+    if (day.offsetMs === null) lines.push('Time zone: none of the day’s photos has one');
+    else lines.push(`Time zone: the day’s is ${offsetName(day.offsetMs)} (${day.inZone} of ${day.zoned} with one), on ${pctOf(day.zoneShare!)} of the days around then; home needs ${pctOf(settings.homeZoneShare)}: ${day.homeZone ? 'home' : 'away'}${settings.timeZones ? '' : ' (time zones off)'}`);
+  }
+  const found = (d: TripDay | undefined) => d !== undefined && (d.reason === 'KEEPER_DAY' || d.reason === 'TIME_ZONE');
+  if (reason === 'BETWEEN') {
+    // A day between is at most [bridgeDays] from a trip day found on each side.
+    const nearest = (step: 1 | -1) => {
+      for (let d = dayNumber + step, i = 0; i < settings.bridgeDays; d += step, i++) if (found(trips.days.get(d))) return d;
+      throw new Error('A day between trip days has no trip day near it');
+    };
+    const before = nearest(-1);
+    const after = nearest(1);
+    lines.push(`Joined: between trip days ${tripDayName(before)} and ${tripDayName(after)}`);
+  }
+  if (reason === 'TRAVEL_DAY') lines.push('Joined: a journey or airport photo that day, next to a trip day');
+  const trip = trips.trips.find((t) => t.firstDay <= dayNumber && dayNumber <= t.lastDay);
+  if (trip) lines.push(`The trip: ${tripDayName(trip.firstDay)} to ${tripDayName(trip.lastDay)}, ${count(trip.photos, 'photo', 'photos')}`);
+  return lines;
 }
 
 /** "4 trips over 23 days, 512 photos" (trips on), or "Trips are off". */

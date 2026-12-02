@@ -13,7 +13,10 @@ import {
   suggestsTravel,
   TRAVEL_CATEGORIES,
   TRAVEL_DESCRIPTIONS,
+  offsetName,
+  tripDayName,
   tripDayOf,
+  tripReasoning,
   tripsLine,
   type TripPhoto,
   type TripSettings,
@@ -213,5 +216,51 @@ describe('how many photos come with a location', () => {
       'By year: 2008 0% of 2 · 2019 33.3% of 3 · 2020 100% of 1',
     ]);
     expect(locationLines(locationCoverage([]))).toEqual(['Locations: 0 of 0 photos (0%) come with one']);
+  });
+});
+
+describe('a photo’s trip reasoning, for its score card (2026-12-01)', () => {
+  const facts = (p: TripPhoto, locationField: 'COORDINATES' | 'EMPTY' | null = 'EMPTY') => ({ takenAtMs: p.takenAtMs, takenOffsetMs: p.takenOffsetMs, locationField });
+
+  it('names time zones and days the same anywhere', () => {
+    expect([offsetName(0), offsetName(HOUR), offsetName(-3 * HOUR), offsetName(5.5 * HOUR)]).toEqual(['UTC+0', 'UTC+1', 'UTC−3', 'UTC+5:30']);
+    expect(tripDayName(dayOf(0))).toBe('1 Jan 2020');
+  });
+
+  it('says why a keeper day is a trip, a day between was joined, and an ordinary day is not', () => {
+    const library = [...homeDays(0, 120, 4, [50, 51, 52]), ...photos(50, 4, { away: 4 }), ...photos(51, 2), ...photos(52, 4, { away: 3 })];
+    const trips = findTrips(library, ON);
+    const on = (day: number) => library.find((p) => tripDayOf(p, 4) === dayOf(day))!;
+    expect(tripReasoning(facts(on(50), 'COORDINATES'), trips, ON)).toEqual([
+      'On a trip: a keeper day',
+      'This photo: 20 Feb 2020, in UTC+0; it has a location',
+      'Away: 4 of the day’s 4 photos (100%); a keeper day needs 3 and 20% (usual then 0%): yes',
+      'Time zone: the day’s is UTC+0 (4 of 4 with one), on 100% of the days around then; home needs 25%: home',
+      'The trip: 20 Feb 2020 to 22 Feb 2020, 10 photos',
+    ]);
+    expect(tripReasoning(facts(on(51)), trips, ON)).toEqual([
+      'On a trip: between trip days',
+      'This photo: 21 Feb 2020, in UTC+0; it has no location',
+      'Away: 0 of the day’s 2 photos (0%); a keeper day needs 3 and 20% (usual then 0%): no',
+      'Time zone: the day’s is UTC+0 (2 of 2 with one), on 100% of the days around then; home needs 25%: home',
+      'Joined: between trip days 20 Feb 2020 and 22 Feb 2020',
+      'The trip: 20 Feb 2020 to 22 Feb 2020, 10 photos',
+    ]);
+    expect(tripReasoning(facts(on(10), null), trips, ON)![0]).toBe('Not on a trip');
+    expect(tripReasoning(facts(on(10), null), trips, ON)![1]).toBe('This photo: 11 Jan 2020, in UTC+0; location not read');
+    expect(tripReasoning(facts(on(10)), trips, STARTING_TRIP_SETTINGS)).toBeNull();
+  });
+
+  it('says a day is away by its time zone, with how many of its photos carry it: one photo sent from elsewhere can be all of a day', () => {
+    const library = [...homeDays(0, 120, 3, [60], () => HOUR), ...photos(60, 1, { offset: 0 })];
+    const trips = findTrips(library, ON);
+    const sent = library.find((p) => p.takenOffsetMs === 0)!;
+    expect(tripReasoning(facts(sent), trips, ON)).toEqual([
+      'On a trip: another time zone',
+      `This photo: ${tripDayName(tripDayOf(sent, 4))}, in UTC+0; it has no location`,
+      'Away: 0 of the day’s 1 photo (0%); a keeper day needs 3 and 20% (usual then 0%): no',
+      'Time zone: the day’s is UTC+0 (1 of 1 with one), on 1% of the days around then; home needs 25%: away',
+      `The trip: ${tripDayName(tripDayOf(sent, 4))} to ${tripDayName(tripDayOf(sent, 4))}, 1 photo`,
+    ]);
   });
 });

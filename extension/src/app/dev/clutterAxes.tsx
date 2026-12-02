@@ -91,13 +91,13 @@ import {
   type Draft,
   type DraftWeights,
 } from '../search/clutterEdits';
-import { edgeLines, edgeScores, kindGuesses, labelExamples, labelLine, labelParts, labelSample, OTHER_KIND, RANDOM_SAMPLE_SIZE, randomSample, earlierAnswer, isLabelKind, blindSample, blindDrawOf, relabelBlind, rememberBlindDraw, sameBlindDraw, agentSample, faceLabelPhotos, agentLine, bothLabels, isRandomDraw, withoutRandom, kindChoices, moveInGrid, withDuplicates, oneOfEachMoment, copiedLine, SAMPLE_SIZES, scoreLabels, scoresChange, scoresLine, scoresReport, type BlindAnswer, type LabelScorePair, type LabelMode, type Labels, type PhotoLabel } from '../search/clutterLabels';
-import { AGENT, answered, answerOf, buttonAnswer, cleared, drawnAtRandom, emptyBook, labelsOf, YOU, type LabelBook, type LabelSource } from '../search/labelBook';
-import { anyFilter, answerCaption, ANSWER_OPTIONS, copiedGroups, copyCaption, dayOptions, DRAWN_OPTIONS, kindNamer, kindOptions, OFFERED_OPTIONS, readRun, reviewKeys, reviewLine, runButtons, saveRun, stillToReview, topOptions, VIA_OPTIONS, whoOptions, zoomLabel, type FilterOption, type ReviewFilter, type ReviewRun } from '../search/labelReview';
+import { offeredIn, edgeLines, edgeScores, kindGuesses, labelExamples, labelLine, labelParts, labelSample, OTHER_KIND, RANDOM_SAMPLE_SIZE, randomSample, earlierAnswer, isLabelKind, blindSample, blindDrawOf, relabelBlind, rememberBlindDraw, sameBlindDraw, agentSample, faceLabelPhotos, agentLine, bothLabels, isRandomDraw, withoutRandom, kindChoices, moveInGrid, withDuplicates, oneOfEachMoment, copiedLine, SAMPLE_SIZES, scoreLabels, scoresChange, scoresLine, scoresReport, type BlindAnswer, type LabelScorePair, type LabelMode, type Labels, type PhotoLabel } from '../search/clutterLabels';
+import { AGENT, answered, answerOf, buttonAnswer, cleared, drawnAtRandom, emptyBook, labelsOf, movedKind, YOU, type LabelBook, type LabelSource } from '../search/labelBook';
+import { anyFilter, answerCaption, ANSWER_OPTIONS, copiedGroups, copyCaption, dayOptions, DRAWN_OPTIONS, kindNamer, kindOptions, OFFERED_OPTIONS, readRun, reviewKeys, reviewLine, runButtons, saveRun, stillToReview, topOptions, VIA_OPTIONS, whoOptions, kindPicker, withKind, zoomLabel, confirmCategory, confirmedCategory, heldReview, labelBadge, labelledOtherwise, otherwiseLine, passesOtherwise, stampTarget, agentLabelledAs, OTHERWISE_OPTIONS, type BadgeRow, type OtherwiseFilter, type FilterOption, type ReviewFilter, type ReviewRun } from '../search/labelReview';
 import { LAB_SHEET_MAX, labCategoryLines, labRefusal, labReviewIds, labTarget, readLabRequest, type LabMoveGroup, type LabRequest, type LabResult } from '../search/clutterLab';
 import { matchLibrary, tripRuleRows, withTripRule, withTrips, type TripRuleRow } from '../search/clutterTrips';
 import type { LibraryPhoto } from '../search/searchModel';
-import { locationCoverage, locationLines, tripSettingsProblem, tripsLine, type TripReason, type TripSettings } from '../search/trips';
+import { locationCoverage, locationLines, tripReasoning, tripSettingsProblem, tripsLine, type TripFacts, type TripReason, type Trips, type TripSettings } from '../search/trips';
 import { searchDeps } from '../search/session';
 import { FACE_INPUT, largestFace, type Face } from '../ai/faces';
 import { facedOf, facesLine, facesMissing, faceVoteLine, faceVoteProblem, withFaceVote, type FaceVote } from '../search/clutterFaces';
@@ -107,7 +107,7 @@ import { extensionVersion, openPhotos, useAccount } from '../ui/hooks';
 import { cachedRows, ClutterCache, packScores, scoresKey } from './clutterCache';
 import { useLabelBook } from './useLabelBook';
 import { duplicateMoments } from '../duplicates/session';
-import { AddField, ANSWER, CommitField, APPLIED, APPLY, APPLY_WAIT_MS, ASK, ChangePopup, CHUNK, Collapsible, Info, SettingsCheck, SettingsField, SettingsGroup, SettingsWide, HANDOVER_WAIT_MS, OptionalNumber, pause, PhotoGrid, plain, SAMPLE, useOverlayKeys, usePageScrollLocked, ZOOM_PX, ZoomLabellingContext, type BuffOption, type ZoomLabelling, type Nudge, type Preview, type Tile, type TitledBreakdown } from './clutterUi';
+import { AddField, ANSWER, CommitField, APPLIED, APPLY, APPLY_WAIT_MS, ASK, ChangePopup, CHUNK, Collapsible, Info, SettingsCheck, SettingsField, SettingsGroup, SettingsWide, HANDOVER_WAIT_MS, OptionalNumber, pause, PhotoGrid, plain, SAMPLE, useOverlayKeys, usePageScrollLocked, ZOOM_PX, TripReasoningContext, ZoomLabellingContext, type BuffOption, type ZoomLabelling, type Nudge, type Preview, type Tile, type TitledBreakdown } from './clutterUi';
 
 /** Where the page keeps its list (with exceptions) and its settings in this browser. */
 const LIST_KEY = 'dev-clutter-axes-list';
@@ -241,6 +241,8 @@ const facesFound = new Map<string, Face[]>();
 let facesAdded = 0;
 /** A photo's faces for its hover card: null when the face model hasn't looked at it yet. */
 const facesOf = (mediaKey: string): Face[] | null => facesFound.get(mediaKey) ?? null;
+/** What trips read of a photo besides its match: its date, time zone and whether it has a location. */
+const factsOf = (photo: LibraryPhoto): TripFacts => ({ takenAtMs: photo.takenAtMs, takenOffsetMs: photo.takenOffsetMs, locationField: photo.locationField });
 /** Whether a photo has a face that counts with [vote]'s checks, for the categories that need one; null when not looked at yet. */
 const facedBy = (vote: FaceVote) => (mediaKey: string): boolean | null => facedOf(facesFound.get(mediaKey), vote);
 /** Scores with the face vote, per worked-out scores, by the settings and the faces known then. */
@@ -352,8 +354,17 @@ interface AxisFinds {
   buffing: { rows: Map<string, Float32Array>; photos: Map<string, ClutterPhoto>; thumbUrls: Map<string, string | null> } | null;
   /** The photos on trips, as the clutter page found them (empty with trips off). */
   onTrip: Map<string, TripReason>;
+  /** The trips the clutter page found, and the dates of this tab's photos: for each photo's trip reasoning in its card. */
+  trips: Trips | null;
+  tripFacts: Map<string, TripFacts>;
   /** The faces the face model found, by photo, for the face's row in hover cards (a photo missing: not looked at yet). */
   faces: Map<string, Face[]>;
+  /** The clutter categories offering each photo, as the clutter page counted them ([offeredIn]): for the category asked with your label. */
+  offered: Map<string, string[]>;
+  /** For a clutter category's finds, that category: the kind the rest are labelled with once looked through ([confirmCategory]); null otherwise. */
+  confirmKind: string | null;
+  /** The category the photos are shown for, to badge labels that say another ([labelBadge]); null for a pair of subject and setting. */
+  category: { id: string; verdict: Verdict } | null;
 }
 
 /** A buff applied in a tab, sent to the page that opened it ([APPLY]): its changes, each added to the weight there, for [scoring]. */
@@ -508,13 +519,19 @@ const findLabFolder = () => labStore<WritableFolder | undefined>('readonly', (s)
 const LAB_POLL_MS = 3000;
 
 /** A clutter or keep category's photos: samples, and Open all, where a clutter one's can be buffed. */
-function AxisCategoryCard({ count, worked, scores, settings, exceptions, preview, openAll }: { count: CategoryCount; worked: AxisWorked; scores: Scores; settings: AxisSettings; exceptions: PairException[]; preview: Preview; openAll: () => void }) {
+function AxisCategoryCard({ count, worked, scores, settings, exceptions, preview, openAll, badgeOf, otherwise }: {
+  count: CategoryCount; worked: AxisWorked; scores: Scores; settings: AxisSettings; exceptions: PairException[]; preview: Preview; openAll: () => void;
+  badgeOf: (mediaKey: string, category: AxisCategory) => BadgeRow[] | null;
+  /** With the filter on, the photos it lets through ([labelledOtherwise]), shown in place of the samples; null with it off. */
+  otherwise: { keys: string[]; filter: Exclude<OtherwiseFilter, 'all'> } | null;
+}) {
   const [open, setOpen] = useState(false);
+  const otherwisePhotos = useMemo(() => (open && otherwise ? count.trashable.filter((p) => otherwise.keys.includes(p.mediaKey)) : null), [open, otherwise, count]);
   const samples = useMemo(() => (open ? categorySamples(count, SAMPLE) : null), [open, count]);
   const tile = (p: CategoryPhoto): Tile => {
     const row = scores.rows.get(p.mediaKey);
     if (!row) throw new Error('A counted photo is missing from the scores');
-    return { mediaKey: p.mediaKey, thumbUrl: worked.photos.get(p.mediaKey)?.thumbUrl ?? null, caption: captionOf(photoCaption(p), worked.scored), breakdowns: () => axisCards(row, scores.scored, scores.overlap, settings, exceptions, null, SIDE_ROWS, facesOf(p.mediaKey)), everything: () => axisCards(row, scores.scored, scores.overlap, settings, exceptions, null, 'large', facesOf(p.mediaKey)) };
+    return { mediaKey: p.mediaKey, thumbUrl: worked.photos.get(p.mediaKey)?.thumbUrl ?? null, caption: captionOf(photoCaption(p), worked.scored), breakdowns: () => axisCards(row, scores.scored, scores.overlap, settings, exceptions, null, SIDE_ROWS, facesOf(p.mediaKey)), everything: () => axisCards(row, scores.scored, scores.overlap, settings, exceptions, null, 'large', facesOf(p.mediaKey)), badge: badgeOf(p.mediaKey, count.category as AxisCategory) };
   };
   const grid = (title: string, photos: CategoryPhoto[]) =>
     photos.length > 0 && (
@@ -526,8 +543,9 @@ function AxisCategoryCard({ count, worked, scores, settings, exceptions, preview
   const c = count.category as AxisCategory;
   return (
     <details onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>{countLine(count)}</summary>
-      {samples && (
+      <summary>{countLine(count)}{otherwise && ` · ${otherwiseLine(otherwise.keys.length, count.trashable.length, otherwise.filter)}`}</summary>
+      {otherwisePhotos && grid(otherwise?.filter === 'verdict' ? 'Labelled with the other verdict, by you or the agent, best match first' : 'Labelled otherwise, by you or the agent, best match first', otherwisePhotos)}
+      {samples && !otherwise && (
         <>
           <div className="buttons clutter-show-all">
             <button onClick={openAll}>Open all {count.trashable.length.toLocaleString()} in a new tab</button>            {c.verdict === 'clutter' && (
@@ -543,6 +561,20 @@ function AxisCategoryCard({ count, worked, scores, settings, exceptions, preview
         </>
       )}
     </details>
+  );
+}
+
+/** The stamp filter (2026-12-02): all photos, only those labelled with the other verdict, or any stamped; [line] says how many. */
+function OtherwiseChoice({ value, onChange, line }: { value: OtherwiseFilter; onChange: (filter: OtherwiseFilter) => void; line: string | null }) {
+  return (
+    <div className="clutter-otherwise small">
+      <span>Show</span>
+      <div className="segmented" role="group" aria-label="Photos labelled otherwise">
+        {OTHERWISE_OPTIONS.map((o) => <button key={o.value} className={value === o.value ? 'selected' : ''} aria-pressed={value === o.value} onClick={() => onChange(o.value)}>{o.label}</button>)}
+      </div>
+      <Info>A stamp says a label differs from the category the photo is in. Red: the other verdict (a keeper offered, or clutter kept). Grey: only the category (one that doesn’t offer or keep it). 🤖: the agent’s label.</Info>
+      {line && <span className="muted">{line}</span>}
+    </div>
   );
 }
 
@@ -690,7 +722,7 @@ function LabelScreen({ mode, onMode, queue, labels, kinds, guesses, thumbUrl, pr
             {earlier.answer === 'clutter' && earlierKind && <span className="clutter-answer-kind"> · {earlierKind}</span>}
           </button>
           <button className={answerClass('unsure')} disabled={!key} onClick={() => save('unsure', null)}>
-            <kbd>U</kbd> Unsure: people differ{earlier.answer === 'unsure' && ' ✓'}
+            <kbd>U</kbd> Either: fine both ways{earlier.answer === 'unsure' && ' ✓'}
           </button>
           {asking && (
             <fieldset className={`clutter-answer clutter-kinds-box ${asking}`} disabled={!key}>
@@ -908,7 +940,7 @@ function AxisListView({ list, changes, copied, open, onToggle, onCopy, canReset,
       {children}
       {changes.length > 0 && (
         <details className="clutter-list-changes">
-          <summary>Your changes to the shipped list · {changes.length.toLocaleString()} <span className="muted small">(kept in this browser only)</span></summary>
+          <summary>Added on top of the shipped list · {changes.length.toLocaleString()} <span className="muted small">(in this browser only; the shipped list is unchanged)</span></summary>
           <ul className="small">{changes.map((c) => <li key={c}>{c}</li>)}</ul>
           <div className="buttons">
             <button onClick={onCopy}>Copy changes</button>
@@ -953,7 +985,12 @@ function PairTable({ rows, onOpen }: { rows: PairRow[]; onOpen: (row: PairRow) =
 /** The developer page: clutter by subject and setting. */
 export function AxesPage() {
   const { answer } = useAccount();
-  const account = new URLSearchParams(location.search).get('account') ?? answer?.account?.fingerprint ?? null;
+  const asked = new URLSearchParams(location.search).get('account') ?? answer?.account?.fingerprint ?? null;
+  // The first account found stays: the answer is asked again every so often, and comes back with none while the
+  // Google Photos tab is closed or the extension restarts, which left the photos read with no way to load their
+  // previews (2026-12-01). Another account needs the page reloaded.
+  const [account, setAccount] = useState(asked);
+  if (account === null && asked !== null) setAccount(asked);
   const deps = useMemo(() => (account === null ? null : searchDeps(account)), [account]);
   const [loaded] = useState(loadSaved);
   const [list, setList] = useState(loaded.list);
@@ -1101,6 +1138,13 @@ export function AxesPage() {
 
   // The categories the photos were scored against: the list when worked out, or since applied.
   const inUse = useMemo(() => (worked ? worked.scored.map((s) => s.category) : list.categories), [worked, list]);
+  // The labels, and the names of their kinds: here, before the popups of a change, which stamp their photos too.
+  const { book: labelBook, problem: bookProblem, change: changeBook } = useLabelBook();
+  const book: LabelBook = labelBook ?? EMPTY_BOOK;
+  const kindName = useMemo(() => kindNamer(inUse), [inUse]);
+  const kindIds = useMemo(() => new Set(inUse.map((c) => c.id)), [inUse]);
+  // A photo in a change's popup, stamped against where the change leaves it ([stampTarget]): 2026-12-02.
+  const changeStamp = useCallback((c: AxisChange, after: readonly AxisCategory[]) => labelBadge(book, c.mediaKey, stampTarget(c.after, after), new Set(after.map((x) => x.id)), c.offered.after, kindName), [book, kindName]);
   // With the face vote, again as faces are found ([facesVersion]).
   const scores = useMemo(() => (worked ? scoresOf(worked, scoring, settings) : null), [worked, scoring, settings, facesVersion]);
   const rows = scores?.rows ?? null;
@@ -1108,6 +1152,11 @@ export function AxesPage() {
   const matched = useMemo(() => (worked && scores ? matchLibrary(scores.rows, scores.scored, scores.overlap, settings, worked.photos, facedBy(settings.faces)) : null), [worked, scores, settings, facesVersion]);
   const matches = matched?.matches ?? null;
   const tripsText = matched ? tripsLine(matched.trips, settings.trips) : null;
+  // Why each photo is, or isn't, on a trip, for its card (2026-12-01).
+  const tripOf = useCallback((key: string) => {
+    const photo = worked?.photos.get(key);
+    return matched && photo ? tripReasoning(factsOf(photo), matched.trips, settings.trips) : null;
+  }, [matched, worked, settings.trips]);
   // How many photos come with a location (only whether, never where): the check before trips might use them.
   const locationText = useMemo(() => (worked ? locationLines(locationCoverage(worked.photos.values())) : null), [worked]);
   // The categories the matches name descriptions of: [inUse], People with the face's vote when it is on.
@@ -1142,10 +1191,10 @@ export function AxesPage() {
       window.removeEventListener('message', answerTab);
     };
   }, []);
-  const hand = (finds: Omit<AxisFinds, 'account'>) => {
+  const hand = (finds: Omit<AxisFinds, 'account' | 'offered' | 'trips' | 'tripFacts'>) => {
     if (account === null) throw new Error('Finds can only be opened for an account');
     const id = crypto.randomUUID();
-    handovers.current.set(id, { account, ...finds });
+    handovers.current.set(id, { account, ...finds, offered: new Map(finds.photos.map((p) => [p.mediaKey, offeredOf(p.mediaKey)])), trips: matched?.trips ?? null, tripFacts: new Map(finds.photos.flatMap((p) => { const photo = worked?.photos.get(p.mediaKey); return photo ? [[p.mediaKey, factsOf(photo)] as const] : []; })) });
     window.open(`dev-clutter.html?all=${id}`, '_blank');
   };
   const settingsLine = `${scoringName(scoring)}: subjects need a lead of ${settings.subject.margin}, settings ${settings.setting.margin}${settings.pooling > 0 ? `, pooling ${settings.pooling}` : ''}${settings.trips.on ? ', trips on' : ''}${removedPart(settings.removed)}${settings.faces.weight > 0 ? `, face vote: ${faceVoteLine(settings.faces)}` : ''}`;
@@ -1158,11 +1207,11 @@ export function AxesPage() {
   const openAll = (count: CategoryCount) => {
     if (!worked) throw new Error('Finds can only be opened once they are worked out');
     const clutter = (count.category as AxisCategory).verdict === 'clutter';
-    hand({ side: sideOf(count.category as AxisCategory), title: countLine(count), settingsLine, photos: count.trashable.map((p) => photoOf(p.mediaKey, captionOf(photoCaption(p), worked.scored))), scored: scoresOf(worked, scoring, settings).scored, overlap: scoresOf(worked, scoring, settings).overlap, scoring, settings, exceptions: list.exceptions, buffing: clutter ? forBuffs(worked) : null, onTrip: matched?.trips.byPhoto ?? new Map(), faces: new Map(facesFound) });
+    hand({ side: sideOf(count.category as AxisCategory), title: countLine(count), settingsLine, photos: count.trashable.map((p) => photoOf(p.mediaKey, captionOf(photoCaption(p), worked.scored))), scored: scoresOf(worked, scoring, settings).scored, overlap: scoresOf(worked, scoring, settings).overlap, scoring, settings, exceptions: list.exceptions, buffing: clutter ? forBuffs(worked) : null, onTrip: matched?.trips.byPhoto ?? new Map(), faces: new Map(facesFound), confirmKind: clutter ? count.category.id : null, category: { id: count.category.id, verdict: (count.category as AxisCategory).verdict } });
   };
   const openPair = (row: PairRow) => {
     if (!worked) throw new Error('Pairs can only be opened once they are worked out');
-    hand({ side: 'content', title: `${row.subject} in ${row.setting}: ${row.count.toLocaleString()} photos (${row.verdict === 'none' ? 'neither' : row.verdict})`, settingsLine, photos: row.mediaKeys.map((k) => photoOf(k, captionOf(`${row.subject} · ${row.setting}`, worked.scored))), scored: scoresOf(worked, scoring, settings).scored, overlap: scoresOf(worked, scoring, settings).overlap, scoring, settings, exceptions: list.exceptions, buffing: null, onTrip: matched?.trips.byPhoto ?? new Map(), faces: new Map(facesFound) });
+    hand({ side: 'content', title: `${row.subject} in ${row.setting}: ${row.count.toLocaleString()} photos (${row.verdict === 'none' ? 'neither' : row.verdict})`, settingsLine, photos: row.mediaKeys.map((k) => photoOf(k, captionOf(`${row.subject} · ${row.setting}`, worked.scored))), scored: scoresOf(worked, scoring, settings).scored, overlap: scoresOf(worked, scoring, settings).overlap, scoring, settings, exceptions: list.exceptions, buffing: null, onTrip: matched?.trips.byPhoto ?? new Map(), faces: new Map(facesFound), confirmKind: null, category: null });
   };
 
   // Editing, Save (what it does), Stay under photos leaving, Apply.
@@ -1268,10 +1317,11 @@ export function AxesPage() {
         caption: axisCaption(c, lists),
         breakdowns: () => comparedCards({ row: before, scored: now.scored, overlap: now.overlap, settings, exceptions: list.exceptions, faces: facesOf(c.mediaKey) }, { row: after, scored: edited.scored, overlap: edited.overlap, settings: editWeighed.after, exceptions: pendingEdit.exceptions, faces: facesOf(c.mediaKey) }, ['Now', 'With the edits']),
         nudge,
+        badge: changeStamp(c, lists.after),
       };
     };
     return changeGrids(editWeighed.effects, lists, tile);
-  }, [worked, pendingEdit, editWeighed, settings, list.exceptions, scoring, facesVersion]);
+  }, [worked, pendingEdit, editWeighed, settings, list.exceptions, scoring, facesVersion, changeStamp]);
 
   // Save on the Settings card: what the card's edits do to the suggestions, before Apply.
   const cardWeighed = useMemo(() => {
@@ -1288,10 +1338,11 @@ export function AxesPage() {
         thumbUrl: worked.photos.get(c.mediaKey)?.thumbUrl ?? null,
         caption: axisCaption(c, lists),
         breakdowns: () => comparedCards({ row: before, scored: now.scored, overlap: now.overlap, settings, exceptions: list.exceptions, faces: facesOf(c.mediaKey) }, { row: after, scored: carded.scored, overlap: carded.overlap, settings: cardSettings, exceptions: list.exceptions, faces: facesOf(c.mediaKey) }, ['Now', 'With the settings']),
+        badge: changeStamp(c, lists.after),
       };
     };
     return { afterMatches, summary: axisSummary(cardEdits.join(' · '), effects, lists), grids: changeGrids(effects, lists, tile) };
-  }, [cardSaving, matches, worked, cardEdits, cardScoring, cardSettings, inUse, list.exceptions, scoring, settings, facesVersion]);
+  }, [cardSaving, matches, worked, cardEdits, cardScoring, cardSettings, inUse, list.exceptions, scoring, settings, facesVersion, changeStamp]);
   const applyCard = () => {
     if (!cardDraft) throw new Error('No settings to apply');
     setTuning((t) => withCardSettings(t, cardDraft));
@@ -1475,6 +1526,7 @@ export function AxesPage() {
       const sheets = [
         { key: 'label-wrong', title: 'Offered, labelled keep', keys: examples.wrong },
         ...Object.entries(examples.missed).sort((a, b) => b[1].length - a[1].length).map(([kind, keys]) => ({ key: `label-missed-${kind}`, title: `Missed: ${kindName(kind)}`, keys })),
+        ...examples.misfiled.map((g) => ({ key: `label-misfiled-${g.key}`, title: `Offered by ${kindName(g.offeredBy)}, labelled ${kindName(g.labelled)}`, keys: g.keys })),
       ].filter((s) => s.keys.length > 0);
       let n = 0;
       const looked: ReviewPhoto[] = [];
@@ -1595,6 +1647,16 @@ export function AxesPage() {
       await writeFile(out, 'face-labels.json', JSON.stringify(rows));
       notes.push(`Looked for faces in ${chosen.length} labelled photos: found some in ${rows.filter((r) => r.faces > 0).length}.`);
     }
+    if (request.moveKind) {
+      const { from, to } = request.moveKind;
+      const target = inUse.find((c) => c.id === to);
+      if (!target || !isLabelKind(target)) return refuse([`"moveKind": ${to} isn't a category in the list to label with`]);
+      if (!labelBook) return refuse(['"moveKind": the labels kept can’t be read, so none are moved']);
+      const done = movedKind(labelBook, from, to);
+      changeBook(() => done.book);
+      const counts = Object.entries(done.moved).map(([who, n]) => `${n} ${who === YOU ? 'of yours' : who === AGENT ? 'of the agent’s' : `of ${who}`}`);
+      notes.push(counts.length === 0 ? `No labels of ${from} to move.` : `Moved labels of ${from} to ${target.label}: ${counts.join(', ')}; the scores here are from before.`);
+    }
     if (request.relabel) {
       const from = request.relabel.from;
       const keys = await drawnKeys(from);
@@ -1637,6 +1699,22 @@ export function AxesPage() {
       notes.push(`The agent labelled ${request.agentLabel.labels.length} photos of ${from}${random ? ', drawn at random' : ''}; the scores here are from before.`);
     }
     // Photos for the agent to label: numbered sheets, and nothing else (no answers, no categories, no keys).
+    if (request.agentKind) {
+      const kind = request.agentKind.kind;
+      const keys = agentLabelledAs(labelsOf(book, AGENT), kind);
+      localStorage.setItem(BLIND_DRAWS_KEY, rememberBlindDraw(localStorage.getItem(BLIND_DRAWS_KEY), request.id, keys, false));
+      for (let start = 0; start < keys.length; start += LAB_SHEET_MAX) {
+        const page = start / LAB_SHEET_MAX + 1;
+        setLab((l) => ({ ...l, message: `${request.id}: drawing sheet ${page}…` }));
+        const sheet = [];
+        for (const [i, k] of keys.slice(start, start + LAB_SHEET_MAX).entries()) {
+          const thumbUrl = worked.photos.get(k)?.thumbUrl ?? null;
+          sheet.push({ number: start + i + 1, url: thumbUrl ? await preview(thumbUrl, SHEET_CELL) : null });
+        }
+        await writeFile(out, `draw-${String(page).padStart(2, '0')}.png`, await contactSheet(sheet));
+      }
+      notes.push(`Drew the ${keys.length} photos the agent labelled ${kind}, to relabel by number.`);
+    }
     if (request.draw) {
       const keys = agentSample(afterMatches, afterCounts, photos, agentSeen, request.draw.kind, request.draw.size, request.id);
       localStorage.setItem(BLIND_DRAWS_KEY, rememberBlindDraw(localStorage.getItem(BLIND_DRAWS_KEY), request.id, keys, request.draw.kind === 'random'));
@@ -1762,8 +1840,6 @@ export function AxesPage() {
   }, [lab.folder, lab.state]);
   // The label book (2026-11-28): every labeller's latest answers, kept in this browser and shared with the tabs this
   // page opens; the lab scores every change against them.
-  const { book: labelBook, problem: bookProblem, change: changeBook } = useLabelBook();
-  const book: LabelBook = labelBook ?? EMPTY_BOOK;
   // Yours, as the scores read them (random where drawn so).
   const labels = useMemo(() => labelsOf(book, YOU), [book]);
   // The labels with near-duplicates' copied in (withDuplicates): what the scores, the edges and the samples count; the
@@ -1821,7 +1897,7 @@ export function AxesPage() {
       return null;
     }
   });
-  const kindName = useMemo(() => kindNamer(inUse), [inUse]);
+  // A label that says another category than the one a photo is shown in, badged on its tile (2026-12-02).
   const trashable = useMemo(() => (worked ? new Map([...worked.photos].map(([k, p]) => [k, { eligible: p.eligible, approved: p.approved }])) : null), [worked]);
   const reviewFound = useMemo(() => (matches && trashable ? reviewKeys(book, reviewFilter, matches, inUse, list.exceptions, trashable) : []), [book, reviewFilter, matches, inUse, list.exceptions, trashable]);
   // The labels reviewed, with their copies: yours or the agent's.
@@ -1875,11 +1951,29 @@ export function AxesPage() {
   const edge = useMemo(() => (counts && Object.keys(seen).length > 0 ? edgeLines(edgeScores(counts, seen)) : null), [counts, seen]);
   // A photo opened large in Results or Review labels: your label, given or changed there (2026-11-28). None while the
   // labels kept can't be read, so nothing is written over them.
+  const matchByKey = useMemo(() => new Map((matches ?? []).map((m) => [m.mediaKey, m])), [matches]);
+  // The clutter categories offering a photo, for the category asked with your label.
+  const offeredOf = useCallback((key: string) => {
+    const match = matchByKey.get(key);
+    return match ? offeredIn(match, inUse, list.exceptions) : [];
+  }, [matchByKey, inUse, list.exceptions]);
+  // Results' stamps and their filter (2026-12-02): each category's photos labelled otherwise, in place of its samples;
+  // categories with none hidden.
+  const badgeOf = useCallback((key: string, category: AxisCategory) => labelBadge(book, key, category, kindIds, offeredOf(key), kindName), [book, kindIds, offeredOf, kindName]);
+  const [otherwiseFilter, setOtherwiseFilter] = useState<OtherwiseFilter>('all');
+  const otherwiseIn = useMemo(() => {
+    if (otherwiseFilter === 'all' || !counts) return new Map<string, { keys: string[]; filter: Exclude<OtherwiseFilter, 'all'> }>();
+    const filter = otherwiseFilter;
+    return new Map([...counts.forms, ...counts.clutter, ...counts.keepers].map((c) => [c.category.id, { keys: labelledOtherwise(book, c.trashable.map((p) => p.mediaKey), c.category as AxisCategory, kindIds, offeredOf, filter), filter }]));
+  }, [otherwiseFilter, counts, book, kindIds, offeredOf]);
+  const shownWithFilter = (c: CategoryCount) => otherwiseFilter === 'all' || (otherwiseIn.get(c.category.id)?.keys.length ?? 0) > 0;
   const zoomLabelling = useCallback((via: LabelSource): ZoomLabelling => ({
     label: (key) => zoomLabel(book, key, seen[key]?.copied ? seen[key] : undefined, kindName),
     onAnswer: (key, verdict) => changeBook((b) => answered(b, YOU, key, buttonAnswer(answerOf(b, YOU, key), verdict), via, Date.now())),
     onClear: (key) => changeBook((b) => cleared(b, YOU, key)),
-  }), [book, seen, kindName, changeBook]);
+    picker: (key) => kindPicker(answerOf(book, YOU, key), labelGuesses(key), labelKinds, offeredOf(key), kindName),
+    onKind: (key, kind) => changeBook((b) => answered(b, YOU, key, withKind(answerOf(b, YOU, key), offeredOf(key), kind), via, Date.now())),
+  }), [book, seen, kindName, changeBook, offeredOf, labelGuesses, labelKinds]);
   const resultsLabelling = useMemo(() => (labelBook ? zoomLabelling('results') : null), [labelBook, zoomLabelling]);
   const reviewLabelling = useMemo(() => (labelBook ? zoomLabelling('review') : null), [labelBook, zoomLabelling]);
   // A photo opened large from what the edits or the settings change, before Apply (2026-11-29).
@@ -1887,9 +1981,20 @@ export function AxesPage() {
   // A labelled photo in Review labels' grid, its answer (or the label it copies) under it.
   const reviewTile = (key: string, caption: string): Tile => {
     const row = rows?.get(key);
-    if (!worked || !row) throw new Error('A labelled photo is missing from the scores');
-    return { mediaKey: key, thumbUrl: worked.photos.get(key)?.thumbUrl ?? null, caption: plain(caption), breakdowns: () => axisCards(row, worked.scored, worked.overlap, settings, list.exceptions, null), everything: () => axisCards(row, worked.scored, worked.overlap, settings, list.exceptions, null, 'large') };
+    if (!worked || !scores || !row) throw new Error('A labelled photo is missing from the scores');
+    // The scores' own categories: with the face vote on, People has one more description than the list (2026-12-01:
+    // the list's own made every photo opened here fail).
+    return { mediaKey: key, thumbUrl: worked.photos.get(key)?.thumbUrl ?? null, caption: plain(caption), breakdowns: () => axisCards(row, scores.scored, scores.overlap, settings, list.exceptions, null, SIDE_ROWS, facesOf(key)), everything: () => axisCards(row, scores.scored, scores.overlap, settings, list.exceptions, null, 'large', facesOf(key)) };
   };
+  // The grid's photos: while the filters and the matches stay, those shown keep their places when a label changes
+  // ([heldReview]), so a photo relabelled while open stays open.
+  const reviewShownBefore = useRef<{ filter: ReviewFilter; matches: AxisMatch[] | null; keys: string[] } | null>(null);
+  const reviewHeld = useMemo(() => {
+    const before = reviewShownBefore.current;
+    const keys = before && before.filter === reviewFilter && before.matches === matches ? heldReview(book, reviewFilter.who, before.keys, reviewFound) : reviewFound;
+    reviewShownBefore.current = { filter: reviewFilter, matches, keys };
+    return keys;
+  }, [book, reviewFilter, matches, reviewFound]);
   const reviewTiles = useMemo(() => {
     if (!worked || !rows) return [];
     const answerLine = (key: string) => {
@@ -1898,9 +2003,9 @@ export function AxesPage() {
       return answerCaption(a, kindName);
     };
     if (reviewCopies) return reviewGroups.flatMap((g) => [...g.from.map((k) => reviewTile(k, answerLine(k))), ...g.copies.map((k) => reviewTile(k, copyCaption(reviewSeen[k]!, kindName)))]);
-    return reviewFound.map((k) => reviewTile(k, answerLine(k)));
-    // reviewTile reads worked, rows, settings and the exceptions, all listed.
-  }, [worked, rows, settings, list.exceptions, book, reviewFilter.who, kindName, reviewCopies, reviewGroups, reviewSeen, reviewFound]);
+    return reviewHeld.map((k) => reviewTile(k, answerLine(k)));
+    // reviewTile reads worked, the scores and their rows, settings and the exceptions, all listed.
+  }, [worked, scores, rows, settings, list.exceptions, book, reviewFilter.who, kindName, reviewCopies, reviewGroups, reviewSeen, reviewHeld]);
   const reviewShown = reviewAll ? reviewTiles : reviewTiles.slice(0, REVIEW_SHOWN);
   const reviewWho = useMemo(() => whoOptions(book), [book]);
   const reviewDays = useMemo(() => dayOptions(book, reviewFilter.who), [book, reviewFilter.who]);
@@ -1921,6 +2026,7 @@ export function AxesPage() {
   const suggested = counts ? counts.clutter.filter((c) => c.trashable.length >= minPhotos) : [];
   const tooFew = counts ? counts.clutter.filter((c) => c.trashable.length < minPhotos) : [];
   return (
+    <TripReasoningContext.Provider value={tripOf}>
     <main className="review calibration">
       <header>
         <h1>Photo Cleaner <span className="muted">/ clutter categories (developer tool)</span></h1>
@@ -2073,6 +2179,7 @@ export function AxesPage() {
                 <SettingsField label="How far behind a vote counts">{number(cardSettings.pooling, (x) => setSettings((s) => ({ ...s, pooling: x })), cardScoring === 'raw' ? 0.005 : 0.05, 'Pooling')}</SettingsField>
                 <SettingsField label="Most votes per pool">{number(cardSettings.pooledVotes, (x) => setSettings((s) => ({ ...s, pooledVotes: x })), 1, 'Most votes per pool', { min: 1, max: POOLED_MAX })}</SettingsField>
                 <SettingsCheck label="Stop at another verdict" checked={cardSettings.pooledRuns} onChange={(on) => setSettings((s) => ({ ...s, pooledRuns: on }))} />
+                <SettingsCheck label="Each other verdict apart" checked={cardSettings.poolApart} onChange={(on) => setSettings((s) => ({ ...s, poolApart: on }))} />
                 {cardSettings.keepersCloseBehind && <SettingsCheck label="Pool keepers close behind" checked={cardSettings.poolKeepers} onChange={(on) => setSettings((s) => ({ ...s, poolKeepers: on }))} />}
               </>
             )}
@@ -2206,7 +2313,20 @@ export function AxesPage() {
           <h2 className="clutter-results-title">Results</h2>
           <p className="mono clutter-results-totals">{counts.totals}</p>
           {tripsText !== null && settings.trips.on && <p className="muted small">{tripsText}. Photos a trip holds back are among each category’s just missed.</p>}
-          <p className="clutter-results-scores">{scoresText ?? 'Precision and recall: none yet. They show once photos are labelled (Labelling lab, below).'}</p>
+          {scoresText ? (
+            <table className="mono clutter-results-scores">
+              <thead>
+                <tr><th />{scoresText.columns.map((c) => <th key={c}>{c}</th>)}</tr>
+              </thead>
+              <tbody>
+                {scoresText.rows.map((r) => (
+                  <tr key={r.name}><th>{r.name}</th>{r.cells.map((c, i) => <td key={i}>{c}</td>)}</tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p className="mono clutter-results-scores">Precision and recall: none yet. They show once photos are labelled (Labelling lab, below).</p>
+          )}
           <div className="buttons clutter-show-all clutter-results-export">
             <button disabled={reviewing !== null && reviewing.endsWith('…')} onClick={() => void saveAllForReview()}>Export summary to folder…</button>
             {reviewing !== null && reviewing.endsWith('…') && (
@@ -2215,19 +2335,20 @@ export function AxesPage() {
             {reviewing !== null ? <span className="muted small">{reviewing}</span> : <Info>Every clutter category’s Riskiest, Lowest scores and Just missed as numbered contact sheets, with each photo’s scores as text, into a folder you choose.</Info>}
           </div>
           {/* Its parts fold away, closed until wanted. */}
+          <OtherwiseChoice value={otherwiseFilter} onChange={setOtherwiseFilter} line={null} />
           <ZoomLabellingContext.Provider value={resultsLabelling}>
           <details className="clutter-results-part">
           <summary>To suggest for the trash</summary>
           {counts.forms.length > 0 && <Info>By check, each a system of its own: a photo here may also be in another check, in a suggestion below, or kept by subjects and settings.</Info>}
-          {counts.forms.map((c) => <AxisCategoryCard key={c.category.id} count={c} worked={worked} scores={scores} settings={settings} exceptions={list.exceptions} preview={preview} openAll={() => openAll(c)} />)}
+          {counts.forms.filter(shownWithFilter).map((c) => <AxisCategoryCard key={c.category.id} count={c} worked={worked} scores={scores} settings={settings} exceptions={list.exceptions} preview={preview} openAll={() => openAll(c)} badgeOf={badgeOf} otherwise={otherwiseIn.get(c.category.id) ?? null} />)}
           {suggested.length === 0 && <p className="muted">None by subject and setting with these settings.</p>}
-          {suggested.map((c) => <AxisCategoryCard key={c.category.id} count={c} worked={worked} scores={scores} settings={settings} exceptions={list.exceptions} preview={preview} openAll={() => openAll(c)} />)}
+          {suggested.filter(shownWithFilter).map((c) => <AxisCategoryCard key={c.category.id} count={c} worked={worked} scores={scores} settings={settings} exceptions={list.exceptions} preview={preview} openAll={() => openAll(c)} badgeOf={badgeOf} otherwise={otherwiseIn.get(c.category.id) ?? null} />)}
           {tooFew.length > 0 && <p className="muted small">Too few to suggest: {tooFew.map(countLine).join(' · ')}</p>}
           </details>
           <details className="clutter-results-part">
           <summary>Kept</summary>
           <Info>The photos each keep subject or setting keeps. A clutter photo here is one a keeper took away; check these hold the photos that should not be offered for the trash.</Info>
-          {counts.keepers.map((c) => <AxisCategoryCard key={c.category.id} count={c} worked={worked} scores={scores} settings={settings} exceptions={list.exceptions} preview={preview} openAll={() => openAll(c)} />)}
+          {counts.keepers.filter(shownWithFilter).map((c) => <AxisCategoryCard key={c.category.id} count={c} worked={worked} scores={scores} settings={settings} exceptions={list.exceptions} preview={preview} openAll={() => openAll(c)} badgeOf={badgeOf} otherwise={otherwiseIn.get(c.category.id) ?? null} />)}
           </details>
           </ZoomLabellingContext.Provider>
           {pairs.length > 0 && (
@@ -2312,7 +2433,7 @@ export function AxesPage() {
               {reviewButtons.carryOn && reviewRun && reviewRunLeft && (
                 <button disabled={!labelBook || reviewRunLeft.length === 0} onClick={() => setLabelling({ queue: reviewRunLeft, history: [], via: 'review', random: false })}>{reviewButtons.carryOn}</button>
               )}
-              <span className="muted small">{reviewLine(reviewCopies ? reviewTiles.length : reviewFound.length, reviewShown.length, reviewCopies)}</span>
+              <span className="muted small">{reviewLine(reviewTiles.length, reviewShown.length, reviewCopies)}</span>
               {reviewShown.length < reviewTiles.length && <button onClick={() => setReviewAll(true)}>Show all</button>}
             </div>
             <ZoomLabellingContext.Provider value={reviewLabelling}>
@@ -2399,6 +2520,7 @@ export function AxesPage() {
         </ZoomLabellingContext.Provider>
       )}
     </main>
+    </TripReasoningContext.Provider>
   );
 }
 
@@ -2439,13 +2561,47 @@ export function AxesFindsPage({ id }: { id: string }) {
   // Your label for a photo opened large here, as in Results (2026-11-28): kept in the book the clutter page shares.
   const { book: labelBook, change: changeBook } = useLabelBook();
   const findsKindName = useMemo(() => kindNamer(categories), [categories]);
+  // The category asked with your label, as in Results: by the scores handed over.
+  const findsKinds = useMemo(() => categories.filter(isLabelKind).map((c) => ({ id: c.id, label: c.label, verdict: c.verdict })), [categories]);
+  const findsRows = useMemo(() => new Map((finds?.photos ?? []).map((p) => [p.mediaKey, p.row])), [finds]);
+  const findsGuesses = useCallback((key: string) => {
+    const row = findsRows.get(key);
+    if (!finds || !row) throw new Error('A photo to label is missing from the finds');
+    return kindGuesses(row, finds.scored, finds.settings);
+  }, [finds, findsRows]);
+  const findsOffered = useCallback((key: string) => {
+    const offered = finds?.offered.get(key);
+    if (!offered) throw new Error('A photo to label is missing from the finds');
+    return offered;
+  }, [finds]);
+  // A photo's trip reasoning, from the trips handed over; none for a photo shown from elsewhere (a buff's changes).
+  const findsTripOf = useCallback((key: string) => {
+    const facts = finds?.tripFacts.get(key);
+    // Buffs applied here change weights, never the trips: the handed-over settings say how they were found.
+    return finds?.trips && facts ? tripReasoning(facts, finds.trips, finds.settings.trips) : null;
+  }, [finds]);
   const findsLabelling = useMemo((): ZoomLabelling | null => (labelBook
     ? {
         label: (key) => zoomLabel(labelBook, key, undefined, findsKindName),
         onAnswer: (key, verdict) => changeBook((b) => answered(b, YOU, key, buttonAnswer(answerOf(b, YOU, key), verdict), 'results', Date.now())),
         onClear: (key) => changeBook((b) => cleared(b, YOU, key)),
+        // Only for this tab's own photos: one a buff's popup shows from elsewhere has no handed-over scores.
+        picker: (key) => (findsRows.has(key) ? kindPicker(answerOf(labelBook, YOU, key), findsGuesses(key), findsKinds, findsOffered(key), findsKindName) : null),
+        onKind: (key, kind) => changeBook((b) => answered(b, YOU, key, withKind(answerOf(b, YOU, key), findsOffered(key), kind), 'results', Date.now())),
       }
-    : null), [labelBook, findsKindName, changeBook]);
+    : null), [labelBook, findsKindName, changeBook, findsGuesses, findsKinds, findsOffered, findsRows]);
+  // Confirming the category once every photo was looked at (2026-11-30): asked first, then said what was done.
+  const findsKeys = useMemo(() => [...findsRows.keys()], [findsRows]);
+  const confirm = useMemo(() => (finds?.confirmKind && labelBook ? confirmCategory(labelBook, findsKeys, finds.confirmKind, findsKindName) : null), [finds, labelBook, findsKeys, findsKindName]);
+  const [confirming, setConfirming] = useState(false);
+  const [confirmed, setConfirmed] = useState<string | null>(null);
+  const confirmAll = () => {
+    if (!confirm || !finds?.confirmKind) throw new Error('Nothing to confirm');
+    const kind = finds.confirmKind;
+    changeBook((b) => confirmedCategory(b, confirm.keys, kind, Date.now()));
+    setConfirmed(confirm.done);
+    setConfirming(false);
+  };
 
   // The settings this tab counts with: the handed-over ones plus every buff applied from here.
   const [tuned, setTuned] = useState<AxisSettings | null>(null);
@@ -2511,6 +2667,7 @@ export function AxesFindsPage({ id }: { id: string }) {
       finds
         ? finds.photos.map((p): Tile => ({
             ...p,
+            badge: finds.category && labelBook ? labelBadge(labelBook, p.mediaKey, finds.category, new Set(categories.map((c) => c.id)), findsOffered(p.mediaKey), findsKindName) : null,
             breakdowns: () => axisCards(p.row, finds.scored, finds.overlap, tuned ?? finds.settings, finds.exceptions, null, SIDE_ROWS, finds.faces.get(p.mediaKey) ?? null),
             everything: () => axisCards(p.row, finds.scored, finds.overlap, tuned ?? finds.settings, finds.exceptions, null, 'large', finds.faces.get(p.mediaKey) ?? null),
             buff:
@@ -2527,8 +2684,11 @@ export function AxesFindsPage({ id }: { id: string }) {
                 : undefined,
           }))
         : [],
-    [finds, buffing, tuned, chooseBuff, categories],
+    [finds, buffing, tuned, chooseBuff, categories, labelBook, findsKindName, findsOffered],
   );
+  // The filter (2026-12-02): only the photos with a stamp.
+  const [otherwiseFilter, setOtherwiseFilter] = useState<OtherwiseFilter>('all');
+  const shownTiles = useMemo(() => tiles.filter((t) => passesOtherwise(t.badge ?? null, otherwiseFilter)), [otherwiseFilter, tiles]);
   const grids = useMemo(() => {
     if (!finds || !buffing || !tuned || !weighed || !pending) return { chosen: [] as Tile[], changes: [] };
     const tile = (c: AxisChange): Tile => {
@@ -2555,6 +2715,7 @@ export function AxesFindsPage({ id }: { id: string }) {
         caption: axisCaption(c, weighed.lists),
         breakdowns: () => comparedCards({ row, scored: finds.scored, overlap: finds.overlap, settings: tuned, exceptions: finds.exceptions, faces: finds.faces.get(c.mediaKey) ?? null }, { row, scored: finds.scored, overlap: finds.overlap, settings: weighed.after, exceptions: finds.exceptions, faces: finds.faces.get(c.mediaKey) ?? null }, ['Now', 'With the buff']),
         nudge,
+        badge: labelBook ? labelBadge(labelBook, c.mediaKey, stampTarget(c.after, weighed.lists.after), new Set(weighed.lists.after.map((x) => x.id)), c.offered.after, findsKindName) : null,
       };
     };
     const chosenRow = buffing.rows.get(pending.mediaKey)!;
@@ -2563,6 +2724,7 @@ export function AxesFindsPage({ id }: { id: string }) {
   }, [finds, buffing, tuned, weighed, pending, categories]);
 
   return (
+    <TripReasoningContext.Provider value={findsTripOf}>
     <main className="review calibration clutter-finds">
       <header>
         <h1>Photo Cleaner <span className="muted">/ all finds, by subject and setting (developer tool)</span></h1>
@@ -2581,8 +2743,26 @@ export function AxesFindsPage({ id }: { id: string }) {
       {!finds && !problem && <section className="card"><p className="working" role="status"><span className="spinner-inline" />Getting the finds from the clutter page…</p></section>}
       {finds && (
         <section className="card">
+          {(confirm || confirmed) && (
+            <div className="clutter-confirm">
+              {confirmed && <p className="small" role="status">{confirmed}</p>}
+              {confirm && !confirming && <button type="button" onClick={() => setConfirming(true)}>{confirm.button}</button>}
+              {confirm && confirming && (
+                <>
+                  <p className="small">{confirm.question}</p>
+                  <div className="viewer-buttons">
+                    <button type="button" className="primary" onClick={confirmAll}>Label them</button>
+                    <button type="button" onClick={() => setConfirming(false)}>Cancel</button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+          {finds.category && (
+            <OtherwiseChoice value={otherwiseFilter} onChange={setOtherwiseFilter} line={otherwiseFilter === 'all' ? null : otherwiseLine(shownTiles.length, tiles.length, otherwiseFilter)} />
+          )}
           <ZoomLabellingContext.Provider value={findsLabelling}>
-            <PhotoGrid tiles={tiles} preview={preview} />
+            <PhotoGrid tiles={shownTiles} preview={preview} />
           </ZoomLabellingContext.Provider>
         </section>
       )}
@@ -2602,5 +2782,6 @@ export function AxesFindsPage({ id }: { id: string }) {
         />
       )}
     </main>
+    </TripReasoningContext.Provider>
   );
 }

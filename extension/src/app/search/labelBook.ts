@@ -64,6 +64,24 @@ export function answered(book: LabelBook, who: string, key: string, answer: { ve
   return withLabeller(book, who, { ...l, answers: { ...l.answers, [key]: { verdict: answer.verdict, kind: answer.kind, at, via } } });
 }
 
+/**
+ * [book] with every labeller's answers of kind [from] given kind [to] instead, their verdict, date and source kept: a
+ * category merged into another (2026-12-02: Screen photos into Screenshots), not a new answer. [moved]: how many, by
+ * labeller.
+ */
+export function movedKind(book: LabelBook, from: string, to: string): { book: LabelBook; moved: Record<string, number> } {
+  if (from === to) throw new Error(`Labels can't be moved from ${from} to itself`);
+  const moved: Record<string, number> = {};
+  const labellers: Record<string, Labeller> = {};
+  for (const [who, l] of Object.entries(book.labellers)) {
+    let n = 0;
+    const answers = Object.fromEntries(Object.entries(l.answers).map(([key, a]) => (a.kind === from ? (n++, [key, { ...a, kind: to }]) : [key, a])));
+    labellers[who] = n === 0 ? l : { ...l, answers };
+    if (n > 0) moved[who] = n;
+  }
+  return { book: { ...book, labellers }, moved };
+}
+
 /** [book] with [who]'s answer for [key] taken away, as if never given; a photo drawn at random stays drawn. */
 export function cleared(book: LabelBook, who: string, key: string): LabelBook {
   const l = labellerOf(book, who);

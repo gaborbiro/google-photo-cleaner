@@ -16,8 +16,9 @@ That makes judging lopsided, on purpose:
 - **Clutter to me, kept by most people** (a holiday view, a friend's portrait): must not be offered,
   whatever I'd do with it.
 
-So the list is generous with keepers and strict with clutter, and a label that only says something about
-one person's taste counts for nothing (**Unsure**, below).
+So the list is generous with keepers and strict with clutter. Between them is **Either** (below, called Unsure
+until 2026-12-02): photos people really differ on, better not offered but never a mistake when they are. It gives tuning room: a change that fixes
+some photos and moves a few Eithers in or out is judged only by the keepers and clutter it moves.
 
 ## Always keep
 
@@ -39,7 +40,7 @@ Whatever else is in the photo:
 Photographed for a practical reason, worth nothing once that is done (the original exists, or the moment
 has passed). Clutter wherever it is photographed: a receipt in Rome is still a receipt.
 
-- Screenshots of passing information, and photos of screens.
+- Screenshots of passing information.
 - Receipts, invoices, documents, letters and forms photographed for reference; cards and IDs.
 - Tickets and passes, timetables, information signs photographed to read later.
 - Where something was left: a parking space or number, a locker, a parked car to find again.
@@ -78,8 +79,10 @@ Photos the rules above left open, settled while labelling (2026-11-26). Each say
 - **Outfits and try-ons** (a T-shirt in a mirror, clothes held up): unsure. The person is there to show the clothes, and people differ on keeping them. A friend caught in a shop, not posing, not looking at the camera, is a portrait: keep (People). The test is who the photo is about, the clothes or the person.
 - **Evidence of damage from long ago** (a crashed car for the insurance, a dent): unsure. Practical once, a story now for some; the model can't tell an old accident from a repair still to book.
 - **Traffic through the windscreen in a town**: clutter (Other). A commute, not a journey: there is no view, only the road and other cars. Open country from a car stays a journey (keep).
-- **Workplaces** (an office kitchen, a corridor, a meeting room) with no one as the subject: clutter
-  (Other). The team in the same kitchen is a keeper (a person as the subject wins).
+- **Workplaces** with no one as the subject: an office, a desk, an office kitchen or corridor, a meeting room, a
+  building site: clutter (Other). A classroom, a lecture hall, a workshop or a garage: unsure; some keep them as a
+  memory, or with pride in their own workshop (split 2026-11-30). The team in the same kitchen is a keeper (a
+  person as the subject wins).
 - **A gross or funny close-up to show someone** (a plaster just ripped off): clutter. Nothing in it but
   the thing; the moment was the sending. An injury on the body (a grazed knee through torn jeans) is
   unsure: it is the person, not an object.
@@ -100,7 +103,8 @@ Photos the rules above left open, settled while labelling (2026-11-26). Each say
   landmarks). The meal makes it less of a keeper, but offering it for the trash would still be wrong.
 
 Choosing between keep and unsure, ask only that: would offering it for the trash be wrong? The app does one of
-two things with a photo, offers it or not, so keep means "never offer", clutter "offer", unsure "either is fine".
+two things with a photo, offers it or not, so keep means "never offer", clutter "offer", unsure "better not offered,
+but no mistake if it is" (2026-12-01; before, "either is fine").
 There is no second choice to give: "keep, or at worst unsure" is keep. Likewise "a keep category, or at worst a
 neutral one" (a landmark over a bar table landing in Restaurants, cafés and bars): a keep label is met by both,
 as neither offers it; only being offered counts against it. Its kind says which keep category should have saved
@@ -119,7 +123,7 @@ it if it was offered.
   Adventures), pick the one most plainly true. Scores count only keep, clutter or unsure.
 - **From a trip, or with your people in it**: keep, unless it was taken for a practical reason. A plain
   street or courtyard abroad, a city at night, a ferry deck, a plane's aisle: a fair share keeps these.
-  Unsure is for photos people really differ on, not for ones that are merely dull.
+  Either is for photos people really differ on, not for ones that are merely dull.
 - **Set up to show or sell** (an empty shop, ornaments on a shelf, a hotel room, a ring held up, tools laid
   out): clutter (Things to buy, sell or show). A thing someone made (a clay model, a pie) is Hobbies and
   things made: keep. The purpose decides, not the price: a car shot for a sale listing is clutter too; a car
@@ -128,6 +132,13 @@ it if it was offered.
 - **Goods in a shop** (a shelf of bottles, a snack abroad, a clothes rail): clutter (Products), even on a
   trip. A sign close up (a pharmacy's, a laundrette's) is Signs: clutter; the shop front with its street
   around it stays unsure.
+- **Screenshots and photos of screens** (2026-12-02): a screenshot is a copy of what was on a screen, made on
+  the device; Screenshots is for those alone. A camera photo of a screen (a monitor on a desk, a cash
+  machine, a TV, a smartwatch) is not a screenshot: label it by what it shows, My stuff for things around
+  the home, or Either, or leave it unlabelled. A screenshot that's clutter is Clutter · Screenshots,
+  whatever it shows; one that's a keeper is Keep with the keeper's kind (a video call: People).
+  The check still has "a photo of a smartwatch screen" (your call, 2026-12-02), so it may offer smartwatch
+  photos. Label them as above anyway; a stamp on one is that description at work, not a wrong label.
 - **Pets in the dark** (a black cat in a night window): keep. A thumbnail hides them; label the photo you
   see full size.
 
@@ -139,9 +150,11 @@ friends), it is unsure.
 
 On the developer page, **Space** (or **K**) keep, **Delete** clutter (**Enter** confirms the highlighted kind), each then with the category that
 should have decided it (a keep category after Keep, a clutter one after Clutter; **o** Other when none fits),
-**U** unsure, also for a matter of taste: "I'd keep (or trash) this, but many people wouldn't". Answer for most
+**U** Either (fine both ways), also for a matter of taste: "I'd keep (or trash) this, but many people wouldn't". Answer for most
 people, not your own taste: Clutter only when almost anyone would trash it, Keep when a fair share would keep
-it, Unsure when people really differ. Unsure counts for nothing in the scores. (Until 2026-11-23 taste had
+it, Either when people really differ. Either is never a mistake: it is left out of precision, recall and the edge.
+How many Eithers the list offers is counted apart ("Either offered", in Results' scores and a change's Save
+popup), only to tell apart two changes that otherwise score alike: fewer is better (2026-12-01). (Until 2026-11-23 taste had
 its own key, **T**; those labels still count as taste, which also counts for nothing.) Clutter labelled
 with a kind the rules call taste counts as taste too (`TASTE_KINDS` in `clutterLabels.ts`: Food and drink,
 for meals and drinks labelled clutter before these rules; decided 2026-11-22).

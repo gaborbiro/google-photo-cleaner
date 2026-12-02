@@ -63,18 +63,24 @@ describe('labels: the user’s verdict on photos, to score the suggestions again
       till: { verdict: 'clutter', kind: 'products' }, // offered in Receipts: harmless
       selfie: { verdict: 'clutter', kind: 'receipts' }, // kept: missed by Receipts
       shot: { verdict: 'keep', kind: null }, // offered in Screenshots: wrong
-      vague: { verdict: 'unsure', kind: null }, // counts for nothing
+      vague: { verdict: 'unsure', kind: null }, // offered in Products: not in precision, but counted apart
       blur: { verdict: 'clutter', kind: OTHER_KIND }, // missed, a kind the list lacks
     };
     const s = scoreLabels(matches, list, [], photos, labels);
     expect(s.categories).toEqual([
-      { id: 'products', label: 'Products', right: 1, harmless: 0, wrong: 0, missed: 0 },
-      { id: 'receipts', label: 'Receipts', right: 0, harmless: 1, wrong: 0, missed: 1 },
-      { id: 'screenshots', label: 'Screenshots', right: 0, harmless: 0, wrong: 1, missed: 0 },
+      // till, Products, found only by Receipts: one of Receipts' other kinds, and found elsewhere for Products.
+      { id: 'products', label: 'Products', right: 1, harmless: 0, otherKinds: [], wrong: 0, missed: 0, elsewhere: 1, unsure: 1 },
+      { id: 'receipts', label: 'Receipts', right: 0, harmless: 1, otherKinds: [{ kind: 'products', photos: 1 }], wrong: 0, missed: 1, elsewhere: 0, unsure: 0 },
+      { id: 'screenshots', label: 'Screenshots', right: 0, harmless: 0, otherKinds: [], wrong: 1, missed: 0, elsewhere: 0, unsure: 0 },
     ]);
-    expect(s).toMatchObject({ judged: 5, offered: 3, wrong: 1, clutter: 4, found: 2, otherKind: 1 });
+    expect(s).toMatchObject({ judged: 5, offered: 3, wrong: 1, clutter: 4, found: 2, otherKind: 1, unsureOffered: 1 });
+    // Unsure is never a mistake (2026-12-01): offering it changes neither precision nor recall.
+    const { vague: _, ...withoutVague } = labels;
+    expect(scoreLabels(matches, list, [], photos, withoutVague)).toMatchObject({ judged: 5, offered: 3, wrong: 1, clutter: 4, found: 2, unsureOffered: 0 });
     // The photos behind those numbers, to look at: offered though kept, and clutter missed, by its kind.
-    expect(labelExamples(matches, list, [], photos, { ...labels, till: { verdict: 'clutter', kind: null } })).toEqual({ wrong: ['shot'], missed: { receipts: ['selfie'], other: ['blur'] } });
+    expect(labelExamples(matches, list, [], photos, { ...labels, till: { verdict: 'clutter', kind: null } })).toEqual({ wrong: ['shot'], missed: { receipts: ['selfie'], other: ['blur'] }, misfiled: [] });
+    // Clutter offered, but by another category than the label names: by the pair (2026-11-30).
+    expect(labelExamples(matches, list, [], photos, labels).misfiled).toEqual([{ key: 'receipts-as-products', offeredBy: 'receipts', labelled: 'products', keys: ['till'] }]);
     expect(labelExamples(matches, list, [], photos, { vague: { verdict: 'clutter', kind: null }, blur: { verdict: 'clutter', kind: null } }).missed).toEqual({ unspecified: ['blur'] });
   });
 
@@ -394,26 +400,30 @@ describe('labels drawn at random, and the measures they give', () => {
   });
 
   it('says precision and recall in short, random photos first, and what a change does to them in counts', () => {
-    const score = (offered: number, wrong: number, clutter: number, found: number, judged: number): LabelScores => ({ categories: [], offered, wrong, clutter, found, otherKind: 0, notClutterKinds: [], keepersOffered: [], judged });
-    const before = { all: score(1000, 94, 1200, 906, 2000), random: score(39, 2, 88, 37, 266) };
-    const after = { all: score(1000, 45, 1200, 955, 2000), random: score(40, 1, 88, 39, 266) };
-    expect(scoresLine(after)).toBe('Random photos: precision 97.5% · recall 44.3% (266 judged) · all labels: precision 95.5% · recall 79.6% (2,000 judged)');
-    // A change: keepers offered (what precision counts) and clutter caught (what recall counts), a line each.
+    const score = (offered: number, wrong: number, clutter: number, found: number, judged: number, unsureOffered = 0): LabelScores => ({ categories: [], offered, wrong, clutter, found, otherKind: 0, unsureOffered, notClutterKinds: [], keepersOffered: [], judged });
+    const before = { all: score(1000, 94, 1200, 906, 2000, 1310), random: score(39, 2, 88, 37, 266, 12) };
+    const after = { all: score(1000, 45, 1200, 955, 2000, 1280), random: score(40, 1, 88, 39, 266, 12) };
+    expect(scoresLine(after)).toEqual({
+      columns: ['Precision', 'Recall', 'Either offered'],
+      rows: [{ name: 'Random photos (266 judged)', cells: ['97.5%', '44.3%', '12'] }, { name: 'All labels (2,000 judged)', cells: ['95.5%', '79.6%', '1,280'] }],
+    });
+    // A change: keepers offered (what precision counts), clutter caught (what recall counts) and Unsure offered (to
+    // tell apart changes that score alike, 2026-12-01), a line each.
     expect(scoresChange(before, after)).toEqual([
-      'Random photos: keepers offered 2 → 1 · clutter caught 37 of 88 → 39 of 88',
-      'All labels: keepers offered 94 → 45 · clutter caught 906 of 1,200 → 955 of 1,200',
+      'Random photos: keepers offered 2 → 1 · clutter caught 37 of 88 → 39 of 88 · Either offered 12 (no change)',
+      'All labels: keepers offered 94 → 45 · clutter caught 906 of 1,200 → 955 of 1,200 · Either offered 1,310 → 1,280',
     ]);
     // Unchanged says so; no random labels yet says that; no labels at all, nothing to say.
     expect(scoresChange(after, after)).toEqual([
-      'Random photos: keepers offered 1 (no change) · clutter caught 39 of 88 (no change)',
-      'All labels: keepers offered 45 (no change) · clutter caught 955 of 1,200 (no change)',
+      'Random photos: keepers offered 1 (no change) · clutter caught 39 of 88 (no change) · Either offered 12 (no change)',
+      'All labels: keepers offered 45 (no change) · clutter caught 955 of 1,200 (no change) · Either offered 1,280 (no change)',
     ]);
     const none = score(0, 0, 0, 0, 0);
     expect(scoresChange({ all: before.all, random: none }, { all: after.all, random: none })).toEqual([
       'Random photos: none labelled yet',
-      'All labels: keepers offered 94 → 45 · clutter caught 906 of 1,200 → 955 of 1,200',
+      'All labels: keepers offered 94 → 45 · clutter caught 906 of 1,200 → 955 of 1,200 · Either offered 1,310 → 1,280',
     ]);
-    expect(scoresLine({ all: after.all, random: none })).toBe('Random photos: none labelled yet · all labels: precision 95.5% · recall 79.6% (2,000 judged)');
+    expect(scoresLine({ all: after.all, random: none })!.rows).toEqual([{ name: 'Random photos: none labelled yet', cells: ['–', '–', '–'] }, { name: 'All labels (2,000 judged)', cells: ['95.5%', '79.6%', '1,280'] }]);
     expect(scoresLine({ all: none, random: none })).toBeNull();
     expect(scoresChange({ all: none, random: none }, { all: none, random: none })).toBeNull();
   });
@@ -438,13 +448,14 @@ describe('labels drawn at random, and the measures they give', () => {
     ]);
     expect(lines).toContain(labelLine(all, random));
     expect(lines).toContain('Other clutter, kind missing: 0 random · 1 in all');
+    expect(lines).toContain(`Either offered (never a mistake, better not offered): ${random.unsureOffered} random · ${all.unsureOffered} in all`);
     // The random photos first, each category with anything to say; then all labels; then the edge.
-    const randomAt = lines.indexOf('Random photos by category (offered: right · another kind · wrong; missed):');
+    const randomAt = lines.indexOf('Random photos by category (offered: right · another kind · wrong; missed; offered and Either):');
     const allAt = lines.indexOf('All labels by category:');
     expect(randomAt).toBeGreaterThan(0);
     expect(allAt).toBeGreaterThan(randomAt);
     expect(lines.slice(randomAt + 1, allAt).every((l) => l.startsWith('- '))).toBe(true);
-    expect(lines.slice(randomAt + 1, allAt)).toEqual(random.categories.filter((c) => c.right + c.harmless + c.wrong + c.missed > 0).map((c) => `- ${c.label}: ${c.right} right · ${c.harmless} another kind · ${c.wrong} wrong · ${c.missed} missed`));
+    expect(lines.slice(randomAt + 1, allAt)).toEqual(random.categories.filter((c) => c.right + c.harmless + c.wrong + c.missed + c.unsure > 0).map((c) => `- ${c.label}: ${c.right} right · ${c.harmless} another kind · ${c.wrong} wrong · ${c.missed} missed · ${c.unsure} Either`));
     expect(lines).toContain(edgeLines([{ id: 'products', label: 'Products', photos: 30, labelled: 10, wrong: 1, state: 'pass' }]).summary);
     for (const key of Object.keys(labels)) expect(report).not.toMatch(new RegExp(`\\b${key}\\b`));
   });

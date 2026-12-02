@@ -204,6 +204,9 @@ describe('the Settings card, saved before it counts', () => {
     const runs = tuning('raw', { ...raw, pooledRuns: true });
     expect(tuningEdits(tuning('raw'), runs)).toEqual(['Raw scores: pooling stops at another verdict on (was off)']);
     expect(withCardSettings(tuning('raw'), runs).settings.raw.pooledRuns).toBe(true);
+    const apartOn = tuning('raw', { ...raw, poolApart: true });
+    expect(tuningEdits(tuning('raw'), apartOn)).toEqual(['Raw scores: each other verdict pooled apart on (was off)']);
+    expect(withCardSettings(tuning('raw'), apartOn).settings.raw.poolApart).toBe(true);
     const keepers = tuning('raw', { ...raw, poolKeepers: false });
     expect(tuningEdits(tuning('raw'), keepers)).toEqual(['Raw scores: pooling keepers close behind off (was on)']);
     expect(withCardSettings(tuning('raw'), keepers).settings.raw.poolKeepers).toBe(false);
@@ -221,6 +224,13 @@ describe('the Settings card, saved before it counts', () => {
     expect(tuningEdits(after, reworded)).toEqual(['Raw scores: taken out of every fingerprint Writing (1): “a photo with text in it” + “a sign” from “a photo” (was Writing (1): “a photo with writing on it” from “a photo”)']);
     // The card has no field for it: a card draft saved after the lab took writing out leaves it out still.
     expect(withCardSettings(after, tuning('raw', { ...raw, pooling: 0.05 })).settings.raw.removed).toEqual([writing]);
+  });
+
+  it('says what stops a check, and the card keeps it as applied (only the lab sets it)', () => {
+    const after = tuning('raw', { ...raw, checkStoppers: { Screenshots: { keepers: ['people', 'occasions'], face: true } } });
+    expect(tuningEdits(tuning('raw'), after, (id) => (id === 'people' ? 'People' : 'Occasions'))).toEqual(['Raw scores: what stops Screenshots People, Occasions, a face (was nothing)']);
+    expect(tuningEdits(after, tuning('raw', { ...raw, checkStoppers: { Screenshots: { keepers: [], face: false } } }))).toEqual(['Raw scores: what stops Screenshots nothing (was people, occasions, a face)']);
+    expect(withCardSettings(after, tuning('raw', { ...raw, pooling: 0.05 })).settings.raw.checkStoppers).toEqual(after.settings.raw.checkStoppers);
   });
 
   it('says what the card changes about the face vote, and applies it', () => {

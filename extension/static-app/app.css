@@ -343,6 +343,9 @@ button.settings-tab-button { margin-left: auto; display: inline-flex; align-item
 }
 .expand:hover:not(:disabled) { background: #000; border-color: #fff; }
 .tile-image:hover .expand, .search-tile-image:hover .expand { display: block; }
+/* The developer page's score card button: beside View large, and shown while its card is open. */
+.expand.scores-button { right: 46px; font-family: Georgia, serif; font-style: italic; font-weight: 700; }
+.expand.scores-button.on { display: block; background: #000; border-color: #fff; }
 /* New since the last visit: a starburst in the mat's top right, clear of the photo. */
 .new-badge {
   position: absolute; top: 8px; right: 8px; width: 48px; height: 48px; background: var(--pc-badge); color: var(--pc-on-badge);
@@ -388,6 +391,8 @@ button.settings-tab-button { margin-left: auto; display: inline-flex; align-item
   outline: 2px solid transparent; outline-offset: 3px;
 }
 .search-tile-image img { width: 100%; height: 100%; object-fit: cover; border-radius: 3px; display: block; }
+/* The developer page shows the whole photo (2026-11-30: a crop hid what a screenshot was), the app crops to fill. */
+.search-tile-image.fit-whole img { object-fit: contain; }
 .hide-result {
   position: absolute; top: 6px; right: 6px; width: 32px; min-height: 32px; height: 32px; padding: 0;
   border: 1px solid #ffffff88; border-radius: var(--radius-control); background: #000000cc; color: #fff; font-size: 22px; display: none;
@@ -425,7 +430,12 @@ button.settings-tab-button { margin-left: auto; display: inline-flex; align-item
 .clutter-results-title { font-size: 20px; }
 p.clutter-results-totals { margin: var(--space-1) 0 var(--space-1); color: var(--pc-muted); }
 /* Precision and recall on the labels, under the totals. */
-p.clutter-results-scores { margin: 0 0 var(--space-1); }
+p.clutter-results-scores { margin: 0 0 var(--space-1); color: var(--pc-muted); }
+/* Precision, recall and Unsure offered at the top of Results: random photos, then all labels. */
+table.clutter-results-scores { border-collapse: collapse; width: auto; align-self: flex-start; margin: 0 0 var(--space-2); color: var(--pc-muted); }
+table.clutter-results-scores th, table.clutter-results-scores td { padding: 2px 12px 2px 0; text-align: right; font-weight: 400; }
+table.clutter-results-scores th:first-child { text-align: left; padding-right: 20px; }
+table.clutter-results-scores thead th { border-bottom: 1px solid var(--pc-border); }
 .clutter-results-export { margin-top: 0; }
 .clutter-results-part { margin-top: var(--space-6); }
 /* The developer pages grow smoothly: a folded part slides open and shut, and a card filled in once the
@@ -458,7 +468,10 @@ p.clutter-results-part-waiting { font-size: 18px; font-weight: 650; }
 .clutter-edit-description, .clutter-add { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .clutter-edit-description input[type="text"], .clutter-add input[type="text"] { flex: 1 1 260px; min-width: 0; }
 /* Buffs: under a photo opened large, and what one changes, in a popup that scrolls. */
-.clutter-buffs { align-items: center; }
+/* Under the photo, the buffs give way first: they scroll in a box of their own rather than shrink the photo. */
+.clutter-buffs { flex: 0 1 auto; display: flex; flex-direction: column; gap: var(--space-2); }
+.clutter-confirm { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); margin-bottom: var(--space-3); }
+.clutter-buffs-list { flex: 0 1 auto; min-height: 3.5rem; overflow-y: auto; align-content: flex-start; padding-right: var(--space-2); }
 /* Your label under a photo opened large (Results, Review labels), and Review labels' filters (2026-11-28). */
 .clutter-zoom-label { align-items: center; }
 .clutter-review-filters select { max-width: 18rem; }
@@ -504,13 +517,19 @@ details[open]:has(> .clutter-sample-title) { padding-bottom: var(--space-6); }
 .clutter-pair-group > table { margin: var(--space-2) 0 var(--space-2) var(--space-4); }
 .clutter-number { font-family: var(--font-data); font-weight: 650; color: var(--pc-text); }
 .clutter-card {
-  position: fixed; top: 0; left: 0; z-index: 1000; width: 380px; padding: 10px 12px; pointer-events: none;
+  position: fixed; top: 0; left: 0; z-index: 1000; width: 380px; padding: 10px 12px;
+  max-height: calc(100vh - 16px); overflow-y: auto; overscroll-behavior: contain;
   border: 1px solid var(--pc-border); border-radius: var(--radius-control); background: var(--pc-surface);
   box-shadow: 0 8px 24px #00000033; font-size: 13px; line-height: 18px;
 }
-/* A photo opened large on the developer page: every description's score beside it, scrolling on its own. */
+/* The labelling screen: the photo and what is beside it. */
 .clutter-viewer-body { flex: 1; min-height: 0; display: flex; gap: var(--space-4); }
 .clutter-viewer-body > .viewer-photo { flex: 1 1 auto; min-width: 0; }
+/* A photo opened large from a grid: the scores take the right column, top to bottom; the photo and what is under it, the rest. */
+.viewer.clutter-viewer { flex-direction: row; }
+.clutter-viewer-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: var(--space-4); }
+.clutter-viewer-main > .viewer-photo { flex: 1 0 55vh; min-height: 55vh; }
+@media (max-width: 760px) { .viewer.clutter-viewer { flex-direction: column; } .clutter-viewer-main > .viewer-photo { flex-basis: 40vh; min-height: 40vh; } }
 .clutter-viewer-scores { flex: 0 0 min(460px, 45%); overflow-y: auto; padding-right: var(--space-2); }
 .clutter-viewer-scores p { margin: 0; }
 .clutter-viewer-scores table { border-collapse: collapse; margin-bottom: 6px; }
@@ -738,3 +757,12 @@ tr.voted td:last-child { border-radius: 0 4px 4px 0; }
 .clutter-name.neutral { color: var(--pc-muted); }
 /* The hover card's colour key, each part in its own colour. */
 .clutter-card-legend { font-size: 12px; margin-top: 8px; }
+/* The developer page: a label that says another category than the one the photo is shown in (2026-12-02). */
+.clutter-badge {
+  position: absolute; left: 6px; top: 6px; max-width: calc(100% - 12px); display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  font-size: 11px; line-height: 1.35; font-weight: 600; color: #fff; opacity: 0.85; pointer-events: none;
+}
+.clutter-badge > span { max-width: 100%; padding: 1px 6px; border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.clutter-badge > .wrong { background: #b91c1c; }
+.clutter-badge > .slight { background: #4b5563; }
+.clutter-otherwise { display: flex; align-items: center; gap: 6px; margin: 8px 0; }

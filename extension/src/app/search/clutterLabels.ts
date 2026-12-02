@@ -297,8 +297,17 @@ export interface CategoryScore {
   right: number;
   harmless: number;
   wrong: number;
+  /** The [harmless] by the kind they are labelled with (its id), most first (2026-12-01: which categories it takes photos from). */
+  otherKinds: { kind: string; photos: number }[];
   /** Labelled as clutter of this kind, and offered nowhere. */
   missed: number;
+  /** Labelled as clutter of this kind, and offered only by other categories: found, but not here. */
+  elsewhere: number;
+  /**
+   * Labelled photos offered here that are labelled Unsure (or taste): never a mistake, better not offered (2026-12-01).
+   * Not in precision or recall; shown to tell apart two changes that score alike.
+   */
+  unsure: number;
 }
 
 export interface LabelScores {
@@ -311,6 +320,8 @@ export interface LabelScores {
   found: number;
   /** Clutter labelled "other": kinds the list has no category for. */
   otherKind: number;
+  /** Labelled Unsure (or taste) and offered somewhere ([CategoryScore.unsure]). */
+  unsureOffered: number;
   /**
    * Clutter labelled as a subject the list doesn't call clutter (neutral or keep), per subject: someone finds
    * clutter what the list keeps or leaves alone (tallied also for a taste kind, which counts for nothing else).
@@ -331,21 +342,39 @@ export interface KindTally {
 }
 
 /**
- * The labelled photos to look at: offered though labelled keep ([wrong]), and labelled clutter offered
- * nowhere ([missed], by the kind given: a category's id, OTHER_KIND, or "unspecified").
+ * The labelled photos to look at: offered though labelled keep ([wrong]), labelled clutter offered
+ * nowhere ([missed], by the kind given: a category's id, OTHER_KIND, or "unspecified"), and labelled clutter
+ * offered, but not by the category the label names ([misfiled], 2026-11-30: by the category that offered it and
+ * the one labelled, the largest group first).
  */
-export function labelExamples(matches: AxisMatch[], categories: readonly AxisCategory[], exceptions: readonly PairException[], photos: Map<string, ClutterPhoto>, labels: Labels): { wrong: string[]; missed: Record<string, string[]> } {
+export function labelExamples(matches: AxisMatch[], categories: readonly AxisCategory[], exceptions: readonly PairException[], photos: Map<string, ClutterPhoto>, labels: Labels): { wrong: string[]; missed: Record<string, string[]>; misfiled: MisfiledGroup[] } {
   const wrong: string[] = [];
   const missed: Record<string, string[]> = {};
+  const misfiled = new Map<string, MisfiledGroup>();
   for (const m of matches) {
     const label = labels[m.mediaKey];
     const photo = photos.get(m.mediaKey);
     if (!judged(label) || !photo || !photo.eligible || photo.approved) continue;
-    const offered = offeredIn(m, categories, exceptions).length > 0;
-    if (label.verdict === 'keep' && offered) wrong.push(m.mediaKey);
-    if (label.verdict === 'clutter' && !offered) (missed[label.kind ?? 'unspecified'] ??= []).push(m.mediaKey);
+    const offered = offeredIn(m, categories, exceptions);
+    if (label.verdict === 'keep' && offered.length > 0) wrong.push(m.mediaKey);
+    if (label.verdict === 'clutter' && offered.length === 0) (missed[label.kind ?? 'unspecified'] ??= []).push(m.mediaKey);
+    if (label.verdict === 'clutter' && offered.length > 0 && label.kind !== null && !offered.includes(label.kind)) {
+      const [offeredBy, labelled] = [offered[0]!, label.kind];
+      const key = `${offeredBy}-as-${labelled}`;
+      const group = misfiled.get(key) ?? { key, offeredBy, labelled, keys: [] };
+      group.keys.push(m.mediaKey);
+      misfiled.set(key, group);
+    }
   }
-  return { wrong, missed };
+  return { wrong, missed, misfiled: [...misfiled.values()].sort((a, b) => b.keys.length - a.keys.length) };
+}
+
+/** Labelled clutter offered by [offeredBy] but labelled as [labelled] (a category's id or OTHER_KIND). */
+export interface MisfiledGroup {
+  key: string;
+  offeredBy: string;
+  labelled: string;
+  keys: string[];
 }
 
 /** A labelled photo to look for faces in ([faceLabelPhotos]): its answer, and what the list makes of it. */
@@ -381,11 +410,12 @@ export function faceLabelPhotos(matches: AxisMatch[], categories: readonly AxisC
 /** The suggestions [matches] make, scored against [labels]: per category, what it offers rightly, harmlessly and wrongly, and what it misses. */
 export function scoreLabels(matches: AxisMatch[], categories: readonly AxisCategory[], exceptions: readonly PairException[], photos: Map<string, ClutterPhoto>, labels: Labels): LabelScores {
   const clutterIds = categories.filter((c) => c.verdict === 'clutter');
-  const scores = new Map(clutterIds.map((c) => [c.id, { id: c.id, label: c.label, right: 0, harmless: 0, wrong: 0, missed: 0 }]));
+  const scores = new Map(clutterIds.map((c) => [c.id, { id: c.id, label: c.label, right: 0, harmless: 0, wrong: 0, missed: 0, elsewhere: 0, unsure: 0 }]));
+  const others = new Map(clutterIds.map((c) => [c.id, new Map<string, number>()]));
   const tallies = () => new Map(categories.filter(isLabelKind).map((c) => [c.id, { id: c.id, label: c.label, offered: 0, missed: 0 }]));
   const notClutter = new Map([...tallies()].filter(([id]) => !scores.has(id)));
   const keepers = tallies();
-  const total: Omit<LabelScores, 'categories' | 'notClutterKinds' | 'keepersOffered'> = { offered: 0, wrong: 0, clutter: 0, found: 0, otherKind: 0, judged: 0 };
+  const total: Omit<LabelScores, 'categories' | 'notClutterKinds' | 'keepersOffered'> = { offered: 0, wrong: 0, clutter: 0, found: 0, otherKind: 0, unsureOffered: 0, judged: 0 };
   for (const m of matches) {
     const label = labels[m.mediaKey];
     const photo = photos.get(m.mediaKey);
@@ -394,7 +424,11 @@ export function scoreLabels(matches: AxisMatch[], categories: readonly AxisCateg
     // Clutter of a subject the list doesn't call clutter, tallied also where it is taste and counts for nothing below: the view itself is the news.
     const asNotClutter = label.verdict === 'clutter' && label.kind !== null ? notClutter.get(label.kind) : undefined;
     if (asNotClutter) asNotClutter[offered.length > 0 ? 'offered' : 'missed']++;
-    if (!judged(label)) continue;
+    if (!judged(label)) {
+      if (offered.length > 0) total.unsureOffered++;
+      for (const id of offered) scores.get(id)!.unsure++;
+      continue;
+    }
     total.judged++;
     if (offered.length > 0) total.offered++;
     if (label.verdict === 'keep') {
@@ -410,14 +444,21 @@ export function scoreLabels(matches: AxisMatch[], categories: readonly AxisCateg
     for (const id of offered) {
       const s = scores.get(id)!;
       if (label.kind === null || label.kind === id) s.right++;
-      else s.harmless++;
+      else {
+        s.harmless++;
+        const kinds = others.get(id)!;
+        const kind = label.kind;
+        kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
+      }
     }
+    const mine = offered.length > 0 && label.kind !== null && !offered.includes(label.kind) ? scores.get(label.kind) : undefined;
+    if (mine) mine.elsewhere++;
     // Missed in its own category; a kind the list no longer has (labelled before a category was taken out) counts only in the totals.
     const own = offered.length === 0 && label.kind !== null ? scores.get(label.kind) : undefined;
     if (own) own.missed++;
   }
   return {
-    categories: [...scores.values()],
+    categories: [...scores.values()].map((c) => ({ ...c, otherKinds: [...others.get(c.id)!].map(([kind, photos]) => ({ kind, photos })).sort((a, b) => b.photos - a.photos || a.kind.localeCompare(b.kind)) })),
     notClutterKinds: [...notClutter.values()].filter((n) => n.offered + n.missed > 0),
     keepersOffered: [...keepers.values()].filter((n) => n.offered > 0),
     ...total,
@@ -646,19 +687,27 @@ export interface LabelScorePair {
 
 const pct1 = (x: number | null) => (x === null ? '–' : `${(Math.round(x * 1000) / 10).toFixed(1)}%`);
 
+/** The scores in short, as a table: a row for random photos and one for all labels, under [columns]. */
+export interface ScoresTable {
+  columns: string[];
+  rows: { name: string; cells: string[] }[];
+}
+
 /**
- * The scores in short, for the top of Results: random photos first, the fair measure, then all labels:
- * "Random photos: precision 97.5% · recall 44.3% (266 judged) · all labels: precision 95.5% · recall 64.6% (1,000 judged)".
- * Null with no labels.
+ * The scores in short, for the top of Results: random photos first, the fair measure, then all labels, each with
+ * its precision, recall and Unsure offered ("Random photos (266 judged)": 97.5% · 44.3% · 12). Null with no labels.
  */
-export function scoresLine(s: LabelScorePair): string | null {
+export function scoresLine(s: LabelScorePair): ScoresTable | null {
   if (s.all.judged === 0) return null;
-  const part = (x: LabelScores) => {
+  const cells = (x: LabelScores) => {
     const { precision, recall } = labelMetrics(x);
-    return `precision ${pct1(precision)} · recall ${pct1(recall)} (${x.judged.toLocaleString()} judged)`;
+    return [pct1(precision), pct1(recall), x.unsureOffered.toLocaleString()];
   };
-  const random = s.random.judged === 0 ? 'Random photos: none labelled yet' : `Random photos: ${part(s.random)}`;
-  return `${random} · all labels: ${part(s.all)}`;
+  const row = (name: string, x: LabelScores) => ({ name: `${name} (${x.judged.toLocaleString()} judged)`, cells: cells(x) });
+  return {
+    columns: ['Precision', 'Recall', 'Either offered'],
+    rows: [s.random.judged === 0 ? { name: 'Random photos: none labelled yet', cells: ['–', '–', '–'] } : row('Random photos', s.random), row('All labels', s.all)],
+  };
 }
 
 /**
@@ -671,7 +720,7 @@ export function scoresChange(before: LabelScorePair, after: LabelScorePair): str
   const n = (x: number) => x.toLocaleString();
   const step = (x: string, y: string) => (x === y ? `${y} (no change)` : `${x} → ${y}`);
   const part = (b: LabelScores, a: LabelScores) =>
-    `keepers offered ${step(n(b.wrong), n(a.wrong))} · clutter caught ${step(`${n(b.found)} of ${n(b.clutter)}`, `${n(a.found)} of ${n(a.clutter)}`)}`;
+    `keepers offered ${step(n(b.wrong), n(a.wrong))} · clutter caught ${step(`${n(b.found)} of ${n(b.clutter)}`, `${n(a.found)} of ${n(a.clutter)}`)} · Either offered ${step(n(b.unsureOffered), n(a.unsureOffered))}`;
   const random = before.random.judged === 0 ? 'Random photos: none labelled yet' : `Random photos: ${part(before.random, after.random)}`;
   return [random, `All labels: ${part(before.all, after.all)}`];
 }
@@ -698,8 +747,8 @@ export interface ScoresReportInput {
  */
 export function scoresReport(r: ScoresReportInput): string {
   const byCategory = (s: LabelScores) => {
-    const rows = s.categories.filter((c) => c.right + c.harmless + c.wrong + c.missed > 0);
-    return rows.length === 0 ? ['- none'] : rows.map((c) => `- ${c.label}: ${c.right} right · ${c.harmless} another kind · ${c.wrong} wrong · ${c.missed} missed`);
+    const rows = s.categories.filter((c) => c.right + c.harmless + c.wrong + c.missed + c.unsure > 0);
+    return rows.length === 0 ? ['- none'] : rows.map((c) => `- ${c.label}: ${c.right} right · ${c.harmless} another kind · ${c.wrong} wrong · ${c.missed} missed · ${c.unsure} Either`);
   };
   const edge = edgeLines(r.edge);
   return [
@@ -710,6 +759,7 @@ export function scoresReport(r: ScoresReportInput): string {
     `Settings (${r.scoring === 'raw' ? 'raw scores' : 'evened out'}): ${JSON.stringify(r.settings)}`,
     labelLine(r.all, r.random),
     `Other clutter, kind missing: ${r.random.otherKind} random · ${r.all.otherKind} in all`,
+    `Either offered (never a mistake, better not offered): ${r.random.unsureOffered} random · ${r.all.unsureOffered} in all`,
     // A different view of a category the list has, not a category it lacks: the hint to change a verdict.
     'Clutter the list does not call clutter, all labels (offered all the same · missed):',
     ...(r.all.notClutterKinds.length === 0
@@ -718,7 +768,7 @@ export function scoresReport(r: ScoresReportInput): string {
     // Which category should have kept a keeper offered: where to strengthen the keepers.
     'Keepers offered all the same, by what they are, all labels:',
     ...(r.all.keepersOffered.length === 0 ? ['- none'] : r.all.keepersOffered.map((n) => `- ${n.label}: ${n.offered}`)),
-    'Random photos by category (offered: right · another kind · wrong; missed):',
+    'Random photos by category (offered: right · another kind · wrong; missed; offered and Either):',
     ...byCategory(r.random),
     'All labels by category:',
     ...byCategory(r.all),

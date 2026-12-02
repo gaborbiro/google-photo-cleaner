@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { apart, kindOf, matchAxes, PLAIN_AXIS_SETTINGS, type AxisCategory, type ScoredAxis } from '../../src/app/search/clutterAxes';
 import { labelParts, OTHER_KIND, saveLabels, scoreLabels, withDuplicates, type KeptLabel } from '../../src/app/search/clutterLabels';
-import { AGENT, answered, answerOf, bookFromKept, buttonAnswer, cleared, drawnAtRandom, emptyBook, labelsOf, loadBook, readBook, saveBook, YOU, type LabelBook } from '../../src/app/search/labelBook';
-import { answerCaption, anyFilter, copiedGroups, copyCaption, dayOf, dayOptions, kindNamer, kindOptions, readRun, reviewKeys, reviewLine, runButtons, saveRun, stillToReview, topOptions, whoOptions, zoomLabel } from '../../src/app/search/labelReview';
+import { AGENT, answered, answerOf, bookFromKept, buttonAnswer, cleared, drawnAtRandom, emptyBook, movedKind, labelsOf, loadBook, readBook, saveBook, YOU, type LabelBook } from '../../src/app/search/labelBook';
+import { answerCaption, anyFilter, copiedGroups, copyCaption, dayOf, dayOptions, kindNamer, kindOptions, readRun, reviewKeys, reviewLine, runButtons, saveRun, stillToReview, topOptions, whoOptions, kindPicker, withKind, zoomLabel, confirmCategory, confirmedCategory, heldReview, labelBadge, labelledOtherwise, otherwiseLine, passesOtherwise, stampTarget, agentLabelledAs } from '../../src/app/search/labelReview';
 
 const v = (...xs: number[]) => Float32Array.from(xs);
 const cat = (id: string, axis: 'subject' | 'setting' | 'form', verdict: 'clutter' | 'keep' | 'neutral', descriptions: string[]): AxisCategory => ({ id, label: id[0]!.toUpperCase() + id.slice(1), kind: kindOf(verdict), axis, verdict, descriptions });
@@ -44,6 +44,22 @@ describe('the label book: every labeller’s latest answers, and the random draw
     expect(labelsOf(book, YOU)).toEqual({ tag: { verdict: 'keep', kind: null } });
     expect(labelsOf(book, AGENT)).toEqual({ tag: { verdict: 'clutter', kind: 'products', random: true } });
     expect(labelsOf(book, 'friend')).toEqual({});
+  });
+
+  it('moves every labeller’s answers of a kind to another, keeping when and where they were given', () => {
+    let book = answered(emptyBook(), YOU, 'watch', { verdict: 'clutter', kind: 'screens' }, 'edge', nov27);
+    book = answered(book, YOU, 'tv', { verdict: 'clutter', kind: 'screens' }, 'results', nov27);
+    book = answered(book, YOU, 'tag', { verdict: 'clutter', kind: 'products' }, 'results', nov27);
+    book = answered(book, AGENT, 'tv', { verdict: 'clutter', kind: 'screens' }, 'lab', nov27);
+    book = drawnAtRandom(book, YOU, ['watch']);
+    const { book: after, moved } = movedKind(book, 'screens', 'screenshots');
+    expect(moved).toEqual({ [YOU]: 2, [AGENT]: 1 });
+    expect(answerOf(after, YOU, 'watch')).toEqual({ verdict: 'clutter', kind: 'screenshots', at: nov27, via: 'edge' });
+    expect(answerOf(after, AGENT, 'tv')).toEqual({ verdict: 'clutter', kind: 'screenshots', at: nov27, via: 'lab' });
+    expect(answerOf(after, YOU, 'tag')).toEqual(answerOf(book, YOU, 'tag'));
+    expect(after.labellers[YOU]!.drawn).toEqual(['watch']);
+    expect(movedKind(after, 'screens', 'screenshots').moved).toEqual({});
+    expect(() => movedKind(book, 'screens', 'screens')).toThrow('to itself');
   });
 
   it('clears an answer, leaving the photo in the random draw; draws each photo once', () => {
@@ -196,6 +212,8 @@ describe('Review labels: answers found again by who, how, where, when and what',
     expect(answerCaption(answerOf(book, YOU, 'blur')!, name)).toBe('Clutter · Products · in Label edges and misses · no date');
     expect(answerCaption({ verdict: 'clutter', kind: OTHER_KIND, at: nov27, via: 'results' }, name)).toBe('Clutter · Other · in Results · 27 Nov 09:05');
     expect(name('gone')).toBe('gone');
+    // A category the page's list took out, named as in the shipped list (2026-12-02: Screen photos showed as "screens").
+    expect(kindNamer(list.filter((c) => c.id !== 'screens'))('screens')).toBe('Screen photos (gone from the list)');
     // Moments: vague with a copy (copy1); tag with a copy (copy2) but not among those found; selfie alone.
     const own = labelsOf(book, YOU);
     const moments = [['vague', 'copy1'], ['tag', 'copy2'], ['selfie']];
@@ -206,6 +224,70 @@ describe('Review labels: answers found again by who, how, where, when and what',
     expect(reviewLine(1, 1, false)).toBe('1 photo.');
     expect(reviewLine(1234, 200, false)).toBe('1,234 photos, the first 200 shown.');
     expect(reviewLine(3, 3, true)).toBe('3 photos in moments with copied labels.');
+  });
+
+  it('stamps a photo labelled otherwise: the other verdict as wrong, a category not doing the work as slight', () => {
+    const names: Record<string, string> = { products: 'Products', screenshots: 'Screenshots', outfits: 'Outfits', people: 'People', views: 'Views' };
+    const name = (id: string) => (id === OTHER_KIND ? 'Other' : names[id] ?? id);
+    const kinds = new Set(Object.keys(names));
+    const shots = { id: 'screenshots', verdict: 'clutter' as const };
+    let book = emptyBook();
+    const label = (who: string, key: string, verdict: 'keep' | 'clutter' | 'unsure', kind: string | null) => (book = answered(book, who, key, { verdict, kind }, 'results', nov27));
+    label(YOU, 'chat', 'clutter', 'screenshots');
+    label(YOU, 'watch', 'clutter', 'outfits'); // Outfits offers it too: no stamp
+    label(YOU, 'tag', 'clutter', 'products'); // only Screenshots offers it: slight
+    label(YOU, 'call', 'keep', 'people'); // a keeper offered: wrong
+    label(YOU, 'odd', 'clutter', OTHER_KIND); // no category has it: slight
+    label(YOU, 'vague', 'unsure', null);
+    label(YOU, 'plain', 'clutter', null);
+    label(YOU, 'gone', 'clutter', 'screens'); // a category taken out of the list
+    label(AGENT, 'chat', 'keep', null); // the agent says keep: its row alone, wrong
+    const offered: Record<string, string[]> = { watch: ['screenshots', 'outfits'] };
+    const stamp = (key: string, category: Parameters<typeof labelBadge>[2] = shots) => labelBadge(book, key, category, kinds, offered[key] ?? ['screenshots'], name);
+    expect(stamp('watch')).toBeNull();
+    expect(stamp('tag')).toEqual([{ text: '🗑️ Products', wrongVerdict: false }]);
+    expect(stamp('call')).toEqual([{ text: '📌 People', wrongVerdict: true }]);
+    expect(stamp('odd')).toEqual([{ text: '🗑️ Other', wrongVerdict: false }]);
+    expect(stamp('chat')).toEqual([{ text: '🤖 📌', wrongVerdict: true }]);
+    for (const key of ['vague', 'plain', 'gone', 'none']) expect(stamp(key)).toBeNull();
+    // Both differ: a row each, yours first.
+    label(AGENT, 'tag', 'keep', 'views');
+    expect(stamp('tag')).toEqual([{ text: '🗑️ Products', wrongVerdict: false }, { text: '🤖 📌 Views', wrongVerdict: true }]);
+    // In a keep category: its own kind fits; another keeper is slight (one keeper is credited); clutter is wrong.
+    const people = { id: 'people', verdict: 'keep' as const };
+    label(YOU, 'tower', 'keep', 'views');
+    expect(stamp('call', people)).toBeNull();
+    expect(stamp('tower', people)).toEqual([{ text: '📌 Views', wrongVerdict: false }]);
+    expect(stamp('gone', people)).toEqual([{ text: '🗑️', wrongVerdict: true }]);
+    // Where a change leaves a photo: its category, or with none, any Keep fits and Clutter is the other verdict.
+    const cats = [{ id: 'people', label: 'People', axis: 'subject', verdict: 'keep', descriptions: [] }, { id: 'screenshots', label: 'Screenshots', axis: 'form', verdict: 'clutter', descriptions: [] }] as unknown as AxisCategory[];
+    expect(stampTarget({ verdict: 'clutter', category: 1, reason: '' }, cats)).toEqual({ id: 'screenshots', verdict: 'clutter' });
+    expect(stampTarget({ verdict: 'keep', category: 0, reason: '' }, cats)).toEqual({ id: 'people', verdict: 'keep' });
+    const nowhere = stampTarget({ verdict: 'none', category: null, reason: '' }, cats);
+    expect(stamp('tower', nowhere)).toBeNull();
+    expect(stamp('tag', nowhere)).toEqual([{ text: '🗑️ Products', wrongVerdict: true }]);
+    // The filter: all; only the wrong verdicts; any stamp.
+    const keys = ['chat', 'watch', 'tag', 'call', 'odd', 'vague'];
+    const offeredOf = (key: string) => offered[key] ?? ['screenshots'];
+    expect(labelledOtherwise(book, keys, shots, kinds, offeredOf, 'all')).toEqual(keys);
+    expect(labelledOtherwise(book, keys, shots, kinds, offeredOf, 'verdict')).toEqual(['chat', 'tag', 'call']);
+    expect(labelledOtherwise(book, keys, shots, kinds, offeredOf, 'any')).toEqual(['chat', 'tag', 'call', 'odd']);
+    expect(passesOtherwise(null, 'all')).toBe(true);
+    expect(otherwiseLine(3, 1200, 'verdict')).toBe('3 of 1,200 with the other verdict');
+    expect(otherwiseLine(4, 1200, 'any')).toBe('4 of 1,200 labelled otherwise');
+    // A labeller's photos of one kind, in a fixed order, to draw as a sheet.
+    expect(agentLabelledAs({ b: { verdict: 'clutter', kind: 'screenshots' }, a: { verdict: 'clutter', kind: 'screenshots' }, c: { verdict: 'keep', kind: 'people' } }, 'screenshots')).toEqual(['a', 'b']);
+  });
+
+  it('keeps the photos a review shows in place when a label changes, so a relabelled photo stays open', () => {
+    // Shown with the filter Unsure: a, b, c. b is labelled Keep (no longer found), c's answer is cleared, d now fits.
+    let book = emptyBook();
+    for (const k of ['a', 'b', 'c', 'd']) book = answered(book, YOU, k, { verdict: 'unsure', kind: null }, 'results', nov27);
+    book = answered(book, YOU, 'b', { verdict: 'keep', kind: null }, 'results', nov28);
+    book = cleared(book, YOU, 'c');
+    expect(heldReview(book, YOU, ['a', 'b', 'c'], ['a', 'd'])).toEqual(['a', 'b', 'd']);
+    // Another labeller's answers decide what stays only for their review.
+    expect(heldReview(book, AGENT, ['a', 'b'], [])).toEqual([]);
   });
 
   it('carries a go-through on where it stopped: the photos you haven’t answered since it started', () => {
@@ -232,5 +314,76 @@ describe('Review labels: answers found again by who, how, where, when and what',
     expect(zoomLabel(book, 'selfie', undefined, name)).toEqual({ yours: 'Your label: Clutter · in Results · 28 Nov 14:30', agent: 'The agent: Keep · People · in the lab folder · 28 Nov 14:30', chosen: 'clutter' });
     expect(zoomLabel(book, 'copy1', { verdict: 'keep', kind: 'products', copied: true }, name)).toEqual({ yours: 'Not labelled by you. Takes a near-duplicate’s label: Keep · Products', agent: null, chosen: null });
     expect(zoomLabel(book, 'nothing', undefined, name)).toEqual({ yours: 'Not labelled by you.', agent: null, chosen: null });
+  });
+
+  it('asks which category your Keep or Clutter is about: for clutter, the ones offering it first; the one saved shown (2026-11-30)', () => {
+    const name = kindNamer(list);
+    const kinds = list.filter((c) => c.axis !== 'setting' && c.verdict !== 'neutral').map((c) => ({ id: c.id, label: c.label, verdict: c.verdict }));
+    const guesses = ['people', 'products', 'screenshots', 'receipts'];
+    const clutter = { verdict: 'clutter' as const, kind: null, via: 'results' as const, at: nov28 };
+    // Unsaved: offered by Receipts, so Receipts first and shown; then the rest of clutter by the AI's guess, then Other.
+    expect(kindPicker(clutter, guesses, kinds, ['receipts'], name)).toEqual({
+      question: 'What should have offered it?',
+      choices: [
+        { kind: 'receipts', label: 'Receipts (offered it)' },
+        { kind: 'products', label: 'Products' },
+        { kind: 'screenshots', label: 'Screenshots' },
+        { kind: OTHER_KIND, label: 'Other: kind missing' },
+      ],
+      shown: 'receipts',
+      shownLabel: 'Receipts (offered it)',
+      saved: false,
+    });
+    // Saved as another: that one shown. A kind no longer in the list is still shown.
+    expect(kindPicker({ ...clutter, kind: 'products' }, guesses, kinds, ['receipts'], name)).toMatchObject({ shown: 'products', saved: true });
+    expect(kindPicker({ ...clutter, kind: 'gone' }, guesses, kinds, [], name)!.choices[0]).toEqual({ kind: 'gone', label: 'gone' });
+    // Keep: the keepers by the AI's guess, nothing marked as offering.
+    expect(kindPicker({ ...clutter, verdict: 'keep' }, guesses, kinds, ['receipts'], name)).toMatchObject({ question: 'What should have kept it?', shown: 'people', choices: [{ kind: 'people', label: 'People' }, { kind: OTHER_KIND, label: 'Other: kind missing' }] });
+    // No Keep or Clutter given (none, or Unsure): asked too, nothing shown as chosen; for a photo offered, clutter's
+    // categories, else the keepers. Choosing one gives that answer with it.
+    expect(kindPicker(undefined, guesses, kinds, ['receipts'], name)).toMatchObject({
+      question: 'Clutter: what should have offered it? Choosing one labels it Clutter.',
+      shown: '',
+      saved: false,
+    });
+    expect(kindPicker(undefined, guesses, kinds, ['receipts'], name)!.choices[0]).toEqual({ kind: 'receipts', label: 'Receipts (offered it)' });
+    expect(kindPicker(undefined, guesses, kinds, [], name)).toMatchObject({ question: 'Keep: what should have kept it? Choosing one labels it Keep.', shown: '' });
+    // Unsure (or taste) is an answer of its own, with no category: nothing asked.
+    expect(kindPicker({ ...clutter, verdict: 'unsure' }, guesses, kinds, ['receipts'], name)).toBeNull();
+    expect(kindPicker({ ...clutter, verdict: 'taste' }, guesses, kinds, ['receipts'], name)).toBeNull();
+    expect(withKind(undefined, ['receipts'], 'products')).toEqual({ verdict: 'clutter', kind: 'products' });
+    expect(withKind({ ...clutter, verdict: 'unsure' }, [], 'people')).toEqual({ verdict: 'keep', kind: 'people' });
+    // With your Keep or Clutter, that answer is kept, whatever offers the photo.
+    expect(withKind(clutter, [], 'products')).toEqual({ verdict: 'clutter', kind: 'products' });
+    expect(withKind({ ...clutter, verdict: 'keep' }, ['receipts'], 'people')).toEqual({ verdict: 'keep', kind: 'people' });
+  });
+
+  it('confirms a clutter category once looked through: the photos no one labelled, and your Clutter with no category, take it; your corrections and the agent’s labels you left stay (2026-11-30)', () => {
+    const name = kindNamer(list);
+    let book = answered(emptyBook(), YOU, 'kept', { verdict: 'keep', kind: 'people' }, 'results', nov28);
+    book = answered(book, YOU, 'unsure', { verdict: 'unsure', kind: null }, 'results', nov28);
+    book = answered(book, YOU, 'moved', { verdict: 'clutter', kind: 'products' }, 'results', nov28);
+    book = answered(book, YOU, 'bare', { verdict: 'clutter', kind: null }, 'edge', nov28);
+    book = answered(book, AGENT, 'agreed', { verdict: 'unsure', kind: null }, 'lab', nov28);
+    book = answered(book, AGENT, 'bare', { verdict: 'keep', kind: 'people' }, 'lab', nov28);
+    const keys = ['kept', 'unsure', 'moved', 'bare', 'agreed', 'left'];
+    const confirm = confirmCategory(book, keys, 'receipts', name)!;
+    expect(confirm).toEqual({
+      keys: ['bare', 'left'],
+      button: 'Confirm the rest as Receipts…',
+      question: 'Label 2 of the 6 photos here Clutter · Receipts: those neither you nor the agent labelled, and your Clutter with no category? The other labels stay as they are.',
+      done: 'Labelled 2 photos Clutter · Receipts.',
+    });
+    const after = confirmedCategory(book, confirm.keys, 'receipts', nov28 + 1);
+    expect(answerOf(after, YOU, 'bare')).toEqual({ verdict: 'clutter', kind: 'receipts', via: 'results', at: nov28 + 1 });
+    expect(answerOf(after, YOU, 'left')).toEqual({ verdict: 'clutter', kind: 'receipts', via: 'results', at: nov28 + 1 });
+    for (const k of ['kept', 'unsure', 'moved', 'agreed']) expect(answerOf(after, YOU, k)).toEqual(answerOf(book, YOU, k));
+    expect(answerOf(after, AGENT, 'bare')).toEqual(answerOf(book, AGENT, 'bare'));
+    // Answered in the meantime: left alone. Nothing left: no button.
+    const meantime = answered(book, YOU, 'left', { verdict: 'unsure', kind: null }, 'results', nov28 + 1);
+    expect(answerOf(confirmedCategory(meantime, confirm.keys, 'receipts', nov28 + 2), YOU, 'left')!.verdict).toBe('unsure');
+    expect(confirmCategory(after, keys, 'receipts', name)).toBeNull();
+    expect(confirmCategory(after, ['bare'], 'receipts', name)).toBeNull();
+    expect(confirmCategory(book, ['left'], 'receipts', name)!.done).toBe('Labelled 1 photo Clutter · Receipts.');
   });
 });

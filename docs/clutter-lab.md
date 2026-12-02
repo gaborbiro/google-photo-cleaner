@@ -51,7 +51,7 @@ a matter of taste (saved at once; counts for nothing, see [clutter-rules.md](clu
 category of that side covers it. **Enter**, or the same key again (Space Space, Delete Delete), saves with the highlighted
 kind; a kind's key or a click saves with that kind; the arrows move the highlight; **Backspace** goes back to
 the answer. Neutral categories (Food and drink, Vehicles…) are in neither list: they neither keep nor offer, so
-a meal is Unsure, a drink with friends Keep → People. Which category offered a keeper needs no label: the
+a meal is Either, a drink with friends Keep → People. Which category offered a keeper needs no label: the
 page works it out. For a missed photo the kind says which category should have found it; for a keeper offered
 by mistake, which should have kept it (Copy scores: "Keepers offered all the same"). (Labels from before stay
 valid: until 2026-11-24 a grid of every subject, neutral ones too, with the answer apart; until 2026-11-23
@@ -87,7 +87,7 @@ misses. The old keys are left as they were. Under Keep, the keep settings (Adven
 kinds too (`isLabelKind`): what should have kept a photo is sometimes where it was.
 
 **In Results** (2026-11-28): a photo opened large, in a category's samples or in the tab of all its finds, has
-**Keep. Don't offer**, **Clutter. Fine to offer** and **Unsure**, which save your answer there and then (with the
+**Keep. Don't offer**, **Clutter. Fine to offer** and **Either. Fine both ways** (Unsure until 2026-12-02), which save your answer there and then (with the
 kind given before when the answer is the same; none otherwise), and **Clear my label**. Beside them, your label
 (or the near-duplicate's it takes) and the agent's. Labelling a keeper found among a category's photos is the
 point: it counts in all labels' precision at once, and in the random ones' when the photo was drawn at random.
@@ -238,6 +238,9 @@ folder `lab/<id>/` already has a `result.json` is done and is not run again.
   counts them all (a photo not looked at counts as without a face; the result's notes say how many were). Kept in the page's
   cache (`dev-clutter-cache`, version 2), so it is done once; refused if stopped before the end. Settings has the same as
   **Find faces in every photo**.
+- `moveKind` (optional): `{ "from": "<a kind>", "to": "<a category in the list>" }` gives every labeller's labels of
+  that kind the other, keeping their verdict, date and source: for a category merged into another (2026-12-02: Screen
+  photos into Screenshots). The notes say how many moved; the scores in that result are from before.
 - `holdout` (optional, default false): leaves the user's random labels out of everything the result says
   (`labels`, `labelParts`, `edge`, `both`, the label sheets and blind draws), so the list can't be tuned to them.
   Tuning runs with it on; a run with it off, at the end, checks the tuning on them.

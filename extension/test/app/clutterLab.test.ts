@@ -7,8 +7,8 @@ const cat = (id: string, axis: 'subject' | 'setting', verdict: 'clutter' | 'keep
 
 describe('the lab folder: requests an agent writes for the developer page', () => {
   it('reads a request, with what it leaves out kept as it is', () => {
-    expect(readLabRequest('{"id":"r1"}')).toEqual({ request: { id: 'r1', list: null, scoring: null, settings: null, apply: false, review: [], labelSheets: false, blind: 0, relabel: null, zoom: null, exportList: false, draw: null, agentLabel: null, holdout: false, open: null, faces: 0, faceLabels: 0, findFaces: false } });
-    const full = { id: 'r2', scoring: 'raw', settings: { margins: { screenshots: 0.03 } }, apply: true, review: 'all', labelSheets: true, blind: 40, relabel: { from: 'bl05', labels: [{ number: 3, verdict: 'unsure', kind: null }, { number: 82, verdict: 'clutter', kind: 'other' }] }, zoom: { from: 'bl05', numbers: [90, 7], size: 512 }, exportList: true, draw: { kind: 'edge', size: 200 }, agentLabel: { from: 'ag01', labels: [{ number: 1, verdict: 'keep', kind: 'people' }] }, holdout: true, open: { from: 'tn05-labels', number: 2 }, faces: 60, faceLabels: 2000, findFaces: true, list: AXIS_LIST };
+    expect(readLabRequest('{"id":"r1"}')).toEqual({ request: { id: 'r1', list: null, scoring: null, settings: null, apply: false, review: [], labelSheets: false, blind: 0, relabel: null, zoom: null, exportList: false, draw: null, agentLabel: null, holdout: false, open: null, faces: 0, faceLabels: 0, findFaces: false, moveKind: null, agentKind: null } });
+    const full = { id: 'r2', scoring: 'raw', settings: { margins: { screenshots: 0.03 } }, apply: true, review: 'all', labelSheets: true, blind: 40, relabel: { from: 'bl05', labels: [{ number: 3, verdict: 'unsure', kind: null }, { number: 82, verdict: 'clutter', kind: 'other' }] }, zoom: { from: 'bl05', numbers: [90, 7], size: 512 }, exportList: true, draw: { kind: 'edge', size: 200 }, agentLabel: { from: 'ag01', labels: [{ number: 1, verdict: 'keep', kind: 'people' }] }, holdout: true, open: { from: 'tn05-labels', number: 2 }, faces: 60, faceLabels: 2000, findFaces: true, moveKind: { from: 'screens', to: 'screenshots' }, agentKind: { kind: 'screenshots' }, list: AXIS_LIST };
     expect(readLabRequest(JSON.stringify(full))).toEqual({ request: full });
   });
 
@@ -25,6 +25,9 @@ describe('the lab folder: requests an agent writes for the developer page', () =
     expect(problem('{"id":"r","holdout":1}')).toBe('"holdout" must be true or false');
     expect(problem('{"id":"r","faces":-1}')).toBe('"faces" must be a whole number from 0 to 500');
     expect(problem('{"id":"r","findFaces":1}')).toBe('"findFaces" must be true or false');
+    expect(problem('{"id":"r","moveKind":{"from":"screens","to":"screens"}}')).toBe('"moveKind" must be { "from": a kind, "to": another kind }');
+    expect(problem('{"id":"r","moveKind":{"from":"screens"}}')).toBe('"moveKind" must be { "from": a kind, "to": another kind }');
+    expect(problem('{"id":"r","agentKind":{"kind":""}}')).toBe('"agentKind" must be { "kind": a kind }');
     expect(problem('{"id":"r","faceLabels":5001}')).toBe('"faceLabels" must be a whole number from 0 to 5000');
     const open = '"open" must be { "from": the id of a draw, "number": its number on the sheet }';
     expect(problem('{"id":"r","open":{"from":"tn05-labels","number":0}}')).toBe(open);

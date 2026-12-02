@@ -360,6 +360,7 @@ export function tuningEdits(before: AxisTuning, after: AxisTuning, labelOf: (id:
     line('pooling', was.pooling === 0 ? null : was.pooling, now.pooling === 0 ? null : now.pooling, 'off');
     line('most votes per pool', was.pooledVotes, now.pooledVotes, '');
     line('pooling stops at another verdict', was.pooledRuns ? 'on' : 'off', now.pooledRuns ? 'on' : 'off', '');
+    line('each other verdict pooled apart', was.poolApart ? 'on' : 'off', now.poolApart ? 'on' : 'off', '');
     line('keepers close behind keep it', was.keepersCloseBehind ? 'on' : 'off', now.keepersCloseBehind ? 'on' : 'off', '');
     line('pooling keepers close behind', was.poolKeepers ? 'on' : 'off', now.poolKeepers ? 'on' : 'off', '');
     const onOff = (x: boolean) => (x ? 'on' : 'off');
@@ -380,6 +381,10 @@ export function tuningEdits(before: AxisTuning, after: AxisTuning, labelOf: (id:
     // With their words: a direction reworded at the same strength is a change too.
     line('taken out of every fingerprint', removedWithWords(was.removed), removedWithWords(now.removed), '');
     line('face vote', faceVoteLine(was.faces), faceVoteLine(now.faces), '');
+    const stops = (x: AxisSettings['checkStoppers'][string] | undefined) => (x === undefined ? null : [...x.keepers.map(labelOf), ...(x.face ? ['a face'] : [])].join(', ') || 'nothing');
+    for (const check of [...new Set([...Object.keys(was.checkStoppers), ...Object.keys(now.checkStoppers)])].sort()) {
+      line(`what stops ${check}`, stops(was.checkStoppers[check]), stops(now.checkStoppers[check]), 'nothing');
+    }
   }
   return lines;
 }
@@ -391,7 +396,7 @@ export function tuningEdits(before: AxisTuning, after: AxisTuning, labelOf: (id:
  */
 export function withCardSettings(current: AxisTuning, draft: AxisTuning): AxisTuning {
   const card = (now: AxisSettings, from: AxisSettings): AxisSettings => ({
-    ...now, subject: from.subject, setting: from.setting, form: from.form, pooling: from.pooling, pooledVotes: from.pooledVotes, pooledRuns: from.pooledRuns, poolKeepers: from.poolKeepers, keepersCloseBehind: from.keepersCloseBehind, trips: from.trips, tripRules: from.tripRules, faces: from.faces,
+    ...now, subject: from.subject, setting: from.setting, form: from.form, pooling: from.pooling, pooledVotes: from.pooledVotes, pooledRuns: from.pooledRuns, poolApart: from.poolApart, poolKeepers: from.poolKeepers, keepersCloseBehind: from.keepersCloseBehind, trips: from.trips, tripRules: from.tripRules, faces: from.faces,
   });
   return { scoring: draft.scoring, settings: { raw: card(current.settings.raw, draft.settings.raw), evened: card(current.settings.evened, draft.settings.evened) } };
 }

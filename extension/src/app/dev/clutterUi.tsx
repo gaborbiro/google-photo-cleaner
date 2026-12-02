@@ -6,7 +6,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef,
 import { createPortal } from 'react-dom';
 import { hoverCardTop, stayButton, stayTitle, typedNumber, type Breakdown, type CaptionPart, type CategoryKind, type ChangeSummary } from '../search/clutter';
 import type { TextPart } from '../search/clutterAxes';
-import type { ZoomLabel } from '../search/labelReview';
+import type { BadgeRow, KindPicker, ZoomLabel } from '../search/labelReview';
 
 /** Photos scored between pauses, so the page keeps drawing while it works. */
 export const CHUNK = 500;
@@ -70,7 +70,7 @@ export interface Fold {
 const CARD_MARGIN = 8;
 
 /**
- * A photo's hover card, beside [anchor] (the photo). Drawn on the page itself, in a fixed place, not inside the photo:
+ * A photo's score card, beside [anchor] (the photo), scrolling when taller than the window. Drawn on the page itself, in a fixed place, not inside the photo:
  * a folded part (which clips what sticks out, to slide open) or a popup's scrolling box cut it off (2026-11-27).
  */
 export function BreakdownCard({ breakdowns, side, anchor }: { breakdowns: TitledBreakdown[]; side: 'right' | 'left'; anchor: HTMLElement }) {
@@ -84,7 +84,7 @@ export function BreakdownCard({ breakdowns, side, anchor }: { breakdowns: Titled
     element.style.left = `${side === 'right' ? photo.right + CARD_MARGIN : photo.left - CARD_MARGIN - element.offsetWidth}px`;
   });
   return createPortal(
-    <div ref={card} className="clutter-card" role="tooltip">
+    <div ref={card} className="clutter-card" role="dialog" aria-label="How it scored">
       <Breakdowns breakdowns={breakdowns} />
     </div>,
     document.body,
@@ -152,6 +152,8 @@ export interface Tile {
   buff?: { options: () => BuffOption[] | null };
   /** In a buff's popup, under a photo the change takes out: the weight of the clutter description it scored as there, to strengthen and keep it. */
   nudge?: Nudge;
+  /** Labels that say otherwise than the category the photo is shown in ([labelBadge]), a row each: "📌 People". */
+  badge?: BadgeRow[] | null;
 }
 
 /** A buff's button under a photo opened large: what it says, and what choosing it does (null: it can't be chosen). */
@@ -181,10 +183,14 @@ export function PhotoGrid({ tiles, preview }: { tiles: Tile[]; preview: Preview 
   // and then the photo stays open where it now is, or closes once it is gone.
   const [zoomed, setZoomed] = useState<string | null>(null);
   const index = zoomed === null ? -1 : tiles.findIndex((t) => t.mediaKey === zoomed);
+  // Once gone, it is forgotten: kept, it opened again by itself when a change brought it back (2026-12-01).
+  useEffect(() => {
+    if (zoomed !== null && index < 0) setZoomed(null);
+  }, [zoomed, index]);
   return (
     <>
       <div className="search-grid">
-        {tiles.map((tile, i) => <Thumb key={tile.mediaKey} number={i + 1} photo={tile} preview={preview} breakdowns={tile.breakdowns} nudge={tile.nudge} onZoom={() => setZoomed(tile.mediaKey)} />)}
+        {tiles.map((tile, i) => <Thumb key={tile.mediaKey} number={i + 1} photo={tile} preview={preview} breakdowns={tile.breakdowns} nudge={tile.nudge} badge={tile.badge ?? null} onZoom={() => setZoomed(tile.mediaKey)} />)}
       </div>
       {index >= 0 && <Zoom tiles={tiles} index={index} preview={preview} onMove={(i) => setZoomed(tiles[i]!.mediaKey)} onClose={() => setZoomed(null)} />}
     </>
@@ -238,11 +244,13 @@ function BuffButtons({ tile }: { tile: Tile }) {
   if (!buff) return null;
   if (options === null) return <p className="muted small">No longer counted in this category, with the buffs applied from this tab.</p>;
   return (
-    <div className="viewer-buttons clutter-buffs">
+    <div className="clutter-buffs">
       <span className="muted small">Leave this photo out by strengthening what would keep it, just enough (its effect on every photo is shown first):</span>
-      {options.map((o) => (
-        <button key={o.key} disabled={o.onChoose === null} onClick={() => o.onChoose?.()}>{o.label}</button>
-      ))}
+      <div className="viewer-buttons clutter-buffs-list">
+        {options.map((o) => (
+          <button key={o.key} disabled={o.onChoose === null} onClick={() => o.onChoose?.()}>{o.label}</button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -255,29 +263,58 @@ export interface ZoomLabelling {
   label: (mediaKey: string) => ZoomLabel;
   onAnswer: (mediaKey: string, verdict: 'keep' | 'clutter' | 'unsure') => void;
   onClear: (mediaKey: string) => void;
+  /** Which category your Keep or Clutter is about, to choose; null where the page can't say (no scores at hand). */
+  picker: (mediaKey: string) => KindPicker | null;
+  onKind: (mediaKey: string, kind: string) => void;
 }
 
 export const ZoomLabellingContext = createContext<ZoomLabelling | null>(null);
 
+/**
+ * Why a photo is, or isn't, on a trip, a line each ([tripReasoning]), shown last in its score card (2026-12-01);
+ * null for a photo it can't say (trips off, or a photo the page has no date for).
+ */
+export const TripReasoningContext = createContext<((mediaKey: string) => string[] | null) | null>(null);
+
+/** [cards] with a photo's trip reasoning last, when there is one. */
+function withTrip(cards: TitledBreakdown[], lines: string[] | null): TitledBreakdown[] {
+  return lines === null ? cards : [...cards, { title: lines.join('\n'), side: true, breakdown: { heading: '', rows: [], more: null } }];
+}
+
 const ANSWER_BUTTONS = [
   { verdict: 'keep', text: 'Keep. Don’t offer' },
   { verdict: 'clutter', text: 'Clutter. Fine to offer' },
-  { verdict: 'unsure', text: 'Unsure' },
+  { verdict: 'unsure', text: 'Either. Fine both ways' },
 ] as const;
 
 /** Your answer for a photo opened large, given or changed with a click; the latest answer is the one that holds. */
 function ZoomLabelButtons({ mediaKey, labelling }: { mediaKey: string; labelling: ZoomLabelling }) {
   const view = labelling.label(mediaKey);
+  const picker = labelling.picker(mediaKey);
   return (
-    <div className="viewer-buttons clutter-zoom-label">
-      <div className="segmented" role="group" aria-label="Your label">
-        {ANSWER_BUTTONS.map((b) => (
-          <button key={b.verdict} className={view.chosen === b.verdict ? 'selected' : ''} aria-pressed={view.chosen === b.verdict} onClick={() => labelling.onAnswer(mediaKey, b.verdict)}>{b.text}</button>
-        ))}
+    <>
+      <div className="viewer-buttons clutter-zoom-label">
+        <div className="segmented" role="group" aria-label="Your label">
+          {ANSWER_BUTTONS.map((b) => (
+            <button key={b.verdict} className={view.chosen === b.verdict ? 'selected' : ''} aria-pressed={view.chosen === b.verdict} onClick={() => labelling.onAnswer(mediaKey, b.verdict)}>{b.text}</button>
+          ))}
+        </div>
+        <button disabled={view.chosen === null} onClick={() => labelling.onClear(mediaKey)}>Clear my label</button>
+        <span className="muted small">{view.yours}{view.agent && <><br />{view.agent}</>}</span>
       </div>
-      <button disabled={view.chosen === null} onClick={() => labelling.onClear(mediaKey)}>Clear my label</button>
-      <span className="muted small">{view.yours}{view.agent && <><br />{view.agent}</>}</span>
-    </div>
+      {picker && (
+        <div className="viewer-buttons clutter-zoom-label">
+          <label>
+            {picker.question}{' '}
+            <select value={picker.shown} onChange={(e) => labelling.onKind(mediaKey, e.target.value)}>
+              {picker.shown === '' && <option value="" disabled>Choose…</option>}
+              {picker.choices.map((c) => <option key={c.kind} value={c.kind}>{c.label}</option>)}
+            </select>
+          </label>
+          {!picker.saved && picker.shown !== '' && <button onClick={() => labelling.onKind(mediaKey, picker.shown)}><kbd>Enter</kbd> · Save {picker.shownLabel}</button>}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -304,21 +341,26 @@ export function Zoom({ tiles, index, preview, onMove, onClose }: { tiles: Tile[]
   }, [thumbUrl, preview]);
   const previous = () => onMove(Math.max(0, index - 1));
   const next = () => onMove(Math.min(tiles.length - 1, index + 1));
+  const labelling = useContext(ZoomLabellingContext);
   useOverlayKeys((e) => {
     if (e.key === 'Escape') onClose();
     else if (e.key === 'ArrowLeft') previous();
     else if (e.key === 'ArrowRight') next();
+    else if (e.key === 'Enter' && labelling && !(e.target instanceof HTMLButtonElement || e.target instanceof HTMLSelectElement)) {
+      // Enter saves the category shown for your Keep or Clutter, when none is saved yet.
+      const picker = labelling.picker(tile.mediaKey);
+      if (!picker || picker.saved || picker.shown === '') return;
+      e.preventDefault();
+      labelling.onKind(tile.mediaKey, picker.shown);
+    }
   });
-  const scores = useMemo(() => (tile.everything ?? tile.breakdowns)(), [tile]);
-  const labelling = useContext(ZoomLabellingContext);
+  const tripOf = useContext(TripReasoningContext);
+  const scores = useMemo(() => withTrip((tile.everything ?? tile.breakdowns)(), tripOf ? tripOf(tile.mediaKey) : null), [tile, tripOf]);
   return (
     <div className="viewer clutter-viewer" role="dialog" aria-modal="true" aria-label="Photo">
-      <div className="clutter-viewer-body">
-        <div className="viewer-photo">{url ? <img src={url} alt="" /> : <span className="muted">{failed ? 'No preview' : 'Loading…'}</span>}</div>
-        <div className="clutter-viewer-scores small">
-          <Breakdowns breakdowns={scores} />
-        </div>
-      </div>
+      {/* The photo and everything under it on the left; the scores beside them, the window's full height. */}
+      <div className="clutter-viewer-main">
+      <div className="viewer-photo">{url ? <img src={url} alt="" /> : <span className="muted">{failed ? 'No preview' : 'Loading…'}</span>}</div>
       <div className="viewer-info">
         <span className="mono">#{index + 1} of {tiles.length}</span>
         <strong><Caption parts={tile.caption} /></strong>
@@ -331,6 +373,10 @@ export function Zoom({ tiles, index, preview, onMove, onClose }: { tiles: Tile[]
       </div>
       {labelling && <ZoomLabelButtons mediaKey={tile.mediaKey} labelling={labelling} />}
       <BuffButtons key={tile.mediaKey} tile={tile} />
+      </div>
+      <div className="clutter-viewer-scores small">
+        <Breakdowns breakdowns={scores} />
+      </div>
     </div>
   );
 }
@@ -350,7 +396,7 @@ export function Caption({ parts }: { parts: CaptionPart[] }) {
   );
 }
 
-export function Thumb({ number, photo, preview, breakdowns, nudge, onZoom }: { number: number; photo: { mediaKey: string; thumbUrl: string | null; caption: CaptionPart[] }; preview: Preview; breakdowns: () => TitledBreakdown[]; nudge?: Nudge; onZoom: () => void }) {
+export function Thumb({ number, photo, preview, breakdowns, nudge, badge = null, onZoom }: { number: number; photo: { mediaKey: string; thumbUrl: string | null; caption: CaptionPart[] }; preview: Preview; breakdowns: () => TitledBreakdown[]; nudge?: Nudge; badge?: BadgeRow[] | null; onZoom: () => void }) {
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [card, setCard] = useState<'right' | 'left' | null>(null);
@@ -383,12 +429,54 @@ export function Thumb({ number, photo, preview, breakdowns, nudge, onZoom }: { n
       alive = false;
     };
   }, [near, photo.thumbUrl, preview]);
-  const open = (e: { currentTarget: HTMLElement }) => setCard(e.currentTarget.getBoundingClientRect().right + CARD_WIDTH + 16 > window.innerWidth ? 'left' : 'right');
+  const show = (element: HTMLElement) => setCard(element.getBoundingClientRect().right + CARD_WIDTH + 16 > window.innerWidth ? 'left' : 'right');
+  // The score card opens with the photo's "i" button only (2026-11-30: cards opening on hover got in the way). It
+  // stays while the pointer goes to it, to scroll a tall one; it closes with the button again, a click anywhere else,
+  // a scroll of the page (which would leave it beside another photo), Escape, or the photo opened large.
+  const tripOf = useContext(TripReasoningContext);
+  const toggle = () => {
+    if (card !== null) setCard(null);
+    else if (figure.current) show(figure.current);
+  };
+  useEffect(() => {
+    if (card === null) return;
+    const outside = (e: Event) => {
+      const target = e.target;
+      if (target instanceof Node && figure.current?.contains(target)) return;
+      if (target instanceof Element && target.closest('.clutter-card')) return;
+      setCard(null);
+    };
+    // Escape closes the card only: caught before the overlays' keys, so a popup the photo is in stays open.
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      e.preventDefault();
+      setCard(null);
+    };
+    document.addEventListener('mousedown', outside, true);
+    window.addEventListener('scroll', outside, { capture: true, passive: true });
+    window.addEventListener('keydown', escape, true);
+    return () => {
+      document.removeEventListener('mousedown', outside, true);
+      window.removeEventListener('scroll', outside, true);
+      window.removeEventListener('keydown', escape, true);
+    };
+  }, [card]);
+  const zoom = () => {
+    setCard(null);
+    onZoom();
+  };
   return (
-    <figure ref={figure} className="search-tile clutter-tile" onMouseEnter={open} onMouseLeave={() => setCard(null)} onFocus={open} onBlur={() => setCard(null)}>
-      <div className="search-tile-image" title="View large" onClick={onZoom}>
+    <figure ref={figure} className="search-tile clutter-tile">
+      <div className="search-tile-image fit-whole" onClick={zoom}>
         {url ? <img src={url} alt="" draggable={false} /> : <span className="muted small">{failed ? 'No preview' : '…'}</span>}
-        <button className="expand" title="View large" aria-label="View large" onClick={(e) => { e.stopPropagation(); onZoom(); }}>⤢</button>
+        <button className="expand" title="View large" aria-label="View large" onClick={(e) => { e.stopPropagation(); zoom(); }}>⤢</button>
+        {badge !== null && (
+          <span className="clutter-badge small" title={badge.map((r) => `${r.text}: ${r.wrongVerdict ? 'the other verdict' : 'another category'}`).join(' · ')}>
+            {badge.map((r) => <span key={r.text} className={r.wrongVerdict ? 'wrong' : 'slight'}>{r.text}</span>)}
+          </span>
+        )}
+        <button className={`expand scores-button${card !== null ? ' on' : ''}`} title="How it scored" aria-label="How it scored" aria-pressed={card !== null} onClick={(e) => { e.stopPropagation(); toggle(); }}>i</button>
       </div>
       <figcaption className="small"><span className="clutter-number">#{number}</span> <a href={`https://photos.google.com/photo/${photo.mediaKey}`} target="_blank" rel="noreferrer"><Caption parts={photo.caption} /></a></figcaption>
       {nudge && (
@@ -398,7 +486,7 @@ export function Thumb({ number, photo, preview, breakdowns, nudge, onZoom }: { n
           <button title={stayTitle(nudge.raise, nudge.description, nudge.category, nudge.max)} disabled={nudge.raise === null} onClick={nudge.onRaise}>{stayButton(nudge.raise)}</button>
         </div>
       )}
-      {card && figure.current && <BreakdownCard breakdowns={breakdowns()} side={card} anchor={figure.current} />}
+      {card && figure.current && <BreakdownCard breakdowns={withTrip(breakdowns(), tripOf ? tripOf(photo.mediaKey) : null)} side={card} anchor={figure.current} />}
     </figure>
   );
 }

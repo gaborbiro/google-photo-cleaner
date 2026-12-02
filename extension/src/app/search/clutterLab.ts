@@ -57,6 +57,17 @@ export interface LabRequest {
   faces: number;
   faceLabels: number;
   findFaces: boolean;
+  /**
+   * [moveKind]: every labeller's labels of kind [from] given kind [to], a category in the list, their verdict, date and
+   * source kept: for a category merged into another (2026-12-02: Screen photos into Screenshots). Null for none.
+   */
+  moveKind: { from: string; to: string } | null;
+  /**
+   * [agentKind]: the photos the agent labelled with [kind], as numbered sheets (draw-NN.png), remembered as a draw under
+   * the request's id, so [agentLabel] can relabel them by number (2026-12-02: photos of screens it labelled Screenshots).
+   * Null for none.
+   */
+  agentKind: { kind: string } | null;
 }
 
 /** The most labelled photos one [LabRequest.faceLabels] looks for faces in. */
@@ -97,6 +108,14 @@ export function readLabRequest(text: string): { request: LabRequest } | { proble
   if (typeof relabel === 'string') return { problem: relabel };
   const zoom = r.zoom === undefined || r.zoom === null ? null : readZoom(r.zoom);
   if (typeof zoom === 'string') return { problem: zoom };
+  const moveKind = r.moveKind as Record<string, unknown> | null | undefined;
+  if (moveKind !== undefined && moveKind !== null && (typeof moveKind !== 'object' || typeof moveKind.from !== 'string' || typeof moveKind.to !== 'string' || moveKind.from === '' || moveKind.from === moveKind.to)) {
+    return { problem: '"moveKind" must be { "from": a kind, "to": another kind }' };
+  }
+  const agentKind = r.agentKind as Record<string, unknown> | null | undefined;
+  if (agentKind !== undefined && agentKind !== null && (typeof agentKind !== 'object' || typeof agentKind.kind !== 'string' || agentKind.kind === '')) {
+    return { problem: '"agentKind" must be { "kind": a kind }' };
+  }
   const review = r.review === undefined ? [] : r.review;
   if (review !== 'all' && !(Array.isArray(review) && review.every((x) => typeof x === 'string'))) return { problem: '"review" must be "all" or a list of category ids' };
   if (r.list !== undefined && r.list !== null && (typeof r.list !== 'object' || Array.isArray(r.list))) return { problem: '"list" must be a list like AXIS_LIST: { categories, exceptions }' };
@@ -120,6 +139,8 @@ export function readLabRequest(text: string): { request: LabRequest } | { proble
       faces: (r.faces as number | undefined) ?? 0,
       faceLabels: (r.faceLabels as number | undefined) ?? 0,
       findFaces: r.findFaces === true,
+      moveKind: moveKind ? { from: moveKind.from as string, to: moveKind.to as string } : null,
+      agentKind: agentKind ? { kind: agentKind.kind as string } : null,
     },
   };
 }

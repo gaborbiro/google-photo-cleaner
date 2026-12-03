@@ -88,6 +88,15 @@ built yet. Newest last.
     "furniture in a room" (My stuff). The user labelled every photo in it; holiday rentals are Clutter · Other.
     To try: take the category out, and see where its clutter goes (My stuff, or nowhere) and what it costs in
     recall. The rulebook's "Flat viewings and moving" line would stay as a kind of clutter, without a category.
+    Measured on 2026-12-03 against all labels (yours and the agent's), nothing applied:
+    - fv7, the category taken out: clutter found 2,815 → 2,717 of 3,248 (−98), keepers offered 23 → 21; random
+      labels 209 → 201 of 302 found, none wrong. Its failing edge goes; Products' (2 of 21) stays.
+    - fv8, its five descriptions moved into My stuff: clutter found 2,818 → 2,797 of 3,334 (−21), keepers offered
+      24 → 23; random 209 → 207 of 302, none wrong. My stuff 845 → 1,047 photos and its edge passes; only Products'
+      edge fails. Nearly free: the failing edge and one keeper go for 2 random clutter photos.
+    - fv8 applied on the page on 2026-12-03 (lab fv9). Not yet in the shipped list. Labels moved to My stuff
+      (lab mv-viewings): 138 of yours, 35 of the agent's.
+    - (fv1–fv3, fv5, fv6 were answered by an old dev page left open since about 2026-11-29: void.)
 
 12. **No category for codes and passwords.** A key safe, a PIN or door code written down, a password on paper, a
     wifi password on a card: not memories, but important while still in use, so not clutter for most people. Today
@@ -148,3 +157,14 @@ built yet. Newest last.
     labelled with (a grey stamp at most). To look at: how many photos labelled Memes the Screenshots check also
     offers, and the other way round; label by the rule (a screenshot that's clutter is Clutter · Screenshots,
     whatever it shows), so a screenshot of a meme is Screenshots.
+
+## 2026-12-03
+
+18. **Products' failing edge (lab pr01–pr03).** Products needed a lead of only 0.005, the smallest of any category
+    (most need 0.01), on top of its +0.02 weight. At its edge: a person in a fur mask at a market stall (lead 0.0056)
+    and one more keeper. Against all labels, nothing applied:
+    - pr02, a lead of 0.007: Products 836 → 830, its keepers offered 9 → 8; the edge still fails.
+    - pr03, a lead of 0.01: Products 836 → 815, its keepers offered 9 → 7, clutter found 2,797 → 2,781 of 3,335;
+      random 207 → 206 of 302, none wrong. Every edge passes.
+    - Applied on the page on 2026-12-03 (lab pr04): clutter 2,997 → 2,976; every edge passes. Not yet shipped.
+    Also seen in the labels sheet: many wifi passwords labelled Keep, offered by Signs and others; see 12.

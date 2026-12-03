@@ -46,7 +46,7 @@ has passed). Clutter wherever it is photographed: a receipt in Rome is still a r
 - Where something was left: a parking space or number, a locker, a parked car to find again.
 - Labels, barcodes, QR codes, model and serial numbers; meter readings and warning lights.
 - Things to fix, to buy, to sell or to show someone; groceries and food to use up; parcels.
-- Flat viewings and moving; menus; whiteboards and slides; notes.
+- Flat viewings and moving (labelled My stuff since 2026-12-03, which offers them now); menus; whiteboards and slides; notes.
 - Memes and forwarded images; accidental shots (a pocket, a blur, black).
 
 ## Matter of taste
@@ -95,6 +95,15 @@ Photos the rules above left open, settled while labelling (2026-11-26). Each say
 - **Close-ups in a museum** (a relief, a carved tablet, a meteorite's label): keep (art, museums and
   history). Out of context they look like a wall or a sign; label them for what they are. So is a poor shot of
   a ruin (an amphitheatre's stones): a bad photo of a historic place is still one.
+- **Art and artefacts, or Museums and historic places** (2026-12-03): both keep, so the verdict is the same;
+  the kind follows what the photo is of. A thing (a painting, a statue, a fresco, a carved tablet, an object
+  in a case): Art and artefacts. The space (a gallery room, a nave, a ruin, a castle courtyard, an old
+  town): Museums and historic places. A big monument seen whole (an arch, a tower, a cathedral's front) is a
+  landmark: Views, scenery and landmarks. A statue or a memorial you walk up to is Art and artefacts.
+- **Modern art** (2026-12-03): keep, Art and artefacts, however ordinary it looks. A white gallery room with
+  one piece in it, an installation of chairs or clothes, a slogan on a wall or a cracked painted surface
+  can pass for a bare room (My stuff), goods (Products), a sign or a damaged wall: label it for what it is,
+  so the stamps show where it's mistaken.
 - **Modern and industrial interiors** (a museum's hall, an atrium, a converted warehouse): keep
   (Architecture and interiors). An empty flat, an office or a coworking space is not one of them, nor a
   shopping centre, even on a trip: the category is for interiors that are striking in themselves. A trip

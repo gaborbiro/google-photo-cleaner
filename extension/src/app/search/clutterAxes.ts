@@ -152,11 +152,9 @@ export const AXIS_LIST: AxisList = {
       'a charger, cable or battery pack around the home', 'a household product photographed at home', 'a tool on a workbench', 'tools laid out for a repair',
       // No "a bookshelf full of books" (2026-11-26): it took bookshops and libraries.
       'furniture in a room', 'kitchen appliances around the home', 'household items around the home',
-    ]),
-    // Flat viewings and moving (labels, lab r21): rooms photographed to compare flats or to show the state of a
-    // place when moving in or out, and the boxes and vans of a move; once the move is done they're clutter.
-    // No wrong among 95 offered in 561 labels, once People took people standing in rooms (r22d).
-    subject('viewings', 'Flat viewings and moving', 'clutter', [
+      // Flat viewings and moving, a category of its own until 2026-12-03 (lab fv8): rooms photographed to compare
+      // flats or to show the state of a place when moving, and the boxes of a move. It couldn't be told from
+      // "furniture in a room" and its edge failed; here it costs 2 of 302 random clutter photos and the edge passes.
       'an empty room in a flat to rent', 'an empty kitchen at a flat viewing', 'cardboard boxes packed for moving house', 'an empty wardrobe or cupboard', 'a bare room with no furniture',
     ]),
     // Food to buy or use up (labels, lab r21): what's in the fridge, an ingredients list, a use-by date, groceries
@@ -216,8 +214,10 @@ export const AXIS_LIST: AxisList = {
       'a famous landmark',
     ]),
     // The fresco: the Sistine Chapel went to Signs, a painted ceiling to Accidental shots. The object on display: a museum warship's engine went to Things to fix.
-    subject('landmarks', 'Monuments and art', 'keep', [
-      'a historic monument or statue', 'art in a museum', 'a sculpture', 'a painted ceiling or fresco', 'stained glass windows', 'street art or a mural', 'a historic object on display',
+    // Art and artefacts (the user's, 2026-12-03): what the photo is of; where it was taken is Museums and historic
+    // places, a setting. A big monument seen whole is a landmark, in Views.
+    subject('landmarks', 'Art and artefacts', 'keep', [
+      'a statue or memorial', 'art in a museum', 'a sculpture', 'a painted ceiling or fresco', 'stained glass windows', 'street art or a mural', 'a historic object on display',
     ]),
     subject('hobbies', 'Hobbies and things made', 'keep', ['a handmade craft project', 'knitting or sewing', 'a painting or drawing in progress', 'a Lego or model build', 'a musical instrument', 'a board game being played',
       // 2026-11-27: soldering at a desk and a painted Gundam went to Things to buy, sell or show.
@@ -321,7 +321,7 @@ export const AXIS_LIST: AxisList = {
  * Categories taken out of the shipped list, by id, with their names: labels given before still name them
  * ([kindNamer] in labelReview.ts says "Screen photos (gone from the list)", not the bare id).
  */
-export const GONE_CATEGORIES: Readonly<Record<string, string>> = { screens: 'Screen photos' };
+export const GONE_CATEGORIES: Readonly<Record<string, string>> = { screens: 'Screen photos', viewings: 'Flat viewings and moving' };
 
 /** What a subject, or a setting, needs to count: its score at least [minScore], its lead over the next of its axis at least [margin]; less is too close. */
 export interface AxisLead {
@@ -448,8 +448,8 @@ export type TripRule = 'keep' | number;
  * parking, parcels, memes and screenshots: unchanged, clutter wherever they are taken.
  */
 export const STARTING_TRIP_RULES: Record<Scoring, Record<string, TripRule>> = {
-  raw: { homeitems: 'keep', viewings: 'keep', groceries: 'keep', products: 0.02, signs: 0.02, menus: 0.02, repairs: 0.02, accidental: 0.02 },
-  evened: { homeitems: 'keep', viewings: 'keep', groceries: 'keep', products: 0.3, signs: 0.3, menus: 0.3, repairs: 0.3, accidental: 0.3 },
+  raw: { homeitems: 'keep', groceries: 'keep', products: 0.02, signs: 0.02, menus: 0.02, repairs: 0.02, accidental: 0.02 },
+  evened: { homeitems: 'keep', groceries: 'keep', products: 0.3, signs: 0.3, menus: 0.3, repairs: 0.3, accidental: 0.3 },
 };
 
 /** How many of a pool's votes count to start with ([AxisSettings.pooledVotes]), the best's included: at most `pooling × ln 3` above the best. */
@@ -476,12 +476,13 @@ export const STARTING_AXIS_SETTINGS: Record<Scoring, AxisSettings> = {
     setting: { minScore: 0, margin: 0.02 },
     form: { minScore: 0, margin: 0.02 },
     margins: {
-      products: 0.005, documents: 0.01, viewings: 0.01, groceries: 0.01, codes: 0.01, menus: 0.01, receipts: 0.01, notes: 0.01, readings: 0.01,
+      // Products 0.01 since 2026-12-03 (lab pr03): at 0.005 its edge held two keepers.
+      products: 0.01, documents: 0.01, groceries: 0.01, codes: 0.01, menus: 0.01, receipts: 0.01, notes: 0.01, readings: 0.01,
       signs: 0.035, repairs: 0.035, parcels: 0.035,
       // Accidental shots, a form since 2026-11-26, needs a clear lead over Intended photos.
       accidental: 0.03,
     },
-    categoryWeights: { products: 0.02, homeitems: 0.015, viewings: 0.015, memes: 0.005 },
+    categoryWeights: { products: 0.02, homeitems: 0.015, memes: 0.005 },
     descriptionWeights: { 'a page of printed text': 0.0034, 'a child playing': 0.0335 },
     pooling: 0.02,
     pooledVotes: POOLED,

@@ -94,7 +94,7 @@ built yet. Newest last.
     - fv8, its five descriptions moved into My stuff: clutter found 2,818 → 2,797 of 3,334 (−21), keepers offered
       24 → 23; random 209 → 207 of 302, none wrong. My stuff 845 → 1,047 photos and its edge passes; only Products'
       edge fails. Nearly free: the failing edge and one keeper go for 2 random clutter photos.
-    - fv8 applied on the page on 2026-12-03 (lab fv9). Not yet in the shipped list. Labels moved to My stuff
+    - fv8 applied on the page on 2026-12-03 (lab fv9), and shipped (0.5.332). Labels moved to My stuff
       (lab mv-viewings): 138 of yours, 35 of the agent's.
     - (fv1–fv3, fv5, fv6 were answered by an old dev page left open since about 2026-11-29: void.)
 
@@ -166,5 +166,5 @@ built yet. Newest last.
     - pr02, a lead of 0.007: Products 836 → 830, its keepers offered 9 → 8; the edge still fails.
     - pr03, a lead of 0.01: Products 836 → 815, its keepers offered 9 → 7, clutter found 2,797 → 2,781 of 3,335;
       random 207 → 206 of 302, none wrong. Every edge passes.
-    - Applied on the page on 2026-12-03 (lab pr04): clutter 2,997 → 2,976; every edge passes. Not yet shipped.
+    - Applied on the page on 2026-12-03 (lab pr04): clutter 2,997 → 2,976; every edge passes. Shipped (0.5.332).
     Also seen in the labels sheet: many wifi passwords labelled Keep, offered by Signs and others; see 12.

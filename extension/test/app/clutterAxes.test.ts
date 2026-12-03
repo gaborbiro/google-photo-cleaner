@@ -325,7 +325,7 @@ describe('clutter by subject and setting', () => {
     // 2026-11-26: Accidental shots a form in a Quality check against Intended photos; Architecture and interiors added.
     // 2026-11-27: Documents in a museum no longer an exception (a cuneiform tablet is an exhibit).
     // A check's categories counted by their check, not as "forms" (2026-11-30).
-    expect(axisListSummary(AXIS_LIST)).toBe('35 subjects, 14 settings and 2 checks (4 categories), 39 exceptions');
+    expect(axisListSummary(AXIS_LIST)).toBe('34 subjects, 14 settings and 2 checks (4 categories), 39 exceptions');
     // Each exception names a clutter subject and a keep setting of the list.
     const byId = new Map(AXIS_LIST.categories.map((c) => [c.id, c]));
     expect(AXIS_LIST.exceptions.every((e) => byId.get(e.subject)?.axis === 'subject' && byId.get(e.setting)?.axis === 'setting' && byId.get(e.setting)?.verdict === 'keep')).toBe(true);
@@ -334,12 +334,16 @@ describe('clutter by subject and setting', () => {
     const twice = { categories: [{ ...AXIS_LIST.categories[0]!, descriptions: ['a', 'b'] }, { ...AXIS_LIST.categories[1]!, descriptions: ['b', 'c'] }], exceptions: [] };
     expect(axisDescriptionCount(twice)).toBe(3);
     // The forms in one section per check: Screenshots, then Quality.
-    expect(axisSections(AXIS_LIST.categories).map((s) => [s.axis, s.categories.length])).toEqual([['subject', 35], ['setting', 14], ['form', 2], ['form', 2]]);
+    expect(axisSections(AXIS_LIST.categories).map((s) => [s.axis, s.categories.length])).toEqual([['subject', 34], ['setting', 14], ['form', 2], ['form', 2]]);
     const named = (id: string) => AXIS_LIST.categories.find((c) => c.id === id)!;
     // Screenshots are a form, against Not a screenshot: as a setting they won wherever no place fitted.
     expect([named('screenshots').axis, named('screenshots').verdict, named('photos').label]).toEqual(['form', 'clutter', 'Not a screenshot']);
     // Photos of screens are in the check since 2026-12-02 (lab ss2), not a subject of their own.
     expect(AXIS_LIST.categories.some((c) => c.id === 'screens')).toBe(false);
+    // Flat viewings and moving is in My stuff since 2026-12-03 (lab fv8), and gone from the settings too.
+    expect(AXIS_LIST.categories.some((c) => c.id === 'viewings')).toBe(false);
+    expect(named('homeitems').descriptions).toEqual(expect.arrayContaining(['an empty room in a flat to rent', 'cardboard boxes packed for moving house']));
+    expect(JSON.stringify(STARTING_AXIS_SETTINGS)).not.toContain('viewings');
     // Only the smartwatch's stayed: computer and TV screens are photos of screens, labelled by what they show.
     expect(named('screenshots').descriptions).toContain('a photo of a smartwatch screen');
     expect(named('screenshots').descriptions).not.toEqual(expect.arrayContaining(['a photo of a computer screen']));

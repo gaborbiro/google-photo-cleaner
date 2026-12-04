@@ -51,7 +51,7 @@ itself. That would need a second, generative model (see Later).
 
 | # | Milestone | What the user gets | Where it shows | State |
 |---|---|---|---|---|
-| 1 | Kinds of clutter | "Receipts · 340", "Parking spots · 480" | Search: suggestion chips | `[~]` developer page built |
+| 1 | Kinds of clutter | "Receipts · 340", "Parking spots · 480" | The Categories tab ([categories-tab.md](categories-tab.md)) | `[~]` developer page built, tab designed |
 | 2 | Failed shots | "Accidental shots · 210" | Search: a suggestion like 1 | `[ ]` |
 | 3 | Thinning events | "Keep the best 2 of these 14" | Duplicates: "Similar shots" | `[ ]` |
 | 4 | Recurring subjects | "1,200 photos like these" | Search: suggestions, or a library map | `[ ]` |
@@ -397,27 +397,22 @@ A shipped list of kinds of clutter, counted in the user's library, offered as su
 
 ### In the product
 
-- [ ] Work suggestions out at the end of the Scan's "Analyse photos" step (the background page has the
-      AI model loaded), and again after each new scan
-- [ ] Save about 20 per account: a new store, so `DB_VERSION` up once and `test/app/db.test.ts`
-      updated. Or, with no database change, work them out when Search opens if that's fast enough
-- [ ] Chips in Search: "Parking spots · 480"; a chip opens exactly those photos, best match first;
-      More / Less like these as usual. As imagined on 2026-11-13: "627 photos of products and shopping ·
-      about 127 MB · View now". Clicking it shows them in the Search tab itself. It runs the suggestion with
-      the same categories, minimum score, minimum lead and scoring, not a text search for the category's
-      name, so it shows exactly what "Open all in a new tab" shows on the developer page. The size needs
-      each photo's file size: check whether the scan stores it
-- [ ] Search marks where a suggestion's photos end (Search only ranks today; it has no cut-off)
-- [ ] A suggestion's photos (decided 2026-11-18): all ticked for the trash; the user un-ticks what to
-      keep. The 10 best on top and the 10 riskiest at the bottom, with **Show all** between them, so the
-      riskiest are seen without leading with them. A sort menu (Best, Riskiest, Newest, Oldest…) that
-      remembers the last choice, Best by default. Every photo is still checked against the protection
-      rules before it's trashed, as Search's sweep does now
-- [ ] Suggestions largest first for now; ordered by what the user trashes later (milestone 6)
-- [ ] Texts from the model (`search/searchModel.ts`); `test/app/screens.test.tsx` covers chips;
-      manual checks in `docs/extension-manual-checks.md`
+Designed on 2026-12-03/04: a **Categories** tab, in place of the chips in Search planned before. The whole design
+is in [categories-tab.md](categories-tab.md). In short: every category, not only clutter ("Probably clutter"
+first, then "You also have a lot of these"), one category per photo, tags as chips and badges; a review page per
+category with every photo in a virtualised grid, clutter pre-selected, the least sure at the end; **set aside**
+as the one remembered choice, in a generic choices store; a Restore for every trashing, for 60 days.
 
-Done when: suggestions on two libraries I'd act on, then chips in Search after every scan.
+- [ ] The tab, as in [categories-tab.md](categories-tab.md) "Built in this order", step 1
+- [ ] Storage per fold (step 2)
+- [ ] Recently trashed, for the whole app (step 3)
+- [ ] Report this photo, and the lab's import (step 4)
+
+(Superseded by the design: chips in Search; a suggestion's 10 best and 10 riskiest with **Show all** between
+them, decided 2026-11-18. The review page shows every photo, best first, and the list page's fold shows the 10
+least sure.)
+
+Done when: categories on two libraries I'd act on, in the Categories tab after every scan.
 
 ## 2. Failed shots `[ ]`
 

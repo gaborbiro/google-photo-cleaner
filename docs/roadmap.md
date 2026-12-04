@@ -109,8 +109,8 @@ packaged app: out of scope.
 
 - [ ] Decide how to show similarity in the review: the raw % is hard to read on its own (different
       meals score 86%)
-- [~] Kinds of clutter: suggested searches (receipts, screenshots, parking…), developer page
-      `dev-clutter.html`. Next steps and later milestones in [cleanup-roadmap.md](cleanup-roadmap.md)
+- [~] Kinds of clutter: developer page `dev-clutter.html`; for users, a Categories tab (designed 2026-12-04,
+      [categories-tab.md](categories-tab.md)). Next steps and later milestones in [cleanup-roadmap.md](cleanup-roadmap.md)
 - [ ] "Add to album…" for search results (a new album or an existing one). A write request, like
       trashing: one request at a time, every photo confirmed, failures shown; needs the user's
       explicit go-ahead as a new kind of write. Bonus: photos in an album are protected, so it is

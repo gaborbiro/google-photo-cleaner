@@ -2,7 +2,7 @@
 // holding back clutter categories on trip days, never adding any.
 
 import { describe, expect, it } from 'vitest';
-import { apart, axisOutcome, checkOutcomes, kindOf, matchAxes, PLAIN_AXIS_SETTINGS, type AxisCategory, type AxisSettings, type ScoredAxis } from '../../src/app/search/clutterAxes';
+import { apart, axisOutcome, tagOutcomes, kindOf, matchAxes, PLAIN_AXIS_SETTINGS, type AxisCategory, type AxisSettings, type ScoredAxis } from '../../src/app/search/clutterAxes';
 import { matchLibrary, tripPhotosOf, tripRuleRows, withTripRule, withTrips, type Dated } from '../../src/app/search/clutterTrips';
 import { STARTING_TRIP_SETTINGS } from '../../src/app/search/trips';
 
@@ -69,7 +69,7 @@ const verdicts = (s: AxisSettings) => {
   const { matches, trips } = matchLibrary(rows, scored, overlap, s, photos);
   const of = (key: string) => {
     const m = matches.find((x) => x.mediaKey === key)!;
-    return [axisOutcome(m, categories, []).verdict, ...checkOutcomes(m, categories).map((o) => o.verdict)].join(' ');
+    return [axisOutcome(m, categories, []).verdict, ...tagOutcomes(m, categories).map((o) => o.verdict)].join(' ');
   };
   return { of, trips };
 };

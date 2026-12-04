@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { apart, kindOf, matchAxes, PLAIN_AXIS_SETTINGS, type AxisCategory, type ScoredAxis } from '../../src/app/search/clutterAxes';
 import { labelParts, OTHER_KIND, saveLabels, scoreLabels, withDuplicates, type KeptLabel } from '../../src/app/search/clutterLabels';
-import { AGENT, answered, answerOf, bookFromKept, buttonAnswer, cleared, drawnAtRandom, emptyBook, movedKind, labelsOf, loadBook, readBook, saveBook, YOU, type LabelBook } from '../../src/app/search/labelBook';
-import { answerCaption, anyFilter, copiedGroups, copyCaption, dayOf, dayOptions, kindNamer, kindOptions, readRun, reviewKeys, reviewLine, runButtons, saveRun, stillToReview, topOptions, whoOptions, kindPicker, withKind, zoomLabel, confirmCategory, confirmedCategory, heldReview, labelBadge, labelledOtherwise, otherwiseLine, passesOtherwise, stampTarget, agentLabelledAs } from '../../src/app/search/labelReview';
+import { AGENT, answered, answerOf, bookFromKept, buttonAnswer, cleared, drawnAtRandom, emptyBook, movedKind, labelsOf, loadBook, readBook, saveBook, viewerAnswerRows, YOU, type LabelBook } from '../../src/app/search/labelBook';
+import { answerCaption, anyFilter, copiedGroups, copyCaption, dayOf, dayOptions, kindNamer, kindOptions, readRun, reviewKeys, reviewLine, runButtons, saveRun, stillToReview, topOptions, whoOptions, kindPicker, withKind, zoomLabel, confirmCategory, confirmedCategory, heldReview, labelBadge, labelledOtherwise, otherwiseLine, passesOtherwise, stampOf, stampTarget, agentLabelledAs } from '../../src/app/search/labelReview';
 
 const v = (...xs: number[]) => Float32Array.from(xs);
 const cat = (id: string, axis: 'subject' | 'setting' | 'form', verdict: 'clutter' | 'keep' | 'neutral', descriptions: string[]): AxisCategory => ({ id, label: id[0]!.toUpperCase() + id.slice(1), kind: kindOf(verdict), axis, verdict, descriptions });
@@ -60,6 +60,24 @@ describe('the label book: every labeller’s latest answers, and the random draw
     expect(after.labellers[YOU]!.drawn).toEqual(['watch']);
     expect(movedKind(after, 'screens', 'screenshots').moved).toEqual({});
     expect(() => movedKind(book, 'screens', 'screens')).toThrow('to itself');
+  });
+
+  it('lists your answers given in a photo opened large since a day, oldest first, with the seconds between them', () => {
+    const at = (minute: number, second: number) => new Date(2026, 11, 4, 16, minute, second).getTime();
+    let book = emptyBook();
+    book = answered(book, YOU, 'till', { verdict: 'clutter', kind: 'receipts' }, 'results', at(10, 4));
+    book = answered(book, YOU, 'tag', { verdict: 'clutter', kind: 'products' }, 'review', at(10, 2));
+    book = answered(book, YOU, 'selfie', { verdict: 'keep', kind: 'people' }, 'changes', at(12, 0));
+    book = answered(book, YOU, 'shot', { verdict: 'clutter', kind: 'screenshots' }, 'random', at(10, 3)); // not in a photo opened large
+    book = answered(book, YOU, 'vague', { verdict: 'clutter', kind: 'products' }, 'results', new Date(2026, 11, 3, 23, 59).getTime()); // the day before
+    book = answered(book, AGENT, 'blur', { verdict: 'keep', kind: 'people' }, 'results', at(10, 5)); // the agent's
+    const listed = viewerAnswerRows(book, YOU, new Date(2026, 11, 4).getTime(), (key) => (key === 'tag' ? ['products'] : []));
+    expect(listed.keys).toEqual(['tag', 'till', 'selfie']);
+    expect(listed.rows).toEqual([
+      { number: 1, at: at(10, 2), gap: null, via: 'review', verdict: 'clutter', kind: 'products', offered: ['products'] },
+      { number: 2, at: at(10, 4), gap: 2, via: 'results', verdict: 'clutter', kind: 'receipts', offered: [] },
+      { number: 3, at: at(12, 0), gap: 116, via: 'changes', verdict: 'keep', kind: 'people', offered: [] },
+    ]);
   });
 
   it('clears an answer, leaving the photo in the random draw; draws each photo once', () => {
@@ -266,6 +284,13 @@ describe('Review labels: answers found again by who, how, where, when and what',
     const nowhere = stampTarget({ verdict: 'none', category: null, reason: '' }, cats);
     expect(stamp('tower', nowhere)).toBeNull();
     expect(stamp('tag', nowhere)).toEqual([{ text: '🗑️ Products', wrongVerdict: true }]);
+    // Results' Neither (2026-12-03): a neutral category's photos are stamped as neither offered nor kept; others by the category.
+    const food = { id: 'food', label: 'Food', axis: 'subject', verdict: 'neutral', descriptions: [] } as unknown as AxisCategory;
+    expect(stampOf(food)).toEqual(nowhere);
+    expect(stampOf(cats[1]!)).toEqual({ id: 'screenshots', verdict: 'clutter' });
+    expect(stamp('call', stampOf(food))).toBeNull();
+    expect(stamp('tag', stampOf(food))).toEqual([{ text: '🗑️ Products', wrongVerdict: true }]);
+    expect(labelledOtherwise(book, ['call', 'tag'], stampOf(food), kinds, () => [], 'verdict')).toEqual(['tag']);
     // The filter: all; only the wrong verdicts; any stamp.
     const keys = ['chat', 'watch', 'tag', 'call', 'odd', 'vague'];
     const offeredOf = (key: string) => offered[key] ?? ['screenshots'];

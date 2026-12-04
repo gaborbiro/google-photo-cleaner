@@ -220,10 +220,21 @@ export interface StampTarget {
 
 /** Where a change leaves a photo ([after], an outcome over [categories]), to stamp its labels against: its category, or none. */
 export function stampTarget(after: Outcome, categories: readonly AxisCategory[]): StampTarget {
-  if (after.verdict === 'none' || after.category === null) return { id: null, verdict: 'keep' };
+  if (after.verdict === 'none' || after.category === null) return NEITHER_STAMP;
   const c = categories[after.category];
   if (!c) throw new Error('A change leaves a photo in a category that isn’t in the list');
-  return { id: c.id, verdict: c.verdict };
+  return stampOf(c);
+}
+
+/** Neither offered nor kept: any Keep fits, Clutter is the other verdict. */
+export const NEITHER_STAMP: StampTarget = { id: null, verdict: 'keep' };
+
+/**
+ * What the labels of a photo in Results' [category] are stamped against: the category, or for a neutral one, whose
+ * photos are neither offered nor kept (2026-12-03), what fits that.
+ */
+export function stampOf(category: AxisCategory): StampTarget {
+  return category.verdict === 'neutral' ? NEITHER_STAMP : { id: category.id, verdict: category.verdict };
 }
 
 /** Whether a photo's stamp ([labelBadge]) passes [filter]. */
@@ -233,7 +244,7 @@ export function passesOtherwise(rows: readonly BadgeRow[] | null, filter: Otherw
 }
 
 /** Of [keys], shown in [category]'s photos, those whose stamp passes [filter] ([passesOtherwise]). */
-export function labelledOtherwise(book: LabelBook, keys: readonly string[], category: { id: string; verdict: Verdict }, kinds: ReadonlySet<string>, offeredOf: (key: string) => readonly string[], filter: OtherwiseFilter): string[] {
+export function labelledOtherwise(book: LabelBook, keys: readonly string[], category: StampTarget,kinds: ReadonlySet<string>, offeredOf: (key: string) => readonly string[], filter: OtherwiseFilter): string[] {
   return keys.filter((k) => passesOtherwise(labelBadge(book, k, category, kinds, offeredOf(k), (id) => id), filter));
 }
 

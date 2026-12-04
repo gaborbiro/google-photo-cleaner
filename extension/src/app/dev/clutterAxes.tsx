@@ -28,6 +28,7 @@ import {
   changesLine,
   clutterIn,
   countAxes,
+  countKey,
   descriptionOverlap,
   groupPairs,
   matchAxes,
@@ -77,8 +78,8 @@ import {
   rewordDescription,
   saveAxisList,
   setAxis,
-  setCheck,
-  draftChecks,
+  setTag,
+  draftTags,
   draftSections,
   verdictChoices,
   setVerdict,
@@ -91,9 +92,9 @@ import {
   type Draft,
   type DraftWeights,
 } from '../search/clutterEdits';
-import { offeredIn, edgeLines, edgeScores, kindGuesses, labelExamples, labelLine, labelParts, labelSample, OTHER_KIND, RANDOM_SAMPLE_SIZE, randomSample, earlierAnswer, isLabelKind, blindSample, blindDrawOf, relabelBlind, rememberBlindDraw, sameBlindDraw, agentSample, faceLabelPhotos, agentLine, bothLabels, isRandomDraw, withoutRandom, kindChoices, moveInGrid, withDuplicates, oneOfEachMoment, copiedLine, SAMPLE_SIZES, scoreLabels, scoresChange, scoresLine, scoresReport, type BlindAnswer, type LabelScorePair, type LabelMode, type Labels, type PhotoLabel } from '../search/clutterLabels';
-import { AGENT, answered, answerOf, buttonAnswer, cleared, drawnAtRandom, emptyBook, labelsOf, movedKind, YOU, type LabelBook, type LabelSource } from '../search/labelBook';
-import { anyFilter, answerCaption, ANSWER_OPTIONS, copiedGroups, copyCaption, dayOptions, DRAWN_OPTIONS, kindNamer, kindOptions, OFFERED_OPTIONS, readRun, reviewKeys, reviewLine, runButtons, saveRun, stillToReview, topOptions, VIA_OPTIONS, whoOptions, kindPicker, withKind, zoomLabel, confirmCategory, confirmedCategory, heldReview, labelBadge, labelledOtherwise, otherwiseLine, passesOtherwise, stampTarget, agentLabelledAs, OTHERWISE_OPTIONS, type BadgeRow, type OtherwiseFilter, type FilterOption, type ReviewFilter, type ReviewRun } from '../search/labelReview';
+import { offeredIn, edgeLines, edgeScores, kindGuesses, labelExamples, labelLine, labelParts, labelSample, OTHER_KIND, RANDOM_SAMPLE_SIZE, randomSample, earlierAnswer, isLabelKind, blindSample, blindDrawOf, relabelBlind, rememberBlindDraw, sameBlindDraw, agentSample, faceLabelPhotos, qualityLabelRows, agentLine, bothLabels, isRandomDraw, withoutRandom, kindChoices, moveInGrid, withDuplicates, oneOfEachMoment, copiedLine, SAMPLE_SIZES, scoreLabels, scoresChange, scoresLine, scoresReport, type BlindAnswer, type LabelScorePair, type LabelMode, type Labels, type PhotoLabel } from '../search/clutterLabels';
+import { AGENT, answered, answerOf, buttonAnswer, cleared, drawnAtRandom, emptyBook, labelsOf, movedKind, viewerAnswerRows, YOU, type LabelBook, type LabelSource } from '../search/labelBook';
+import { anyFilter, answerCaption, ANSWER_OPTIONS, copiedGroups, copyCaption, dayOptions, DRAWN_OPTIONS, kindNamer, kindOptions, OFFERED_OPTIONS, readRun, reviewKeys, reviewLine, runButtons, saveRun, stillToReview, topOptions, VIA_OPTIONS, whoOptions, kindPicker, withKind, zoomLabel, confirmCategory, confirmedCategory, heldReview, labelBadge, labelledOtherwise, otherwiseLine, passesOtherwise, stampTarget, stampOf, NEITHER_STAMP, agentLabelledAs, OTHERWISE_OPTIONS, type BadgeRow, type StampTarget, type OtherwiseFilter, type FilterOption, type ReviewFilter, type ReviewRun } from '../search/labelReview';
 import { LAB_SHEET_MAX, labCategoryLines, labRefusal, labReviewIds, labTarget, readLabRequest, type LabMoveGroup, type LabRequest, type LabResult } from '../search/clutterLab';
 import { matchLibrary, tripRuleRows, withTripRule, withTrips, type TripRuleRow } from '../search/clutterTrips';
 import type { LibraryPhoto } from '../search/searchModel';
@@ -321,7 +322,9 @@ function sideCards(s: BreakdownSide): TitledBreakdown[] {
 function axisCards(row: Float32Array, scored: ScoredAxis[], overlap: Overlap, settings: AxisSettings, exceptions: readonly PairException[], title: string | null, shown: number | 'large' = SIDE_ROWS, faces?: readonly Face[] | null): TitledBreakdown[] {
   const b = axisBreakdown(row, scored, overlap, settings, exceptions, shown, faces);
   // A part's name and its outcome on one line ("Now · Clutter: Products is clutter"); without a name, the outcome alone.
-  return named([{ title: title === null ? b.outcome : `${title} · ${b.outcome}`, breakdown: { heading: '', rows: [], more: null } }, ...b.sides.flatMap(sideCards)], scored);
+  const empty = { heading: '', rows: [], more: null };
+  const tagsLine: TitledBreakdown[] = b.tagsLine === null ? [] : [{ title: b.tagsLine, side: true, joined: true, small: true, breakdown: empty }];
+  return named([{ title: title === null ? b.outcome : `${title} · ${b.outcome}`, breakdown: empty }, ...tagsLine, ...b.sides.flatMap(sideCards)], scored);
 }
 
 /** A photo's breakdown under two lists or settings ([names]), each part said once where they agree ([axisComparison]). */
@@ -340,7 +343,7 @@ function comparedCards(before: BreakdownInput, after: BreakdownInput, names: rea
 /** What a tab of finds needs: the photos to show, and for a clutter category's, what a buff needs to weigh its effect. */
 interface AxisFinds {
   account: string;
-  /** The side the photos were counted on: by subject and setting, or in a check (Screenshots). */
+  /** The side the photos were counted on: by subject and setting, or in a tag (Screenshots). */
   side: Side;
   title: string;
   settingsLine: string;
@@ -519,20 +522,46 @@ const findLabFolder = () => labStore<WritableFolder | undefined>('readonly', (s)
 const LAB_POLL_MS = 3000;
 
 /** A clutter or keep category's photos: samples, and Open all, where a clutter one's can be buffed. */
+/** A counted photo's tile: its caption, its hover card with the scores, and its stamp. */
+function photoTile(p: CategoryPhoto, worked: AxisWorked, scores: Scores, settings: AxisSettings, exceptions: PairException[], badge: BadgeRow[] | null): Tile {
+  const row = scores.rows.get(p.mediaKey);
+  if (!row) throw new Error('A counted photo is missing from the scores');
+  return { mediaKey: p.mediaKey, thumbUrl: worked.photos.get(p.mediaKey)?.thumbUrl ?? null, caption: captionOf(photoCaption(p), worked.scored), breakdowns: () => axisCards(row, scores.scored, scores.overlap, settings, exceptions, null, SIDE_ROWS, facesOf(p.mediaKey)), everything: () => axisCards(row, scores.scored, scores.overlap, settings, exceptions, null, 'large', facesOf(p.mediaKey)), badge };
+}
+
+/**
+ * The photos that come to neither with no side that counts (2026-12-04), all of them, each captioned by its best
+ * subject; with the stamp filter on, only those it lets through ([shown]).
+ */
+function UndecidedCard({ line, photos, shown, worked, scores, settings, exceptions, preview, badgeOf }: {
+  line: string; photos: CategoryPhoto[]; shown: string[] | null; worked: AxisWorked; scores: Scores; settings: AxisSettings; exceptions: PairException[]; preview: Preview;
+  badgeOf: (mediaKey: string, target: StampTarget) => BadgeRow[] | null;
+}) {
+  const [open, setOpen] = useState(false);
+  const listed = useMemo(() => (shown === null ? photos : photos.filter((p) => shown.includes(p.mediaKey))), [photos, shown]);
+  return (
+    <details onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>{line}</summary>
+      {open && (
+        <>
+          <p className="clutter-sample-title">Each by its best subject, the highest scores first</p>
+          <PhotoGrid tiles={listed.map((p) => photoTile(p, worked, scores, settings, exceptions, badgeOf(p.mediaKey, NEITHER_STAMP)))} preview={preview} />
+        </>
+      )}
+    </details>
+  );
+}
+
 function AxisCategoryCard({ count, worked, scores, settings, exceptions, preview, openAll, badgeOf, otherwise }: {
   count: CategoryCount; worked: AxisWorked; scores: Scores; settings: AxisSettings; exceptions: PairException[]; preview: Preview; openAll: () => void;
-  badgeOf: (mediaKey: string, category: AxisCategory) => BadgeRow[] | null;
+  badgeOf: (mediaKey: string, target: StampTarget) => BadgeRow[] | null;
   /** With the filter on, the photos it lets through ([labelledOtherwise]), shown in place of the samples; null with it off. */
   otherwise: { keys: string[]; filter: Exclude<OtherwiseFilter, 'all'> } | null;
 }) {
   const [open, setOpen] = useState(false);
   const otherwisePhotos = useMemo(() => (open && otherwise ? count.trashable.filter((p) => otherwise.keys.includes(p.mediaKey)) : null), [open, otherwise, count]);
   const samples = useMemo(() => (open ? categorySamples(count, SAMPLE) : null), [open, count]);
-  const tile = (p: CategoryPhoto): Tile => {
-    const row = scores.rows.get(p.mediaKey);
-    if (!row) throw new Error('A counted photo is missing from the scores');
-    return { mediaKey: p.mediaKey, thumbUrl: worked.photos.get(p.mediaKey)?.thumbUrl ?? null, caption: captionOf(photoCaption(p), worked.scored), breakdowns: () => axisCards(row, scores.scored, scores.overlap, settings, exceptions, null, SIDE_ROWS, facesOf(p.mediaKey)), everything: () => axisCards(row, scores.scored, scores.overlap, settings, exceptions, null, 'large', facesOf(p.mediaKey)), badge: badgeOf(p.mediaKey, count.category as AxisCategory) };
-  };
+  const tile = (p: CategoryPhoto): Tile => photoTile(p, worked, scores, settings, exceptions, badgeOf(p.mediaKey, stampOf(count.category as AxisCategory)));
   const grid = (title: string, photos: CategoryPhoto[]) =>
     photos.length > 0 && (
       <>
@@ -550,7 +579,7 @@ function AxisCategoryCard({ count, worked, scores, settings, exceptions, preview
           <div className="buttons clutter-show-all">
             <button onClick={openAll}>Open all {count.trashable.length.toLocaleString()} in a new tab</button>            {c.verdict === 'clutter' && (
               <span className="muted small">
-                There, a photo opened large can be buffed out of {c.label}: {c.axis === 'form' ? 'a form of its check that isn’t clutter (Not a screenshot)' : 'a subject or setting that keeps it'} strengthened just enough, shown first for every photo it changes.
+                There, a photo opened large can be buffed out of {c.label}: {c.axis === 'form' ? 'a form of its tag that isn’t clutter (Not a screenshot)' : 'a subject or setting that keeps it'} strengthened just enough, shown first for every photo it changes.
               </span>
             )}
           </div>
@@ -788,7 +817,7 @@ function AxisEditor({ editing, edited, onChange, settings, scoring, problems, wo
   const { draft, weights, exceptions } = editing;
   const [newAxis, setNewAxis] = useState<Axis>('subject');
   const [newVerdict, setNewVerdict] = useState<Verdict>('neutral');
-  const [newCheck, setNewCheck] = useState('');
+  const [newTag, setNewTag] = useState('');
   const [pair, setPair] = useState<PairException>({ subject: '', setting: '', verdict: 'keep' });
   const list = (next: Draft) => onChange({ ...editing, draft: next });
   const weighted = (next: DraftWeights) => onChange({ ...editing, weights: next });
@@ -796,7 +825,7 @@ function AxisEditor({ editing, edited, onChange, settings, scoring, problems, wo
     <select aria-label={label} value={value} onChange={(e) => set(e.target.value as Axis)}>
       <option value="subject">subject</option>
       <option value="setting">setting</option>
-      <option value="form">in a check</option>
+      <option value="form">in a tag</option>
     </select>
   );
   const verdictSelect = (axis: Axis, value: Verdict, label: string, set: (v: Verdict) => void) => (
@@ -806,15 +835,15 @@ function AxisEditor({ editing, edited, onChange, settings, scoring, problems, wo
   );
   const named = (id: string) => draft.find((c) => c.id === id)?.label ?? id;
   const ofAxis = (axis: Axis) => draft.filter((c) => c.axis === axis);
-  const checks = draftChecks(draft);
+  const tags = draftTags(draft);
   return (
     <div className="clutter-editor">
       <Info>Edits count only once saved and applied (the lab measures against what is applied): Save shows what they do, to apply or go back to; Discard drops them.</Info>
       <div className="buttons clutter-clear-weights">
         <button onClick={() => weighted({ categoryWeights: {}, descriptionWeights: {}, margins: {} })}>Reset weights and minimum leads to zero</button>
       </div>
-      <datalist id="clutter-checks">
-        {checks.map((check) => <option key={check} value={check} />)}
+      <datalist id="clutter-tags">
+        {tags.map((tag) => <option key={tag} value={tag} />)}
       </datalist>
       {draftSections(draft, AXIS_HEADINGS).map((section) => (
         <details key={section.key} className="clutter-axis-part">
@@ -826,7 +855,7 @@ function AxisEditor({ editing, edited, onChange, settings, scoring, problems, wo
                 <input type="text" className="clutter-edit-label" aria-label="Category name" value={c.label} onChange={(e) => list(renameCategory(draft, c.id, e.target.value))} />
                 {axisSelect(c.axis, `${c.label} is a`, (a) => list(setAxis(draft, c.id, a)))}
                 {c.axis === 'form' && (
-                  <label className="small">check <CommitField list="clutter-checks" className="clutter-edit-check" label={`${c.label}'s check`} value={c.check ?? ''} onCommit={(text) => list(setCheck(draft, c.id, text))} /></label>
+                  <label className="small">tag <CommitField list="clutter-tags" className="clutter-edit-tag" label={`${c.label}'s tag`} value={c.tag ?? ''} onCommit={(text) => list(setTag(draft, c.id, text))} /></label>
                 )}
                 {verdictSelect(c.axis, c.verdict, `${c.label}'s verdict`, (v) => list(setVerdict(draft, c.id, v)))}
                 <label className="small" title="Without a face the face model finds (and the face vote's checks pass), it drops out for that photo">
@@ -855,10 +884,10 @@ function AxisEditor({ editing, edited, onChange, settings, scoring, problems, wo
         </details>
       ))}
       <div className="clutter-tuning-category">
-        <AddField label="Add" placeholder="a new category's name" onAdd={(label) => list(addAxisCategory(draft, label, newAxis, newVerdict, newCheck))}>
+        <AddField label="Add" placeholder="a new category's name" onAdd={(label) => list(addAxisCategory(draft, label, newAxis, newVerdict, newTag))}>
           {axisSelect(newAxis, 'The new one is a', setNewAxis)}
           {verdictSelect(newAxis, newVerdict, "The new one's verdict", setNewVerdict)}
-          {newAxis === 'form' && <input type="text" list="clutter-checks" className="clutter-edit-check" aria-label="The new one's check" placeholder="its check" value={newCheck} onChange={(e) => setNewCheck(e.target.value)} />}
+          {newAxis === 'form' && <input type="text" list="clutter-tags" className="clutter-edit-tag" aria-label="The new one's tag" placeholder="its tag" value={newTag} onChange={(e) => setNewTag(e.target.value)} />}
         </AddField>
       </div>
       <details className="clutter-axis-part">
@@ -1647,6 +1676,28 @@ export function AxesPage() {
       await writeFile(out, 'face-labels.json', JSON.stringify(rows));
       notes.push(`Looked for faces in ${chosen.length} labelled photos: found some in ${rows.filter((r) => r.faces > 0).length}.`);
     }
+    // The scan's quality numbers beside the labels (2026-12-04): whether they tell accidental shots from intended photos.
+    // By number, no keys; kept as a draw "<id>-quality", to open or zoom on one.
+    if (request.qualityLabels) {
+      const quality = new Map([...worked.photos].map(([k, p]) => [k, p.quality]));
+      const listed = qualityLabelRows(afterMatches, target.list.categories, target.list.exceptions, photos, sheetLabels, quality, request.id);
+      localStorage.setItem(BLIND_DRAWS_KEY, rememberBlindDraw(localStorage.getItem(BLIND_DRAWS_KEY), `${request.id}-quality`, listed.keys));
+      await writeFile(out, 'quality-labels.json', JSON.stringify(listed.rows));
+      notes.push(`Listed ${listed.rows.length} labelled photos with their quality numbers (quality-labels.json).`);
+    }
+    // Your answers given in a photo opened large, with the time between them (2026-12-04): ← and → also stepped a
+    // focused category box and saved it. By number, no keys; kept as a draw "<id>-answers", to open or zoom on one.
+    if (request.answerTimes !== null) {
+      if (!labelBook) return refuse(['"answerTimes": the labels kept can’t be read']);
+      const byKey = new Map(afterMatches.map((m) => [m.mediaKey, m]));
+      const listed = viewerAnswerRows(labelBook, YOU, request.answerTimes, (key) => {
+        const m = byKey.get(key);
+        return m ? offeredIn(m, target.list.categories, target.list.exceptions) : [];
+      });
+      localStorage.setItem(BLIND_DRAWS_KEY, rememberBlindDraw(localStorage.getItem(BLIND_DRAWS_KEY), `${request.id}-answers`, listed.keys));
+      await writeFile(out, 'answers.json', JSON.stringify(listed.rows));
+      notes.push(`Listed ${listed.rows.length} of your answers given in a photo opened large (answers.json).`);
+    }
     if (request.moveKind) {
       const { from, to } = request.moveKind;
       const target = inUse.find((c) => c.id === to);
@@ -1959,14 +2010,19 @@ export function AxesPage() {
   }, [matchByKey, inUse, list.exceptions]);
   // Results' stamps and their filter (2026-12-02): each category's photos labelled otherwise, in place of its samples;
   // categories with none hidden.
-  const badgeOf = useCallback((key: string, category: AxisCategory) => labelBadge(book, key, category, kindIds, offeredOf(key), kindName), [book, kindIds, offeredOf, kindName]);
+  const badgeOf = useCallback((key: string, target: StampTarget) => labelBadge(book, key, target, kindIds, offeredOf(key), kindName), [book, kindIds, offeredOf, kindName]);
   const [otherwiseFilter, setOtherwiseFilter] = useState<OtherwiseFilter>('all');
   const otherwiseIn = useMemo(() => {
     if (otherwiseFilter === 'all' || !counts) return new Map<string, { keys: string[]; filter: Exclude<OtherwiseFilter, 'all'> }>();
     const filter = otherwiseFilter;
-    return new Map([...counts.forms, ...counts.clutter, ...counts.keepers].map((c) => [c.category.id, { keys: labelledOtherwise(book, c.trashable.map((p) => p.mediaKey), c.category as AxisCategory, kindIds, offeredOf, filter), filter }]));
+    return new Map([...counts.forms, ...counts.clutter, ...counts.keepers, ...counts.neither].map((c) => [countKey(c), { keys: labelledOtherwise(book, c.trashable.map((p) => p.mediaKey), stampOf(c.category as AxisCategory), kindIds, offeredOf, filter), filter }]));
   }, [otherwiseFilter, counts, book, kindIds, offeredOf]);
-  const shownWithFilter = (c: CategoryCount) => otherwiseFilter === 'all' || (otherwiseIn.get(c.category.id)?.keys.length ?? 0) > 0;
+  // The photos with no side that counts, with the filter on: those it lets through, stamped as neither offered nor kept.
+  const undecidedShown = useMemo(
+    () => (otherwiseFilter === 'all' || !counts ? null : labelledOtherwise(book, counts.undecidedPhotos.map((p) => p.mediaKey), NEITHER_STAMP, kindIds, offeredOf, otherwiseFilter)),
+    [otherwiseFilter, counts, book, kindIds, offeredOf],
+  );
+  const shownWithFilter = (c: CategoryCount) => otherwiseFilter === 'all' || (otherwiseIn.get(countKey(c))?.keys.length ?? 0) > 0;
   const zoomLabelling = useCallback((via: LabelSource): ZoomLabelling => ({
     label: (key) => zoomLabel(book, key, seen[key]?.copied ? seen[key] : undefined, kindName),
     onAnswer: (key, verdict) => changeBook((b) => answered(b, YOU, key, buttonAnswer(answerOf(b, YOU, key), verdict), via, Date.now())),
@@ -2055,8 +2111,8 @@ export function AxesPage() {
             minimum lead uses its side’s.
             <br />
             <br />
-            Checks are different. Checks at the moment focus on the form of the photo and measure it against a baseline. For example, Accidental shots against
-            Intended photos. Within each check, the winner is found the same way (minimum confidence, minimum lead), but a check takes no part in the order above:
+            Tags are different. Tags at the moment focus on the form of the photo and measure it against a baseline. For example, Accidental shots against
+            Intended photos. Within each tag, the winner is found the same way (minimum confidence, minimum lead), but a tag takes no part in the order above:
             its clutter category offers the photo for trashing on its own, as a suggestion of its own, even when the subject or setting keeps it. This is in order to
             allow the user to decide separately what to do about screenshots/accidental shots.
             <br />
@@ -2067,7 +2123,7 @@ export function AxesPage() {
               <li>Not offered is the default: clutter has to win outright on a side. A tie, a winner without a say, or a neutral winner leaves the photo alone.</li>
               <li>Neutral works against clutter: a neutral close behind stops clutter counting, and a photo nothing claims isn’t offered.</li>
               <li>The “Keepers close behind keep it” setting as well as trip detection and face detection, when on, only ever help keepers.</li>
-              <li>Two things go the other way: checks offer a photo even when it is kept, and exceptions can make a pair clutter even in a keep setting.</li>
+              <li>Two things go the other way: tags offer a photo even when it is kept, and exceptions can make a pair clutter even in a keep setting.</li>
             </ul>
             <br />
             <br />
@@ -2141,7 +2197,7 @@ export function AxesPage() {
                 <tbody>
                   {(inUse.some((c) => c.axis === 'form') ? (['subject', 'setting', 'form'] as const) : (['subject', 'setting'] as const)).map((axis) => (
                     <tr key={axis}>
-                      <th>{axis === 'subject' ? 'Subject' : axis === 'setting' ? 'Setting' : 'Checks'}</th>
+                      <th>{axis === 'subject' ? 'Subject' : axis === 'setting' ? 'Setting' : 'Tags'}</th>
                       {(['minScore', 'margin'] as const).map((key) => (
                         <td key={key}>
                           {number(cardSettings[axis][key], (x) => setSettings((s) => ({ ...s, [axis]: { ...s[axis], [key]: x } })), cardScoring === 'raw' ? (key === 'margin' ? 0.002 : 0.005) : 0.05, `${axis} ${key === 'margin' ? 'minimum lead' : 'minimum confidence'}`)}
@@ -2339,16 +2395,24 @@ export function AxesPage() {
           <ZoomLabellingContext.Provider value={resultsLabelling}>
           <details className="clutter-results-part">
           <summary>To suggest for the trash</summary>
-          {counts.forms.length > 0 && <Info>By check, each a system of its own: a photo here may also be in another check, in a suggestion below, or kept by subjects and settings.</Info>}
-          {counts.forms.filter(shownWithFilter).map((c) => <AxisCategoryCard key={c.category.id} count={c} worked={worked} scores={scores} settings={settings} exceptions={list.exceptions} preview={preview} openAll={() => openAll(c)} badgeOf={badgeOf} otherwise={otherwiseIn.get(c.category.id) ?? null} />)}
+          {counts.forms.length > 0 && <Info>By tag, each a system of its own: a photo here may also be in another tag, in a suggestion below, or kept by subjects and settings.</Info>}
+          {counts.forms.filter(shownWithFilter).map((c) => <AxisCategoryCard key={countKey(c)} count={c} worked={worked} scores={scores} settings={settings} exceptions={list.exceptions} preview={preview} openAll={() => openAll(c)} badgeOf={badgeOf} otherwise={otherwiseIn.get(countKey(c)) ?? null} />)}
           {suggested.length === 0 && <p className="muted">None by subject and setting with these settings.</p>}
-          {suggested.filter(shownWithFilter).map((c) => <AxisCategoryCard key={c.category.id} count={c} worked={worked} scores={scores} settings={settings} exceptions={list.exceptions} preview={preview} openAll={() => openAll(c)} badgeOf={badgeOf} otherwise={otherwiseIn.get(c.category.id) ?? null} />)}
+          {suggested.filter(shownWithFilter).map((c) => <AxisCategoryCard key={countKey(c)} count={c} worked={worked} scores={scores} settings={settings} exceptions={list.exceptions} preview={preview} openAll={() => openAll(c)} badgeOf={badgeOf} otherwise={otherwiseIn.get(countKey(c)) ?? null} />)}
           {tooFew.length > 0 && <p className="muted small">Too few to suggest: {tooFew.map(countLine).join(' · ')}</p>}
           </details>
           <details className="clutter-results-part">
           <summary>Kept</summary>
           <Info>The photos each keep subject or setting keeps. A clutter photo here is one a keeper took away; check these hold the photos that should not be offered for the trash.</Info>
-          {counts.keepers.filter(shownWithFilter).map((c) => <AxisCategoryCard key={c.category.id} count={c} worked={worked} scores={scores} settings={settings} exceptions={list.exceptions} preview={preview} openAll={() => openAll(c)} badgeOf={badgeOf} otherwise={otherwiseIn.get(c.category.id) ?? null} />)}
+          {counts.keepers.filter(shownWithFilter).map((c) => <AxisCategoryCard key={countKey(c)} count={c} worked={worked} scores={scores} settings={settings} exceptions={list.exceptions} preview={preview} openAll={() => openAll(c)} badgeOf={badgeOf} otherwise={otherwiseIn.get(countKey(c)) ?? null} />)}
+          </details>
+          <details className="clutter-results-part">
+          <summary>Neither</summary>
+          <Info>The photos neither offered for the trash nor kept, under the neutral subject or setting that decided them (the subject’s first). Nothing here is offered; a clutter label is clutter missed.</Info>
+          {counts.neither.filter(shownWithFilter).map((c) => <AxisCategoryCard key={countKey(c)} count={c} worked={worked} scores={scores} settings={settings} exceptions={list.exceptions} preview={preview} openAll={() => openAll(c)} badgeOf={badgeOf} otherwise={otherwiseIn.get(countKey(c)) ?? null} />)}
+          {counts.undecided !== null && (undecidedShown === null || undecidedShown.length > 0) && (
+            <UndecidedCard line={counts.undecided} photos={counts.undecidedPhotos} shown={undecidedShown} worked={worked} scores={scores} settings={settings} exceptions={list.exceptions} preview={preview} badgeOf={badgeOf} />
+          )}
           </details>
           </ZoomLabellingContext.Provider>
           {pairs.length > 0 && (

@@ -11,9 +11,9 @@
 // A third side, FORM, says what kind of image it is (Screenshots, against Not a screenshot), apart from
 // what it shows: it doesn't touch keep or clutter, and a form that is clutter is a suggestion of its own,
 // so a screenshot of a receipt is in Screenshots and in Receipts (2026-11-20: "a phone screenshot", as a
-// setting, made a friend holding a phone at a bar clutter). Forms are in CHECKS (2026-11-25): each check is a
-// competition of its own (Screenshots against Not a screenshot), so a photo can be in two checks, and a
-// counterweight holds back its own check only.
+// setting, made a friend holding a phone at a bar clutter). Forms are in TAGS (2026-11-25): each tag is a
+// competition of its own (Screenshots against Not a screenshot), so a photo can be in two tags, and a
+// counterweight holds back its own tag only.
 // Decided 2026-11-20; see docs/cleanup-roadmap.md.
 // 2026-11-21: scores raw or evened out (each scoring with its own settings); pooling, where descriptions
 // that rise and fall together across the library share one vote ([Overlap]). (A floor, where clutter had to score
@@ -45,7 +45,7 @@ import type { Face } from '../ai/faces';
 import { FACE_DESCRIPTION, FACE_VOTE_OFF, facedOf, faceNote, faceVoteProblem, type FaceVote } from './clutterFaces';
 
 export type Axis = 'subject' | 'setting' | 'form';
-/** The two sides whose verdicts decide keep or clutter; forms are decided in their checks ([checkOutcome]). */
+/** The two sides whose verdicts decide keep or clutter; forms are decided in their tags ([tagOutcome]). */
 export type ContentAxis = 'subject' | 'setting';
 export type Verdict = 'clutter' | 'keep' | 'neutral';
 
@@ -54,11 +54,11 @@ export interface AxisCategory extends Category {
   axis: Axis;
   verdict: Verdict;
   /**
-   * A form's check: the forms of one check compete among themselves only, apart from subjects, settings and
-   * other checks (2026-11-25: a photo can be a screenshot and an accidental shot; Not a screenshot holds
-   * back Screenshots only). Missing on a form kept before checks existed: [DEFAULT_CHECK]. Only on forms.
+   * A form's tag: the forms of one tag compete among themselves only, apart from subjects, settings and
+   * other tags (2026-11-25: a photo can be a screenshot and an accidental shot; Not a screenshot holds
+   * back Screenshots only). Missing on a form kept before tags existed: [DEFAULT_TAG]. Only on forms.
    */
-  check?: string;
+  tag?: string;
   /**
    * Whether it counts only with a face in the photo (2026-11-29: People, Children): without a face the face model
    * finds and the face vote's checks pass ([faceStrength]), it drops out of its side for that photo, as if it weren't
@@ -67,25 +67,25 @@ export interface AxisCategory extends Category {
   needsFace?: true;
 }
 
-/** The check of a form saved before checks existed: they all competed in one, as they do in it. */
-export const DEFAULT_CHECK = 'Form';
+/** The tag of a form saved before tags existed: they all competed in one, as they do in it. */
+export const DEFAULT_TAG = 'Form';
 
-/** The check a form belongs to. */
-export function checkOf(category: AxisCategory): string {
-  if (category.axis !== 'form') throw new Error(`${category.label} is a ${category.axis}, not in a check`);
-  return category.check ?? DEFAULT_CHECK;
+/** The tag a form belongs to. */
+export function tagOf(category: AxisCategory): string {
+  if (category.axis !== 'form') throw new Error(`${category.label} is a ${category.axis}, not in a tag`);
+  return category.tag ?? DEFAULT_TAG;
 }
 
-/** The checks of [categories], in the order their first form comes. */
-export function checksOf(categories: readonly AxisCategory[]): string[] {
-  return [...new Set(categories.filter((c) => c.axis === 'form').map(checkOf))];
+/** The tags of [categories], in the order their first form comes. */
+export function tagsOf(categories: readonly AxisCategory[]): string[] {
+  return [...new Set(categories.filter((c) => c.axis === 'form').map(tagOf))];
 }
 
-/** Where a photo's outcome is decided: by subject and setting ('content'), or in one check. */
-export type Side = 'content' | { check: string };
+/** Where a photo's outcome is decided: by subject and setting ('content'), or in one tag. */
+export type Side = 'content' | { tag: string };
 
 /** The side [category]'s photos are decided on. */
-export const sideOf = (category: AxisCategory): Side => (category.axis === 'form' ? { check: checkOf(category) } : 'content');
+export const sideOf = (category: AxisCategory): Side => (category.axis === 'form' ? { tag: tagOf(category) } : 'content');
 
 /** An exception to the rule for one exact pair: this subject in this setting is clutter, or kept. */
 export interface PairException {
@@ -106,7 +106,7 @@ const subject = (id: string, label: string, verdict: Verdict, descriptions: stri
 /** [category], counting only with a face in the photo ([AxisCategory.needsFace]). */
 const needsFace = (category: AxisCategory): AxisCategory => ({ ...category, needsFace: true });
 const setting = (id: string, label: string, verdict: Verdict, descriptions: string[]): AxisCategory => ({ id, label, kind: kindOf(verdict), axis: 'setting', verdict, descriptions });
-const form = (check: string, id: string, label: string, verdict: Verdict, descriptions: string[]): AxisCategory => ({ id, label, kind: kindOf(verdict), axis: 'form', verdict, descriptions, check });
+const form = (tag: string, id: string, label: string, verdict: Verdict, descriptions: string[]): AxisCategory => ({ id, label, kind: kindOf(verdict), axis: 'form', verdict, descriptions, tag });
 
 /**
  * The shipped list (2026-11-21, reviewed for coverage of everyday life and photography). Clutter is
@@ -126,7 +126,7 @@ const form = (check: string, id: string, label: string, verdict: Verdict, descri
  */
 export const AXIS_LIST: AxisList = {
   categories: [
-    // Screen photos, a subject until 2026-12-02 (lab ss2): its descriptions are in the Screenshots check, where it
+    // Screen photos, a subject until 2026-12-02 (lab ss2): its descriptions are in the Screenshots tag, where it
     // offered 6 fewer keepers and its failing edge went with it.
     subject('receipts', 'Receipts and invoices', 'clutter', ['a receipt', 'a long till receipt', 'an invoice', 'a bill', 'a delivery note or packing slip']),
     subject('documents', 'Documents and forms', 'clutter', ['a printed letter', 'a form', 'a contract', 'a page of printed text', 'a document']),
@@ -372,23 +372,23 @@ export interface AxisSettings {
   removed: RemovedDirection[];
   /** The face vote ([FaceVote], clutterFaces.ts): a face as one more description of People; raw scores only. */
   faces: FaceVote;
-  /** What stops each check (by its name, e.g. "Screenshots") from offering a photo ([CheckStopper]); a check not named offers on its own. */
-  checkStoppers: Record<string, CheckStopper>;
+  /** What stops each tag (by its name, e.g. "Screenshots") from offering a photo ([TagStopper]); a tag not named offers on its own. */
+  tagStoppers: Record<string, TagStopper>;
 }
 
 /**
- * What keeps a photo out of a check (2026-12-01, a trial): a keep category among [keepers] (ids) that keeps the photo on
+ * What keeps a photo out of a tag (2026-12-01, a trial): a keep category among [keepers] (ids) that keeps the photo on
  * its subject or setting ([AxisPick.keeper]), or with [face], a face that counts ([AxisMatch.faced]) unless the best
  * subject is one the face vote doesn't count against ([FaceVote.notAgainst]: an ID card's face). Every keeper stopping
  * Screenshots gutted it (2026-11-30): to the model nearly every screenshot is "a person holding a phone", so People
  * would stop it through a face only.
  */
-export interface CheckStopper {
+export interface TagStopper {
   keepers: string[];
   face: boolean;
 }
 
-/** [CheckPick.stoppedBy] when a face stopped the check. */
+/** [TagPick.stoppedBy] when a face stopped the tag. */
 export const FACE_STOP = 'face';
 
 /**
@@ -463,8 +463,8 @@ export const POOLED_MAX = 20;
  * run larger; for them a minimum score of 0 means at least the description's average.
  */
 export const PLAIN_AXIS_SETTINGS: Record<Scoring, AxisSettings> = {
-  raw: { subject: { minScore: 0, margin: 0.02 }, setting: { minScore: 0, margin: 0.02 }, form: { minScore: 0, margin: 0.02 }, margins: {}, categoryWeights: {}, descriptionWeights: {}, pooling: 0, pooledVotes: POOLED, pooledRuns: false, poolApart: false, poolKeepers: true, keepersCloseBehind: true, trips: STARTING_TRIP_SETTINGS, tripRules: {}, removed: [], faces: FACE_VOTE_OFF, checkStoppers: {} },
-  evened: { subject: { minScore: 0, margin: 0.3 }, setting: { minScore: 0, margin: 0.3 }, form: { minScore: 0, margin: 0.3 }, margins: {}, categoryWeights: {}, descriptionWeights: {}, pooling: 0, pooledVotes: POOLED, pooledRuns: false, poolApart: false, poolKeepers: true, keepersCloseBehind: true, trips: STARTING_TRIP_SETTINGS, tripRules: {}, removed: [], faces: FACE_VOTE_OFF, checkStoppers: {} },
+  raw: { subject: { minScore: 0, margin: 0.02 }, setting: { minScore: 0, margin: 0.02 }, form: { minScore: 0, margin: 0.02 }, margins: {}, categoryWeights: {}, descriptionWeights: {}, pooling: 0, pooledVotes: POOLED, pooledRuns: false, poolApart: false, poolKeepers: true, keepersCloseBehind: true, trips: STARTING_TRIP_SETTINGS, tripRules: {}, removed: [], faces: FACE_VOTE_OFF, tagStoppers: {} },
+  evened: { subject: { minScore: 0, margin: 0.3 }, setting: { minScore: 0, margin: 0.3 }, form: { minScore: 0, margin: 0.3 }, margins: {}, categoryWeights: {}, descriptionWeights: {}, pooling: 0, pooledVotes: POOLED, pooledRuns: false, poolApart: false, poolKeepers: true, keepersCloseBehind: true, trips: STARTING_TRIP_SETTINGS, tripRules: {}, removed: [], faces: FACE_VOTE_OFF, tagStoppers: {} },
 };
 
 /** What the page starts with: the plain settings, raw ones tuned with the shipped list ([AXIS_LIST]), whose ids and descriptions they name. */
@@ -498,7 +498,7 @@ export const STARTING_AXIS_SETTINGS: Record<Scoring, AxisSettings> = {
     tripRules: STARTING_TRIP_RULES.raw,
     removed: [],
     faces: FACE_VOTE_OFF,
-    checkStoppers: {},
+    tagStoppers: {},
   },
   // Not in use (raw is): as left on the developer page (2026-11-26), for whoever tries evened-out scores next.
   evened: { ...PLAIN_AXIS_SETTINGS.evened, margins: { products: 0.1 }, pooling: 0.3, tripRules: STARTING_TRIP_RULES.evened },
@@ -686,15 +686,15 @@ export interface AxisMatch {
   mediaKey: string;
   subject: AxisPick;
   setting: AxisPick;
-  /** One per check ([checksOf]), in its order: its best form against its forms of another verdict. */
-  checks: CheckPick[];
+  /** One per tag ([tagsOf]), in its order: its best form against its forms of another verdict. */
+  tags: TagPick[];
   /** Whether it has a face that counts (null: the face model hasn't looked); without one, categories that need a face are left out. */
   faced: boolean | null;
 }
 
-export interface CheckPick extends AxisPick {
-  check: string;
-  /** What kept the photo out of this check ([CheckStopper]): a keep category's id, or [FACE_STOP]; null when nothing did. */
+export interface TagPick extends AxisPick {
+  tag: string;
+  /** What kept the photo out of this tag ([TagStopper]): a keep category's id, or [FACE_STOP]; null when nothing did. */
   stoppedBy: string | null;
 }
 
@@ -714,9 +714,9 @@ export function matchAxes(mediaKey: string, given: Float32Array, scored: ScoredA
   const places = (categories: number[]) => categories.flatMap((k) => scored[k]!.vectors.map((_, i) => starts[k]! + i));
   // Strictly higher: on a tie the earlier category wins.
   const highest = (among: number[]) => among.reduce<number | null>((b, i) => (b === null || scores[i]!.score > scores[b]!.score ? i : b), null);
-  const pick = (axis: SideAxis, check: string | null = null): AxisPick | null => {
+  const pick = (axis: SideAxis, tag: string | null = null): AxisPick | null => {
     // A category that needs a face drops out without one, as if it weren't in the list (2026-11-29).
-    const on = scored.map((_, i) => i).filter((i) => scored[i]!.category.axis === axis && (check === null || checkOf(scored[i]!.category) === check) && !(faced === false && scored[i]!.category.needsFace));
+    const on = scored.map((_, i) => i).filter((i) => scored[i]!.category.axis === axis && (tag === null || tagOf(scored[i]!.category) === tag) && !(faced === false && scored[i]!.category.needsFace));
     if (on.length === 0) return null;
     const best = highest(on)!;
     const { score, description } = scores[best]!;
@@ -763,8 +763,8 @@ export function matchAxes(mediaKey: string, given: Float32Array, scored: ScoredA
   const subjectPick = pick('subject');
   const settingPick = pick('setting');
   if (!subjectPick || !settingPick) throw new Error(`Matching needs at least one ${subjectPick ? 'setting' : 'subject'} category`);
-  const stoppedBy = (check: string): string | null => {
-    const stopper = settings.checkStoppers[check];
+  const stoppedBy = (tag: string): string | null => {
+    const stopper = settings.tagStoppers[tag];
     if (!stopper) return null;
     for (const p of [subjectPick, settingPick]) {
       const id = p.keeper === null ? null : scored[p.keeper.index]!.category.id;
@@ -772,8 +772,8 @@ export function matchAxes(mediaKey: string, given: Float32Array, scored: ScoredA
     }
     return stopper.face && faced === true && !settings.faces.notAgainst.includes(scored[subjectPick.best]!.category.id) ? FACE_STOP : null;
   };
-  const checks = checksOf(scored.map((s) => s.category)).map((check): CheckPick => ({ ...pick('form', check)!, check, stoppedBy: stoppedBy(check) }));
-  return { mediaKey, subject: subjectPick, setting: settingPick, checks, faced };
+  const tags = tagsOf(scored.map((s) => s.category)).map((tag): TagPick => ({ ...pick('form', tag)!, tag, stoppedBy: stoppedBy(tag) }));
+  return { mediaKey, subject: subjectPick, setting: settingPick, tags, faced };
 }
 
 /** What a photo comes to: clutter (in [category], the one that made it so), kept (by [category]), or neither. */
@@ -798,7 +798,7 @@ export function axisOutcome(match: AxisMatch, categories: readonly AxisCategory[
     const exception = exceptions.find((e) => e.subject === subjectCategory.id && e.setting === settingCategory.id);
     if (exception) {
       const reason = `Exception: ${subjectCategory.label} in ${settingCategory.label}`;
-      return exception.verdict === 'keep' ? { verdict: 'keep', category: s.best, reason } : { verdict: 'clutter', category: subjectCategory.verdict === 'clutter' || settingCategory.verdict !== 'clutter' ? s.best : t.best, reason };
+      return exception.verdict === 'keep' ? { verdict: 'keep', category: s.best, reason } : { verdict: 'clutter', category: exceptionOffersBy(subjectCategory, settingCategory) === 'subject' ? s.best : t.best, reason };
     }
   }
   for (const pick of [s, t]) {
@@ -809,55 +809,101 @@ export function axisOutcome(match: AxisMatch, categories: readonly AxisCategory[
   return { verdict: 'none', category: null, reason: 'nothing that counts says clutter' };
 }
 
+/**
+ * The side a clutter exception for [subject] in [setting] offers its photos under: the clutter one, the
+ * subject's first; the subject when neither is clutter (People in Shops: offered as People).
+ */
+function exceptionOffersBy(subject: AxisCategory, setting: AxisCategory): ContentAxis {
+  return subject.verdict === 'clutter' || setting.verdict !== 'clutter' ? 'subject' : 'setting';
+}
+
+/**
+ * Every category that can offer a photo, in the list's order: the clutter ones, and those a clutter exception
+ * offers under ([exceptionOffersBy]) though they aren't clutter themselves.
+ */
+export function offeringCategories(categories: readonly AxisCategory[], exceptions: readonly PairException[]): AxisCategory[] {
+  const byId = new Map(categories.map((c) => [c.id, c]));
+  const viaExceptions = new Set(
+    exceptions.flatMap((e) => {
+      const [subject, setting] = [byId.get(e.subject), byId.get(e.setting)];
+      if (e.verdict !== 'clutter' || !subject || !setting) return [];
+      return [exceptionOffersBy(subject, setting) === 'subject' ? subject.id : setting.id];
+    }),
+  );
+  return categories.filter((c) => c.verdict === 'clutter' || viaExceptions.has(c.id));
+}
+
+/**
+ * [category], not clutter itself, as the clutter suggestion of the photos a clutter exception offers under it
+ * ([exceptionOffersBy]): the same id, so labels of its kind and the lab name it as before.
+ */
+function byException(category: AxisCategory): AxisCategory {
+  return { ...category, label: `${category.label} (by an exception)`, verdict: 'clutter', kind: kindOf('clutter') };
+}
+
+/** What tells a count apart from the rest of [countAxes]': its category's id, and its verdict (People keeps, and People by an exception). */
+export function countKey(count: CategoryCount): string {
+  return `${(count.category as AxisCategory).verdict} ${count.category.id}`;
+}
+
 /** The pick of [match] on [category]'s axis. */
 function pickOf(match: AxisMatch, categories: readonly AxisCategory[], category: number): AxisPick {
   const axis = categories[category]!.axis;
-  const pick = axis === 'form' ? match.checks.find((c) => c.check === checkOf(categories[category]!)) : match[axis];
+  const pick = axis === 'form' ? match.tags.find((c) => c.tag === tagOf(categories[category]!)) : match[axis];
   if (!pick) throw new Error(`The photo has no ${categories[category]!.axis} to measure ${categories[category]!.label} by`);
   return pick;
 }
 
 /**
- * What a photo comes to in [check], on its own: clutter (a suggestion of its own) when the check's best form
- * counts (clearly ahead of every form of the check of another verdict) and is clutter; otherwise none, with
- * [Outcome.category] the best form, to name it, or null when the list has no such check. Keepers don't stop it (a
+ * What a photo comes to in [tag], on its own: clutter (a suggestion of its own) when the tag's best form
+ * counts (clearly ahead of every form of the tag of another verdict) and is clutter; otherwise none, with
+ * [Outcome.category] the best form, to name it, or null when the list has no such tag. Keepers don't stop it (a
  * switch for that, 2026-11-28, was removed 2026-11-30: off, it gutted Screenshots).
  */
-export function checkOutcome(match: AxisMatch, categories: readonly AxisCategory[], check: string): Outcome {
-  const f = match.checks.find((c) => c.check === check);
-  if (!f) return { verdict: 'none', category: null, reason: `no ${check} check in the list` };
+export function tagOutcome(match: AxisMatch, categories: readonly AxisCategory[], tag: string): Outcome {
+  const f = match.tags.find((c) => c.tag === tag);
+  if (!f) return { verdict: 'none', category: null, reason: `no ${tag} tag in the list` };
   const label = categories[f.best]!.label;
   if (f.counts && categories[f.best]!.verdict === 'clutter' && f.stoppedBy !== null) {
     const by = f.stoppedBy === FACE_STOP ? 'a face' : categories.find((c) => c.id === f.stoppedBy)?.label;
-    if (by === undefined) throw new Error(`${f.stoppedBy}, which stopped ${check}, isn't in the list`);
+    if (by === undefined) throw new Error(`${f.stoppedBy}, which stopped ${tag}, isn't in the list`);
     return { verdict: 'none', category: f.best, reason: `${label}, stopped by ${by}` };
   }
   if (f.counts && categories[f.best]!.verdict === 'clutter') return { verdict: 'clutter', category: f.best, reason: `${label} is clutter` };
   return { verdict: 'none', category: f.best, reason: f.counts ? label : `${label}, too close` };
 }
 
-/** What the photo comes to in each check, in their order. */
-export function checkOutcomes(match: AxisMatch, categories: readonly AxisCategory[]): Outcome[] {
-  return match.checks.map((c) => checkOutcome(match, categories, c.check));
+/** What the photo comes to in each tag, in their order. */
+export function tagOutcomes(match: AxisMatch, categories: readonly AxisCategory[]): Outcome[] {
+  return match.tags.map((c) => tagOutcome(match, categories, c.tag));
 }
 
 /** The outcome of [match] on [side]. */
 export function sideOutcome(match: AxisMatch, categories: readonly AxisCategory[], exceptions: readonly PairException[], side: Side): Outcome {
-  return side === 'content' ? axisOutcome(match, categories, exceptions) : checkOutcome(match, categories, side.check);
+  return side === 'content' ? axisOutcome(match, categories, exceptions) : tagOutcome(match, categories, side.tag);
 }
 
-/** The outcome that decides whether [category] has a photo: its check for a form, otherwise the subject-and-setting rule. */
+/** The outcome that decides whether [category] has a photo: its tag for a form, otherwise the subject-and-setting rule. */
 function outcomeFor(match: AxisMatch, categories: readonly AxisCategory[], exceptions: readonly PairException[], category: number): Outcome {
   return sideOutcome(match, categories, exceptions, sideOf(categories[category]!));
 }
 
 export interface AxisCounts {
-  /** Clutter subjects and settings, each with the photos it makes clutter, largest first. */
+  /** Clutter subjects and settings, each with the photos it makes clutter, largest first; with them, those only a clutter exception makes offer ([countAxes]). */
   clutter: CategoryCount[];
-  /** Clutter forms (Screenshots), each with its photos, largest first: each check's suggestions of their own, a photo also in one above or in another check. */
+  /** Clutter forms (Screenshots), each with its photos, largest first: each tag's suggestions of their own, a photo also in one above or in another tag. */
   forms: CategoryCount[];
   /** Keep categories, each with the photos it keeps, largest first. */
   keepers: CategoryCount[];
+  /**
+   * Neutral subjects and settings, each with the photos it leaves neither offered nor kept, largest first: the
+   * photo's subject when it is neutral and counts, otherwise its setting when that is (2026-12-03).
+   */
+  neither: CategoryCount[];
+  /** The photos that come to neither with no neutral side that counts: "12 photos with neither a subject nor a setting that counts"; null when none. */
+  undecided: string | null;
+  /** Those of them that may be trashed, each as its best subject scored it, best first (2026-12-04). */
+  undecidedPhotos: CategoryPhoto[];
   /** "Clutter 3,600 (21%) · kept 9,915 (57%) · neither 3,771 (22%)". */
   totals: string;
   photos: number;
@@ -866,30 +912,42 @@ export interface AxisCounts {
 /**
  * Each photo counted once: for the clutter category that makes it clutter, or the keep category that
  * keeps it. [CategoryCount.justMissed] of a clutter category: photos it is the best of its axis for but
- * too close to count, which would be clutter there if it counted, largest lead first.
+ * too close to count, which would be clutter there if it counted, largest lead first. A photo a clutter
+ * exception offers under a side that isn't clutter is counted apart from that side's own, as a clutter
+ * suggestion of its own ([byException], 2026-12-04: they were listed among the photos People keeps).
  */
 export function countAxes(matches: AxisMatch[], categories: readonly AxisCategory[], exceptions: readonly PairException[], photos: Map<string, ClutterPhoto>, settings: AxisSettings): AxisCounts {
-  const counts = categories.map((category): CategoryCount => ({ category, trashable: [], protectedOrUnknown: 0, approved: 0, closeCalls: 0, justMissed: [] }));
-  let [clutter, kept, neither, screenshots] = [0, 0, 0, 0];
+  const empty = (category: AxisCategory): CategoryCount => ({ category, trashable: [], protectedOrUnknown: 0, approved: 0, closeCalls: 0, justMissed: [] });
+  const counts = categories.map(empty);
+  const viaExceptions = new Map<number, CategoryCount>();
+  const countFor = (index: number, verdict: Outcome['verdict']): CategoryCount => {
+    const category = categories[index]!;
+    if (verdict !== 'clutter' || category.verdict === 'clutter') return counts[index]!;
+    const count = viaExceptions.get(index) ?? empty(byException(category));
+    viaExceptions.set(index, count);
+    return count;
+  };
+  let [clutter, kept, neither, screenshots, undecided] = [0, 0, 0, 0, 0];
+  const undecidedPhotos: CategoryPhoto[] = [];
   for (const m of matches) {
     const outcome = axisOutcome(m, categories, exceptions);
     const photo = photos.get(m.mediaKey);
     const trashable = photo !== undefined && photo.eligible && !photo.approved;
-    for (const pick of [m.subject, m.setting, ...m.checks]) {
+    for (const pick of [m.subject, m.setting, ...m.tags]) {
       if (pick.counts || categories[pick.best]!.verdict !== 'clutter') continue;
       counts[pick.best]!.closeCalls++;
       const needs = settings[categories[pick.best]!.axis as SideAxis];
       if (!trashable || pick.score < needs.minScore) continue;
       // Would it be clutter here if this pick counted?
       const counting: AxisMatch =
-        pick === m.subject ? { ...m, subject: { ...pick, counts: true } } : pick === m.setting ? { ...m, setting: { ...pick, counts: true } } : { ...m, checks: m.checks.map((c) => (c === pick ? { ...c, counts: true } : c)) };
+        pick === m.subject ? { ...m, subject: { ...pick, counts: true } } : pick === m.setting ? { ...m, setting: { ...pick, counts: true } } : { ...m, tags: m.tags.map((c) => (c === pick ? { ...c, counts: true } : c)) };
       const would = outcomeFor(counting, categories, exceptions, pick.best);
       if (would.verdict === 'clutter' && would.category === pick.best) counts[pick.best]!.justMissed.push({ mediaKey: m.mediaKey, description: phrase(categories[pick.best], pick.description), score: pick.score, lead: pick.lead });
     }
-    // Each check: a suggestion of its own, whatever the subject, the setting and the other checks come to.
+    // Each tag: a suggestion of its own, whatever the subject, the setting and the other tags come to.
     let checked = false;
-    for (const f of m.checks) {
-      const formed = checkOutcome(m, categories, f.check);
+    for (const f of m.tags) {
+      const formed = tagOutcome(m, categories, f.tag);
       if (formed.verdict !== 'clutter') continue;
       checked = true;
       const count = counts[formed.category!]!;
@@ -900,11 +958,22 @@ export function countAxes(matches: AxisMatch[], categories: readonly AxisCategor
     if (checked) screenshots++;
     if (outcome.verdict === 'none' || outcome.category === null) {
       neither++;
+      // Under the neutral side that counts, the subject's first.
+      const side = [m.subject, m.setting].find((p) => p.counts && categories[p.best]!.verdict === 'neutral');
+      if (!side) {
+        undecided++;
+        if (trashable) undecidedPhotos.push({ mediaKey: m.mediaKey, description: phrase(categories[m.subject.best], m.subject.description), score: m.subject.score, lead: m.subject.lead });
+        continue;
+      }
+      const count = counts[side.best]!;
+      if (!photo || !photo.eligible) count.protectedOrUnknown++;
+      else if (photo.approved) count.approved++;
+      else count.trashable.push({ mediaKey: m.mediaKey, description: phrase(categories[side.best], side.description), score: side.score, lead: side.lead });
       continue;
     }
     if (outcome.verdict === 'clutter') clutter++;
     else kept++;
-    const count = counts[outcome.category]!;
+    const count = countFor(outcome.category, outcome.verdict);
     const pick = pickOf(m, categories, outcome.category);
     // A keeper heard close behind the top: its own score and description; the lead it is short of the top by (0 or less).
     const heard = pick.keeper && pick.keeper.index === outcome.category && pick.best !== outcome.category ? pick.keeper : null;
@@ -915,17 +984,22 @@ export function countAxes(matches: AxisMatch[], categories: readonly AxisCategor
     else if (photo.approved) count.approved++;
     else count.trashable.push(entry);
   }
-  for (const c of counts) {
+  undecidedPhotos.sort((a, b) => b.score - a.score);
+  const byExceptions = [...viaExceptions].sort(([a], [b]) => a - b).map(([, c]) => c);
+  for (const c of [...counts, ...byExceptions]) {
     c.trashable.sort((a, b) => b.score - a.score);
     c.justMissed.sort((a, b) => b.lead - a.lead);
   }
   const bySize = (a: CategoryCount, b: CategoryCount) => b.trashable.length - a.trashable.length;
   const share = (x: number) => (matches.length === 0 ? '' : ` (${Math.round((x / matches.length) * 100)}%)`);
   return {
-    clutter: counts.filter((c) => (c.category as AxisCategory).verdict === 'clutter' && (c.category as AxisCategory).axis !== 'form').sort(bySize),
+    clutter: [...counts.filter((c) => (c.category as AxisCategory).verdict === 'clutter' && (c.category as AxisCategory).axis !== 'form'), ...byExceptions].sort(bySize),
     forms: counts.filter((c) => (c.category as AxisCategory).verdict === 'clutter' && (c.category as AxisCategory).axis === 'form').sort(bySize),
     keepers: counts.filter((c) => (c.category as AxisCategory).verdict === 'keep' && (c.category as AxisCategory).axis !== 'form').sort(bySize),
-    totals: `Clutter ${n(clutter)}${share(clutter)} · kept ${n(kept)}${share(kept)} · neither ${n(neither)}${share(neither)}${categories.some((c) => c.axis === 'form') ? ` · and clutter in a check ${n(screenshots)}${share(screenshots)}` : ''}`,
+    neither: counts.filter((c) => (c.category as AxisCategory).verdict === 'neutral' && (c.category as AxisCategory).axis !== 'form').sort(bySize),
+    undecided: undecided === 0 ? null : `${n(undecided)} ${undecided === 1 ? 'photo' : 'photos'} with neither a subject nor a setting that counts`,
+    undecidedPhotos,
+    totals: `Clutter ${n(clutter)}${share(clutter)} · kept ${n(kept)}${share(kept)} · neither ${n(neither)}${share(neither)}${categories.some((c) => c.axis === 'form') ? ` · and clutter in a tag ${n(screenshots)}${share(screenshots)}` : ''}`,
     photos: matches.length,
   };
 }
@@ -960,7 +1034,9 @@ export function pairRows(matches: AxisMatch[], categories: readonly AxisCategory
 export interface AxisBreakdown {
   /** "Clutter: Products is clutter", "Kept: People keeps", "Neither: nothing that counts says clutter". */
   outcome: string;
-  /** The outcome as plain lines, for a comparison: the subject and setting's ("Products is clutter"), then each check's ("Screenshots check: Not a screenshot · Quality check: Intended photos"). */
+  /** When no tag offers the photo, what each tag came to, under [outcome]: "Not a screenshot · Intended photos"; null otherwise, or with no tags. */
+  tagsLine: string | null;
+  /** The outcome as plain lines, for a comparison: the subject and setting's ("Products is clutter"), then each tag's ("Screenshots tag: Not a screenshot · Quality tag: Intended photos"). */
   lines: string[];
   /** Each side's rows, and how many descriptions were left out below them (for a photo opened large). */
   sides: BreakdownSide[];
@@ -973,15 +1049,15 @@ export interface BreakdownSide {
   detail: string;
   rows: BreakdownRow[];
   more: number;
-  /** 'Subject', 'Setting' or a check's ('Screenshots check'). */
+  /** 'Subject', 'Setting' or a tag's ('Screenshots tag'). */
   name: string;
   /** Its best category's name, and whether it counts ('counts', 'too close'). */
   best: string;
   status: string;
   /** The keep category heard on this side, or null. */
   keeper: string | null;
-  /** The check this side is, or null for subject and setting. */
-  check: string | null;
+  /** The tag this side is, or null for subject and setting. */
+  tag: string | null;
 }
 
 /** A photo opened large lists each side's best descriptions: this share of them, but never fewer than [LARGE_MIN_ROWS]. */
@@ -1010,7 +1086,7 @@ export function axisBreakdown(row: Float32Array, scored: ScoredAxis[], overlap: 
     const w = (settings.categoryWeights[c.id] ?? 0) + (settings.descriptionWeights[d] ?? 0);
     return w === 0 ? null : `${w > 0 ? '+' : '−'}${w.toFixed(3).replace('-', '')}`;
   };
-  const side = (pick: AxisPick, onSide: (c: AxisCategory) => boolean, name: string, check: string | null = null): BreakdownSide => {
+  const side = (pick: AxisPick, onSide: (c: AxisCategory) => boolean, name: string, tag: string | null = null): BreakdownSide => {
     // Those that need a face, left out for want of one: not listed, and named after the lead (2026-11-29).
     const leftOut = (c: AxisCategory) => match.faced === false && c.needsFace === true;
     const on = (c: AxisCategory) => onSide(c) && !leftOut(c);
@@ -1060,31 +1136,32 @@ export function axisBreakdown(row: Float32Array, scored: ScoredAxis[], overlap: 
       best: categories[pick.best]!.label,
       status,
       keeper: pick.keeper ? categories[pick.keeper.index]!.label : null,
-      check,
+      tag,
     };
   };
   const sides = [
     side(match.subject, (c) => c.axis === 'subject', 'Subject'),
     side(match.setting, (c) => c.axis === 'setting', 'Setting'),
-    ...match.checks.map((p) => side(p, (c) => c.axis === 'form' && checkOf(c) === p.check, `${p.check} check`, p.check)),
+    ...match.tags.map((p) => side(p, (c) => c.axis === 'form' && tagOf(c) === p.tag, `${p.tag} tag`, p.tag)),
   ];
-  const checks = match.checks.map((c) => [c.check, checkOutcome(match, categories, c.check)] as const);
-  const lines = [outcome.reason, ...(checks.length > 0 ? [checks.map(([check, o]) => `${check} check: ${o.reason}`).join(' · ')] : [])];
-  return { outcome: outcomeLine(outcome, checks, categories), lines, sides };
+  const tags = match.tags.map((c) => [c.tag, tagOutcome(match, categories, c.tag)] as const);
+  const lines = [outcome.reason, ...(tags.length > 0 ? [tags.map(([tag, o]) => `${tag} tag: ${o.reason}`).join(' · ')] : [])];
+  return { ...outcomeLine(outcome, tags, categories), lines, sides };
 }
 
 /**
- * The photo's outcome in words, saying what happens to it: a check offers it whatever the subject and
+ * The photo's outcome in words, saying what happens to it: a tag offers it whatever the subject and
  * setting come to, so then that comes first, not "Kept" (2026-11-25: "Kept" read as left out of the
  * suggestions), and the subject and setting's own result after it as a separate one, not as overruled
- * ("Offered by its check: Screenshots · subject and setting: People keeps").
+ * ("Offered by its tag: Screenshots · subject and setting: People keeps").
  */
-function outcomeLine(outcome: Outcome, checks: readonly (readonly [string, Outcome])[], categories: readonly AxisCategory[]): string {
+function outcomeLine(outcome: Outcome, tags: readonly (readonly [string, Outcome])[], categories: readonly AxisCategory[]): { outcome: string; tagsLine: string | null } {
   const content = `${outcome.verdict === 'clutter' ? 'Clutter' : outcome.verdict === 'keep' ? 'Kept' : 'Neither'}: ${outcome.reason}`;
-  const offered = checks.filter(([, o]) => o.verdict === 'clutter').map(([, o]) => categories[o.category!]!.label);
-  if (offered.length === 0) return [content, ...checks.map(([check, o]) => `${check} check: ${o.reason}`)].join(' · ');
-  const by = `by its ${offered.length === 1 ? 'check' : 'checks'}: ${offered.join(', ')}`;
-  return `Offered ${by} · subject and setting: ${outcome.reason}`;
+  const offered = tags.filter(([, o]) => o.verdict === 'clutter').map(([, o]) => categories[o.category!]!.label);
+  // No tag offers it: what each came to on a line of its own, without the tags' names (2026-12-04).
+  if (offered.length === 0) return { outcome: content, tagsLine: tags.length === 0 ? null : tags.map(([, o]) => o.reason).join(' · ') };
+  const by = `by its ${offered.length === 1 ? 'tag' : 'tags'}: ${offered.join(', ')}`;
+  return { outcome: `Offered ${by} · subject and setting: ${outcome.reason}`, tagsLine: null };
 }
 
 /** A piece of a line of text: a category's name (in its verdict's colour), a description (set apart), or the words around them. */
@@ -1098,8 +1175,8 @@ export interface TextPart {
 
 /**
  * [text] in pieces, each name and description of [categories] apart ("Things to buy, sell or show is clutter"),
- * so a page sets them apart the same way everywhere (2026-11-25). Whole words only, longest first; a check's
- * name ("Screenshots check") isn't a category's.
+ * so a page sets them apart the same way everywhere (2026-11-25). Whole words only, longest first; a tag's
+ * name ("Screenshots tag") isn't a category's.
  */
 export function categoryParts(text: string, categories: readonly AxisCategory[]): TextPart[] {
   const found = new Map<string, Omit<TextPart, 'text'>>();
@@ -1110,7 +1187,7 @@ export function categoryParts(text: string, categories: readonly AxisCategory[])
   const names = [...found.keys()].filter((l) => l.length > 0).sort((a, b) => b.length - a.length);
   if (names.length === 0) return [{ text, kind: null, term: false }];
   const escaped = names.map((l) => l.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  const pattern = new RegExp(`(?<![\\p{L}\\p{N}])(?:${escaped.join('|')})(?![\\p{L}\\p{N}])(?! check)`, 'gu');
+  const pattern = new RegExp(`(?<![\\p{L}\\p{N}])(?:${escaped.join('|')})(?![\\p{L}\\p{N}])(?! tag)`, 'gu');
   const parts: TextPart[] = [];
   let at = 0;
   for (const m of text.matchAll(pattern)) {
@@ -1138,10 +1215,10 @@ export interface BreakdownInput {
  * (2026-11-27: it read as the line under it, and said what the two lines say).
  */
 export interface ChangedSide {
-  /** The side's name, shown on a line of its own above both (2026-11-27): "Subject", "Quality check". */
+  /** The side's name, shown on a line of its own above both (2026-11-27): "Subject", "Quality tag". */
   name: string;
-  /** What it came to before ("Accidental shots, 0.0086 ahead of … · too close, no say"; "before in the Form check: …"
-   * when it was another check's), or "none". */
+  /** What it came to before ("Accidental shots, 0.0086 ahead of … · too close, no say"; "before in the Form tag: …"
+   * when it was another tag's), or "none". */
   before: string;
   /** And after; "none" when the side is gone. */
   after: string;
@@ -1174,20 +1251,20 @@ export function axisComparison(before: BreakdownInput, after: BreakdownInput, na
     x.best === y.best && x.status === y.status && x.keeper === y.keeper && JSON.stringify(x.rows.map((r) => [rowKey(r), r.score, r.weight])) === JSON.stringify(y.rows.map((r) => [rowKey(r), r.score, r.weight]));
   const changed: ChangedSide[] = [];
   const unchanged: BreakdownSide[] = [];
-  // A check is the same check before and after when it has the same name, or else when it holds the same
-  // categories (a form moved to a check of another name): its clutter ones first, then any.
-  const formsIn = (x: BreakdownInput, check: string, clutterOnly: boolean) =>
-    new Set(x.scored.filter((c) => c.category.axis === 'form' && checkOf(c.category) === check && (!clutterOnly || c.category.verdict === 'clutter')).map((c) => c.category.id));
+  // A tag is the same tag before and after when it has the same name, or else when it holds the same
+  // categories (a form moved to a tag of another name): its clutter ones first, then any.
+  const formsIn = (x: BreakdownInput, tag: string, clutterOnly: boolean) =>
+    new Set(x.scored.filter((c) => c.category.axis === 'form' && tagOf(c.category) === tag && (!clutterOnly || c.category.verdict === 'clutter')).map((c) => c.category.id));
   const shares = (x: BreakdownSide, y: BreakdownSide, clutterOnly: boolean) => {
-    const ours = formsIn(after, y.check!, clutterOnly);
-    return [...formsIn(before, x.check!, clutterOnly)].some((id) => ours.has(id));
+    const ours = formsIn(after, y.tag!, clutterOnly);
+    return [...formsIn(before, x.tag!, clutterOnly)].some((id) => ours.has(id));
   };
   const used = new Set<BreakdownSide>();
   const partner = (y: BreakdownSide): BreakdownSide | undefined => {
-    if (y.check === null) return a.sides.find((x) => x.name === y.name);
-    // A check split in two pairs with both.
-    const checks = a.sides.filter((x) => x.check !== null);
-    return checks.find((x) => x.check === y.check) ?? checks.find((x) => shares(x, y, true)) ?? checks.find((x) => shares(x, y, false));
+    if (y.tag === null) return a.sides.find((x) => x.name === y.name);
+    // A tag split in two pairs with both.
+    const tags = a.sides.filter((x) => x.tag !== null);
+    return tags.find((x) => x.tag === y.tag) ?? tags.find((x) => shares(x, y, true)) ?? tags.find((x) => shares(x, y, false));
   };
   for (const y of b.sides) {
     const x = partner(y);
@@ -1196,11 +1273,11 @@ export function axisComparison(before: BreakdownInput, after: BreakdownInput, na
       unchanged.push(y);
       continue;
     }
-    // From a check of another name (one split in two, a form moved): which check the line before is, since it isn't this one.
-    const beforeLine = !x ? 'none' : x.check !== null && x.check !== y.check ? `before in the ${x.name}: ${x.detail}` : x.detail;
+    // From a tag of another name (one split in two, a form moved): which tag the line before is, since it isn't this one.
+    const beforeLine = !x ? 'none' : x.tag !== null && x.tag !== y.tag ? `before in the ${x.name}: ${x.detail}` : x.detail;
     changed.push({ name: y.name, before: beforeLine, after: y.detail, beforeRows: x?.rows ?? [], rows: y.rows });
   }
-  // A check that is gone with the change, none of its categories in a check after it.
+  // A tag that is gone with the change, none of its categories in a tag after it.
   for (const x of a.sides.filter((s) => !used.has(s))) {
     changed.push({ name: x.name, before: x.detail, after: 'none', beforeRows: x.rows, rows: [] });
   }
@@ -1255,13 +1332,13 @@ export interface AxisBuff {
   max: number;
 }
 
-/** The outcome of [row] with [settings] on [side]: by subject and setting, or in a check. */
+/** The outcome of [row] with [settings] on [side]: by subject and setting, or in a tag. */
 function outcomeOf(row: Float32Array, scored: ScoredAxis[], overlap: Overlap, settings: AxisSettings, exceptions: readonly PairException[], side: Side): Outcome {
   const match = matchAxes('', row, scored, overlap, settings);
   return sideOutcome(match, scored.map((s) => s.category), exceptions, side);
 }
 
-/** Whether a photo is clutter in category [category] with [settings], subject, setting or form (in its check). */
+/** Whether a photo is clutter in category [category] with [settings], subject, setting or form (in its tag). */
 export function clutterIn(row: Float32Array, scored: ScoredAxis[], overlap: Overlap, settings: AxisSettings, exceptions: readonly PairException[], category: number): boolean {
   const o = outcomeOf(row, scored, overlap, settings, exceptions, sideOf(scored[category]!.category));
   return o.verdict === 'clutter' && o.category === category;
@@ -1270,7 +1347,7 @@ export function clutterIn(row: Float32Array, scored: ScoredAxis[], overlap: Over
 /**
  * For a photo that is clutter on [side], what could leave it out, each with the smallest weight on its
  * best description for this photo that does: for subject and setting ('content'), each keep category (so
- * the clutter is too close to count, or the keeper is heard and keep wins); in a check, each of its forms
+ * the clutter is too close to count, or the keeper is heard and keep wins); in a tag, each of its forms
  * that isn't clutter (Not a screenshot). Smallest first; none larger than [max] ([MAX_BUFFS] of the scoring).
  */
 export function axisBuffsFor(row: Float32Array, scored: ScoredAxis[], overlap: Overlap, settings: AxisSettings, exceptions: readonly PairException[], side: Side, max: number): AxisBuff[] {
@@ -1278,7 +1355,7 @@ export function axisBuffsFor(row: Float32Array, scored: ScoredAxis[], overlap: O
   if (now.verdict !== 'clutter' || now.category === null) throw new Error('Only a photo that is clutter can be buffed out of it');
   const scores = weightedScores(row, scored as ScoredCategory[], settings);
   const buffs = scored.flatMap(({ category }, i): AxisBuff[] => {
-    const helps = side === 'content' ? (category.axis === 'subject' || category.axis === 'setting') && category.verdict === 'keep' : category.axis === 'form' && checkOf(category) === side.check && category.verdict !== 'clutter';
+    const helps = side === 'content' ? (category.axis === 'subject' || category.axis === 'setting') && category.verdict === 'keep' : category.axis === 'form' && tagOf(category) === side.tag && category.verdict !== 'clutter';
     if (!helps) return [];
     const description = category.descriptions[scores[i]!.description]!;
     const by = smallestStep((step) => outcomeOf(row, scored, overlap, withAxisBuff(settings, description, step), exceptions, side).verdict !== 'clutter', max);
@@ -1306,7 +1383,7 @@ export function axisBuffButton(buff: AxisBuff): string {
   return buff.by === null ? `${name} “${buff.description}”: more than +${buff.max} needed` : `Buff ${name} “${buff.description}” +${buff.by.toFixed(4)}`;
 }
 
-/** A photo whose outcome a change alters, before and after, by subject and setting ('content') or in a check. */
+/** A photo whose outcome a change alters, before and after, by subject and setting ('content') or in a tag. */
 export interface AxisChange {
   side: Side;
   mediaKey: string;
@@ -1316,8 +1393,8 @@ export interface AxisChange {
   fromDescription: string | null;
   score: number;
   /**
-   * Every category that offers the photo before and after, by subject and setting and in each check: a photo
-   * that joins one check while another still offers it was never "not suggested" (2026-11-25).
+   * Every category that offers the photo before and after, by subject and setting and in each tag: a photo
+   * that joins one tag while another still offers it was never "not suggested" (2026-11-25).
    */
   offered: { before: string[]; after: string[] };
 }
@@ -1338,26 +1415,26 @@ export interface AxisLists {
   exceptions: { before: readonly PairException[]; after: readonly PairException[] };
 }
 
-/** The clutter forms that offer [match]'s photo, by id, each with its check and outcome there. */
-function offeredBy(match: AxisMatch, list: readonly AxisCategory[]): Map<string, { check: string; outcome: Outcome }> {
-  const offered = new Map<string, { check: string; outcome: Outcome }>();
-  for (const check of checksOf(list)) {
-    const outcome = checkOutcome(match, list, check);
-    if (outcome.verdict === 'clutter') offered.set(list[outcome.category!]!.id, { check, outcome });
+/** The clutter forms that offer [match]'s photo, by id, each with its tag and outcome there. */
+function offeredBy(match: AxisMatch, list: readonly AxisCategory[]): Map<string, { tag: string; outcome: Outcome }> {
+  const offered = new Map<string, { tag: string; outcome: Outcome }>();
+  for (const tag of tagsOf(list)) {
+    const outcome = tagOutcome(match, list, tag);
+    if (outcome.verdict === 'clutter') offered.set(list[outcome.category!]!.id, { tag, outcome });
   }
   return offered;
 }
 
 /**
- * Where [match]'s photo stands, not offered, for form [id] in [list]: its check's outcome there (the check
- * it is in, or else [check]), or nothing when neither is in [list]. Never clutter: offered by another form,
+ * Where [match]'s photo stands, not offered, for form [id] in [list]: its tag's outcome there (the tag
+ * it is in, or else [tag]), or nothing when neither is in [list]. Never clutter: offered by another form,
  * it is still not offered by this one.
  */
-function otherwise(match: AxisMatch, list: readonly AxisCategory[], id: string, check: string): Outcome {
+function otherwise(match: AxisMatch, list: readonly AxisCategory[], id: string, tag: string): Outcome {
   const form = list.find((c) => c.id === id && c.axis === 'form');
-  const its = form ? checkOf(form) : checksOf(list).includes(check) ? check : null;
-  const outcome = its === null ? null : checkOutcome(match, list, its);
-  return outcome && outcome.verdict !== 'clutter' ? outcome : { verdict: 'none', category: null, reason: 'not in a check' };
+  const its = form ? tagOf(form) : tagsOf(list).includes(tag) ? tag : null;
+  const outcome = its === null ? null : tagOutcome(match, list, its);
+  return outcome && outcome.verdict !== 'clutter' ? outcome : { verdict: 'none', category: null, reason: 'not in a tag' };
 }
 
 /** What a change does to the photos that may be trashed: [before] and [after] are the same photos in the same order. */
@@ -1371,7 +1448,7 @@ export function axisEffects(before: AxisMatch[], after: AxisMatch[], lists: Axis
     if (!photo || !photo.eligible || photo.approved) return;
     const offers = (m: AxisMatch, list: readonly AxisCategory[], exceptions: readonly PairException[]) => {
       const content = axisOutcome(m, list, exceptions);
-      return [...(content.verdict === 'clutter' ? [content] : []), ...checkOutcomes(m, list).filter((o) => o.verdict === 'clutter')].map((o) => list[o.category!]!.label);
+      return [...(content.verdict === 'clutter' ? [content] : []), ...tagOutcomes(m, list).filter((o) => o.verdict === 'clutter')].map((o) => list[o.category!]!.label);
     };
     const offered = { before: offers(b, lists.before, lists.exceptions.before), after: offers(a, lists.after, lists.exceptions.after) };
     const compare = (side: Side, was: Outcome, now: Outcome) => {
@@ -1385,15 +1462,15 @@ export function axisEffects(before: AxisMatch[], after: AxisMatch[], lists: Axis
       else if (lists.before[was.category!]!.id !== lists.after[now.category!]!.id) effects.moves.push(change(pickOf(a, lists.after, now.category!).score));
     };
     compare('content', axisOutcome(b, lists.before, lists.exceptions.before), axisOutcome(a, lists.after, lists.exceptions.after));
-    // The checks, followed by category, not by check name: a form moved to another check, still offering the
-    // photo, changes nothing (2026-11-25: all of Screenshots showed as leaving when it got a check of its own).
+    // The tags, followed by category, not by tag name: a form moved to another tag, still offering the
+    // photo, changes nothing (2026-11-25: all of Screenshots showed as leaving when it got a tag of its own).
     const [was, now] = [offeredBy(b, lists.before), offeredBy(a, lists.after)];
     const gone = [...was].filter(([id]) => !now.has(id)).map(([, o]) => o);
     const come = [...now].filter(([id]) => !was.has(id)).map(([, o]) => o);
     const paired = Math.min(gone.length, come.length);
-    for (let k = 0; k < paired; k++) compare({ check: come[k]!.check }, gone[k]!.outcome, come[k]!.outcome);
-    for (const g of gone.slice(paired)) compare({ check: g.check }, g.outcome, otherwise(a, lists.after, lists.before[g.outcome.category!]!.id, g.check));
-    for (const c of come.slice(paired)) compare({ check: c.check }, otherwise(b, lists.before, lists.after[c.outcome.category!]!.id, c.check), c.outcome);
+    for (let k = 0; k < paired; k++) compare({ tag: come[k]!.tag }, gone[k]!.outcome, come[k]!.outcome);
+    for (const g of gone.slice(paired)) compare({ tag: g.tag }, g.outcome, otherwise(a, lists.after, lists.before[g.outcome.category!]!.id, g.tag));
+    for (const c of come.slice(paired)) compare({ tag: c.tag }, otherwise(b, lists.before, lists.after[c.outcome.category!]!.id, c.tag), c.outcome);
   });
   const order = (list: readonly AxisCategory[], pick: (c: AxisChange) => number) => (x: AxisChange, y: AxisChange) => pick(x) - pick(y) || y.score - x.score;
   effects.leaves.sort(order(lists.before, (c) => c.before.category!));
@@ -1417,7 +1494,7 @@ export function axisGroups(changes: AxisChange[], list: readonly AxisCategory[],
   return [...by].sort(([a], [b]) => a - b).map(([i, group]) => ({ key: list[i]!.id, title: `${list[i]!.label} · ${n(group.length)}`, changes: group }));
 }
 
-/** What an outcome says, in a caption: "Products", "kept (People)", "not suggested", or in a check its best ("Not a screenshot"). */
+/** What an outcome says, in a caption: "Products", "kept (People)", "not suggested", or in a tag its best ("Not a screenshot"). */
 function outcomeParts(o: Outcome, list: readonly AxisCategory[], side: Side): CaptionPart[] {
   if (o.verdict === 'clutter') return [{ text: list[o.category!]!.label, kind: 'clutter', strong: true }];
   if (o.verdict === 'keep') return [{ text: 'kept', kind: null, strong: true }, { text: ' (', kind: null }, { text: list[o.category!]!.label, kind: 'counterweight' }, { text: ')', kind: null }];
@@ -1428,7 +1505,7 @@ function outcomeParts(o: Outcome, list: readonly AxisCategory[], side: Side): Ca
 /** Where a photo goes, in bold, then why: 'Products → kept (People)', 'not suggested → Screen photos', 'Screenshots → Not a screenshot'. */
 export function axisCaption(change: AxisChange, lists: AxisLists): CaptionPart[] {
   // Offered by another category too, before or after: every category that offers it, not "not suggested".
-  // A check's own outcome stays, in brackets, where it names something ("Products (Screenshots, too close)").
+  // A tag's own outcome stays, in brackets, where it names something ("Products (Screenshots, too close)").
   const part = (o: Outcome, list: readonly AxisCategory[], offered: string[]): CaptionPart[] => {
     const all: CaptionPart = { text: offered.join(', '), kind: 'clutter', strong: true };
     if (o.verdict === 'clutter') return offered.length > 1 ? [all] : outcomeParts(o, list, change.side);
@@ -1452,18 +1529,18 @@ export function axisSummary(what: string, effects: AxisEffects, lists: AxisLists
   };
 }
 
-/** The categories by axis, for the page: subjects, settings, then each check's forms. */
-export function axisSections(categories: readonly AxisCategory[]): { axis: Axis; check: string | null; title: string; categories: AxisCategory[] }[] {
+/** The categories by axis, for the page: subjects, settings, then each tag's forms. */
+export function axisSections(categories: readonly AxisCategory[]): { axis: Axis; tag: string | null; title: string; categories: AxisCategory[] }[] {
   return [
-    { axis: 'subject', check: null, title: 'Subjects: what a photo is of', categories: categories.filter((c) => c.axis === 'subject') },
-    { axis: 'setting', check: null, title: 'Settings: where it is', categories: categories.filter((c) => c.axis === 'setting') },
-    ...checksOf(categories).map((check) => ({ axis: 'form' as const, check, title: checkTitle(check), categories: categories.filter((c) => c.axis === 'form' && checkOf(c) === check) })),
+    { axis: 'subject', tag: null, title: 'Subjects: what a photo is of', categories: categories.filter((c) => c.axis === 'subject') },
+    { axis: 'setting', tag: null, title: 'Settings: where it is', categories: categories.filter((c) => c.axis === 'setting') },
+    ...tagsOf(categories).map((tag) => ({ axis: 'form' as const, tag, title: tagTitle(tag), categories: categories.filter((c) => c.axis === 'form' && tagOf(c) === tag) })),
   ];
 }
 
-/** A check's heading: "Check: Screenshots, a system of its own: its clutter categories offer a photo whatever anything else decides; its neutral ones hold them back". */
-export function checkTitle(check: string): string {
-  return `Check: ${check}, a system of its own: its clutter categories offer a photo whatever anything else decides; its neutral ones hold them back`;
+/** A tag's heading: "Tag: Screenshots, a system of its own: its clutter categories offer a photo whatever anything else decides; its neutral ones hold them back". */
+export function tagTitle(tag: string): string {
+  return `Tag: ${tag}, a system of its own: its clutter categories offer a photo whatever anything else decides; its neutral ones hold them back`;
 }
 
 /** How many different descriptions (phrases) the list's categories have, each counted once. */
@@ -1471,14 +1548,14 @@ export function axisDescriptionCount(list: AxisList): number {
   return new Set(list.categories.flatMap((c) => c.descriptions)).size;
 }
 
-/** "21 subjects, 7 settings and 1 check (2 categories), 1 exception"; checks are left out when there are none. */
+/** "21 subjects, 7 settings and 1 tag (2 categories), 1 exception"; tags are left out when there are none. */
 export function axisListSummary(list: AxisList): string {
   const count = (axis: Axis, one: string, many: string) => {
     const k = list.categories.filter((c) => c.axis === axis).length;
     return `${k} ${k === 1 ? one : many}`;
   };
   const has = (axis: Axis) => list.categories.some((c) => c.axis === axis);
-  const parts = [count('subject', 'subject', 'subjects'), count('setting', 'setting', 'settings'), ...(has('form') ? [`${checksOf(list.categories).length === 1 ? '1 check' : `${checksOf(list.categories).length} checks`} (${count('form', 'category', 'categories')})`] : [])];
+  const parts = [count('subject', 'subject', 'subjects'), count('setting', 'setting', 'settings'), ...(has('form') ? [`${tagsOf(list.categories).length === 1 ? '1 tag' : `${tagsOf(list.categories).length} tags`} (${count('form', 'category', 'categories')})`] : [])];
   const exceptions = list.exceptions.length;
   return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]!}${exceptions > 0 ? `, ${exceptions} ${exceptions === 1 ? 'exception' : 'exceptions'}` : ''}`;
 }
@@ -1546,9 +1623,9 @@ export function readAxisTuning(text: string | null, categories: readonly AxisCat
       if (!(Number.isInteger(x) && (x as number) >= 1 && (x as number) <= POOLED_MAX)) throw new Error(`The saved settings have no whole number from 1 to ${POOLED_MAX} for the votes a pool counts`);
       return x as number;
     };
-    const saved = s as Partial<AxisSettings> & { baseline?: unknown; checksAlone?: unknown };
+    const saved = s as Partial<AxisSettings> & { baseline?: unknown; checksAlone?: unknown; checkStoppers?: unknown };
     if (saved.baseline !== undefined && saved.baseline !== null) notes.push(`The ${scoring} floor is gone (2026-11-28): it only took screenshots away.`);
-    if (saved.checksAlone === false) notes.push(`The ${scoring} checks offer on their own again: the switch is gone (2026-11-30), as off it gutted Screenshots.`);
+    if (saved.checksAlone === false) notes.push(`The ${scoring} tags offer on their own again: the switch is gone (2026-11-30), as off it gutted Screenshots.`);
     return {
       subject: lead(s.subject, 'subject'),
       setting: lead(s.setting, 'setting'),
@@ -1573,8 +1650,9 @@ export function readAxisTuning(text: string | null, categories: readonly AxisCat
       removed: readRemoved(s.removed, scoring),
       // Saved before it came (2026-11-29): off.
       faces: readFaces(s.faces, scoring),
-      // Saved before it came (2026-12-01): every check offers on its own.
-      checkStoppers: readCheckStoppers(s.checkStoppers, scoring),
+      // Saved before it came (2026-12-01): every tag offers on its own. Saved while tags were called checks
+      // (until 2026-12-03): under checkStoppers.
+      tagStoppers: readTagStoppers(saved.tagStoppers ?? saved.checkStoppers, scoring),
     };
   };
   const readTrips = (saved: Partial<TripSettings> | undefined, start: TripSettings, scoring: Scoring): TripSettings => {
@@ -1620,26 +1698,26 @@ export function readAxisTuning(text: string | null, categories: readonly AxisCat
     });
     return { weight: v.weight, fullAt: v.fullAt, minCertainty: v.minCertainty, minSize: v.minSize, maxCut: v.maxCut, minFacing: v.minFacing ?? 0, notAgainst };
   };
-  const readCheckStoppers = (saved: unknown, scoring: Scoring): Record<string, CheckStopper> => {
+  const readTagStoppers = (saved: unknown, scoring: Scoring): Record<string, TagStopper> => {
     if (saved === undefined) return {};
-    if (typeof saved !== 'object' || saved === null || Array.isArray(saved)) throw new Error(`The saved ${scoring} check stoppers aren't an object`);
-    const checks = new Set(checksOf(categories));
-    const out: Record<string, CheckStopper> = {};
-    for (const [check, raw] of Object.entries(saved as Record<string, unknown>)) {
-      const r = raw as Partial<CheckStopper> | null;
+    if (typeof saved !== 'object' || saved === null || Array.isArray(saved)) throw new Error(`The saved ${scoring} tag stoppers aren't an object`);
+    const tags = new Set(tagsOf(categories));
+    const out: Record<string, TagStopper> = {};
+    for (const [tag, raw] of Object.entries(saved as Record<string, unknown>)) {
+      const r = raw as Partial<TagStopper> | null;
       if (typeof r !== 'object' || r === null || !Array.isArray(r.keepers) || !r.keepers.every((k) => typeof k === 'string') || typeof r.face !== 'boolean') {
-        throw new Error(`The saved ${scoring} stoppers of ${check} need keepers (ids) and face (true or false)`);
+        throw new Error(`The saved ${scoring} stoppers of ${tag} need keepers (ids) and face (true or false)`);
       }
-      if (!checks.has(check)) {
-        notes.push(`Dropped what stops the ${scoring} check ${check}, no longer in the list.`);
+      if (!tags.has(tag)) {
+        notes.push(`Dropped what stops the ${scoring} tag ${tag}, no longer in the list.`);
         continue;
       }
       const keepers = r.keepers.filter((id) => {
         if (categories.some((c) => c.id === id && c.verdict === 'keep')) return true;
-        notes.push(`Dropped “${id}” from what stops the ${scoring} check ${check}: not a keep category in the list.`);
+        notes.push(`Dropped “${id}” from what stops the ${scoring} tag ${tag}: not a keep category in the list.`);
         return false;
       });
-      out[check] = { keepers, face: r.face };
+      out[tag] = { keepers, face: r.face };
     }
     return out;
   };

@@ -6,7 +6,7 @@
 // close to count, and the photo shows among the category's "just missed". Trips only ever hold clutter back:
 // nothing becomes clutter on a trip that isn't without one.
 
-import { checkOutcomes, matchAxes, type AxisCategory, type AxisMatch, type AxisPick, type AxisSettings, type Overlap, type ScoredAxis, type SideAxis, type TripRule } from './clutterAxes';
+import { tagOutcomes, matchAxes, type AxisCategory, type AxisMatch, type AxisPick, type AxisSettings, type Overlap, type ScoredAxis, type SideAxis, type TripRule } from './clutterAxes';
 import { findTrips, suggestsAway, suggestsTravel, type TripPhoto, type TripReason, type Trips } from './trips';
 
 /** When a photo was taken: what trips read of it besides its match. */
@@ -31,7 +31,7 @@ export function tripPhotosOf(matches: readonly AxisMatch[], categories: readonly
     const photo = photos.get(m.mediaKey);
     if (!photo) throw new Error('A matched photo is missing from the library');
     const keepers = [m.subject.keeper, m.setting.keeper].filter((k) => k !== null);
-    const nowhere = checkOutcomes(m, categories).some((o) => o.verdict === 'clutter') || (m.subject.counts && NOWHERE_SUBJECTS.includes(categories[m.subject.best]!.id));
+    const nowhere = tagOutcomes(m, categories).some((o) => o.verdict === 'clutter') || (m.subject.counts && NOWHERE_SUBJECTS.includes(categories[m.subject.best]!.id));
     return {
       mediaKey: m.mediaKey,
       takenAtMs: photo.takenAtMs,
@@ -59,7 +59,7 @@ export function withTrips(matches: readonly AxisMatch[], categories: readonly Ax
     return heldBack(pick, settings.tripRules[category.id], minimumLead) ? { ...pick, counts: false } : pick;
   };
   return matches.map((m) =>
-    onTrip.has(m.mediaKey) ? { ...m, subject: hold(m.subject, 'subject'), setting: hold(m.setting, 'setting'), checks: m.checks.map((c) => hold(c, 'form')) } : m,
+    onTrip.has(m.mediaKey) ? { ...m, subject: hold(m.subject, 'subject'), setting: hold(m.setting, 'setting'), tags: m.tags.map((c) => hold(c, 'form')) } : m,
   );
 }
 

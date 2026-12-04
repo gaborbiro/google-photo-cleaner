@@ -658,6 +658,9 @@ button.clutter-answer.clutter { border: 2px solid var(--pc-trash); }
 summary .clutter-info-button { vertical-align: middle; margin-left: var(--space-1); }
 /* The ↓ between a side before and after a change, centred under both (2026-11-27). */
 .clutter-card-title.clutter-card-arrow { text-align: center; }
+/* The tags' results under a photo's outcome, smaller (2026-12-04). */
+.clutter-card p.clutter-card-title.clutter-card-small,
+.clutter-viewer-scores p.clutter-card-title.clutter-card-small { font-size: 12px; }
 .clutter-card table { border-collapse: collapse; margin-bottom: 6px; }
 .clutter-card td { padding: 1px 8px 1px 0; border-bottom: none; }
 .clutter-card .mono { font-size: 13px; }

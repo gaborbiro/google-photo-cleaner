@@ -29,13 +29,15 @@ import {
   axisSummary,
   clutterIn,
   countAxes,
-  checkOutcome,
-  checkOutcomes,
-  checksOf,
-  DEFAULT_CHECK,
+  countKey,
+  tagOutcome,
+  tagOutcomes,
+  tagsOf,
+  DEFAULT_TAG,
   groupPairs,
   kindOf,
   matchAxes,
+  offeringCategories,
   pairRows,
   withAxisBuff,
   type AxisCategory,
@@ -45,7 +47,7 @@ import {
 } from '../../src/app/search/clutterAxes';
 import { STARTING_TRIP_SETTINGS } from '../../src/app/search/trips';
 import { FACE_VOTE_OFF } from '../../src/app/search/clutterFaces';
-import { addAxisCategory, draftOf, draftProblems, exceptionChanges, exceptionProblems, listChanges, listOf, draftChecks, draftSections, isShipped, readAxisList, saveAxisList, setAxis, setCheck, setVerdict, verdictChoices, verdictsFor } from '../../src/app/search/clutterEdits';
+import { addAxisCategory, draftOf, draftProblems, exceptionChanges, exceptionProblems, listChanges, listOf, draftTags, draftSections, isShipped, readAxisList, saveAxisList, setAxis, setTag, setVerdict, verdictChoices, verdictsFor } from '../../src/app/search/clutterEdits';
 
 const v = (...xs: number[]) => Float32Array.from(xs);
 /** No overlap between any of [scored]'s descriptions: pooling as if each stood apart. */
@@ -165,6 +167,57 @@ describe('clutter by subject and setting', () => {
       ['Repairs', 'Museums', 'keep', 1],
       ['subject too close', 'Shops', 'none', 1],
     ]);
+  });
+
+  it('shows the photos that come to neither under the neutral side that decided them, the subject first (2026-12-03)', () => {
+    const rows: [string, Float32Array, ClutterPhoto][] = [
+      // A meal (Food, neutral, counts) in a shop (Shops, neutral, counts): under Food, the subject.
+      ['meal', v(0.3, 0.3, 0.3, 0.7, 0.4, 0.3, 0.7), trashable],
+      // Products only just ahead of Food, in a shop: the subject doesn't count, so under Shops.
+      ['close', v(0.61, 0.3, 0.3, 0.7, 0.4, 0.3, 0.6), trashable],
+      // Both sides too close (Products against Food, Shops against Car parks): under none.
+      ['undecided', v(0.61, 0.3, 0.3, 0.5, 0.3, 0.49, 0.6), trashable],
+      ['protected meal', v(0.3, 0.3, 0.3, 0.7, 0.4, 0.3, 0.7), { eligible: false, approved: false }],
+    ];
+    const matches = rows.map(([k, r]) => matchAxes(k, r, scored, free(scored), settings));
+    const counts = countAxes(matches, categories, [], new Map(rows.map(([k, , p]) => [k, p])), settings);
+    expect(counts.neither.map((c) => [c.category.id, c.trashable.map((p) => p.mediaKey), c.protectedOrUnknown])).toEqual([['shops', ['close'], 0], ['food', ['meal'], 1]]);
+    expect(counts.undecided).toBe('1 photo with neither a subject nor a setting that counts');
+    // Shown too (2026-12-04), as its best subject scored it.
+    expect(counts.undecidedPhotos).toEqual([{ mediaKey: 'undecided', description: 'a product on a shelf', score: expect.closeTo(0.61, 3), lead: expect.closeTo(0.01, 3) }]);
+    expect(counts.totals).toBe('Clutter 0 (0%) · kept 0 (0%) · neither 4 (100%)');
+    // Only neutral subjects and settings: the others are in clutter, forms and keepers.
+    expect(counts.neither.every((c) => (c.category as AxisCategory).verdict === 'neutral')).toBe(true);
+    expect(countAxes([], categories, [], new Map(), settings).undecided).toBeNull();
+  });
+
+  it('counts the photos a clutter exception makes clutter under a side that isn’t clutter as clutter, apart from that side’s own (2026-12-04)', () => {
+    // People (keep) in Shops and Food (neutral) in Shops made clutter: offered as People and as Food.
+    const exceptions: PairException[] = [{ subject: 'people', setting: 'shops', verdict: 'clutter' }, { subject: 'food', setting: 'shops', verdict: 'clutter' }];
+    const rows: [string, Float32Array][] = [
+      ['selfie in a shop', v(0.6, 0.65, 0.3, 0.7, 0.4, 0.3, 0)],
+      ['selfie in a museum', v(0.3, 0.7, 0.3, 0.4, 0.7, 0.3, 0)],
+      ['meal in a shop', v(0.3, 0.3, 0.3, 0.7, 0.4, 0.3, 0.7)],
+      ['product', v(0.7, 0.4, 0.3, 0.7, 0.4, 0.3, 0)],
+    ];
+    const matches = rows.map(([k, r]) => matchAxes(k, r, scored, free(scored), settings));
+    const counts = countAxes(matches, categories, exceptions, new Map(rows.map(([k]) => [k, trashable])), settings);
+    const ids = (cs: typeof counts.clutter) => cs.filter((c) => c.trashable.length > 0).map((c) => [c.category.id, c.category.label, (c.category as AxisCategory).verdict, c.trashable.map((p) => p.mediaKey)]);
+    // A suggestion of its own, named for the exception, a clutter one: its stamps and Open all treat it as clutter.
+    expect(ids(counts.clutter)).toEqual([
+      ['products', 'Products', 'clutter', ['product']],
+      ['people', 'People (by an exception)', 'clutter', ['selfie in a shop']],
+      ['food', 'Food (by an exception)', 'clutter', ['meal in a shop']],
+    ]);
+    // People keeps only what it keeps; Food's own card has nothing left.
+    expect(ids(counts.keepers)).toEqual([['people', 'People', 'keep', ['selfie in a museum']]]);
+    expect(ids(counts.neither)).toEqual([]);
+    expect(counts.totals).toBe('Clutter 3 (75%) · kept 1 (25%) · neither 0 (0%)');
+    // Two cards for People, told apart.
+    const people = [...counts.clutter, ...counts.keepers].filter((c) => c.category.id === 'people').map(countKey);
+    expect(new Set(people).size).toBe(2);
+    // Without the exceptions, no such suggestion.
+    expect(countAxes(matches, categories, [], new Map(rows.map(([k]) => [k, trashable])), settings).clutter.map((c) => c.category.id)).toEqual(['products', 'repairs', 'carparks']);
   });
 
   it('groups the pairs by subject or by setting, the groups with most photos first', () => {
@@ -322,10 +375,10 @@ describe('clutter by subject and setting', () => {
     expect(new Set(descriptions).size).toBe(descriptions.length);
     expect(AXIS_LIST.categories.every((c) => c.kind === kindOf(c.verdict))).toBe(true);
     // 2026-11-23: Everyday objects folded into Things to buy; Close-up, no clear place added; paper clutter in keep settings.
-    // 2026-11-26: Accidental shots a form in a Quality check against Intended photos; Architecture and interiors added.
+    // 2026-11-26: Accidental shots a form in a Quality tag against Intended photos; Architecture and interiors added.
     // 2026-11-27: Documents in a museum no longer an exception (a cuneiform tablet is an exhibit).
-    // A check's categories counted by their check, not as "forms" (2026-11-30).
-    expect(axisListSummary(AXIS_LIST)).toBe('34 subjects, 14 settings and 2 checks (4 categories), 39 exceptions');
+    // A tag's categories counted by their tag, not as "forms" (2026-11-30).
+    expect(axisListSummary(AXIS_LIST)).toBe('34 subjects, 14 settings and 2 tags (4 categories), 39 exceptions');
     // Each exception names a clutter subject and a keep setting of the list.
     const byId = new Map(AXIS_LIST.categories.map((c) => [c.id, c]));
     expect(AXIS_LIST.exceptions.every((e) => byId.get(e.subject)?.axis === 'subject' && byId.get(e.setting)?.axis === 'setting' && byId.get(e.setting)?.verdict === 'keep')).toBe(true);
@@ -333,12 +386,12 @@ describe('clutter by subject and setting', () => {
     // A phrase in two categories (as an edit can leave it) counts once.
     const twice = { categories: [{ ...AXIS_LIST.categories[0]!, descriptions: ['a', 'b'] }, { ...AXIS_LIST.categories[1]!, descriptions: ['b', 'c'] }], exceptions: [] };
     expect(axisDescriptionCount(twice)).toBe(3);
-    // The forms in one section per check: Screenshots, then Quality.
+    // The forms in one section per tag: Screenshots, then Quality.
     expect(axisSections(AXIS_LIST.categories).map((s) => [s.axis, s.categories.length])).toEqual([['subject', 34], ['setting', 14], ['form', 2], ['form', 2]]);
     const named = (id: string) => AXIS_LIST.categories.find((c) => c.id === id)!;
     // Screenshots are a form, against Not a screenshot: as a setting they won wherever no place fitted.
     expect([named('screenshots').axis, named('screenshots').verdict, named('photos').label]).toEqual(['form', 'clutter', 'Not a screenshot']);
-    // Photos of screens are in the check since 2026-12-02 (lab ss2), not a subject of their own.
+    // Photos of screens are in the tag since 2026-12-02 (lab ss2), not a subject of their own.
     expect(AXIS_LIST.categories.some((c) => c.id === 'screens')).toBe(false);
     // Flat viewings and moving is in My stuff since 2026-12-03 (lab fv8), and gone from the settings too.
     expect(AXIS_LIST.categories.some((c) => c.id === 'viewings')).toBe(false);
@@ -373,8 +426,8 @@ describe('form: screenshots, decided on their own', () => {
   const fPeople = cat('people', 'subject', 'keep', ['a selfie']);
   const fProducts = cat('products', 'subject', 'clutter', ['a product on a shelf']);
   const fShops = cat('shops', 'setting', 'neutral', ['a supermarket aisle']);
-  const shots = { ...cat('screenshots', 'form', 'clutter', ['a screenshot of a chat']), check: 'Screenshots' };
-  const notShots = { ...cat('photos', 'form', 'neutral', ['a person holding a phone']), label: 'Not a screenshot', check: 'Screenshots' };
+  const shots = { ...cat('screenshots', 'form', 'clutter', ['a screenshot of a chat']), tag: 'Screenshots' };
+  const notShots = { ...cat('photos', 'form', 'neutral', ['a person holding a phone']), label: 'Not a screenshot', tag: 'Screenshots' };
   const list = [fPeople, fProducts, fShops, shots, notShots];
   const formScored: ScoredAxis[] = list.map((category, i) => ({ category, vectors: [v(...list.map((_, j) => (i === j ? 1 : 0)))] }));
   const match = (row: Float32Array, s = settings) => matchAxes('p', row, formScored, free(formScored), s);
@@ -382,63 +435,70 @@ describe('form: screenshots, decided on their own', () => {
   it('says screenshot only when Screenshots is clearly ahead of Not a screenshot, whatever the subject and setting come to', () => {
     // A real screenshot of a chat: 0.7 against 0.58. A screenshot, and its content (a product, in a shop) is clutter too.
     const chat = match(v(0.3, 0.7, 0.6, 0.7, 0.58));
-    expect(checkOutcome(chat, list, 'Screenshots')).toEqual({ verdict: 'clutter', category: 3, reason: 'Screenshots is clutter' });
+    expect(tagOutcome(chat, list, 'Screenshots')).toEqual({ verdict: 'clutter', category: 3, reason: 'Screenshots is clutter' });
     expect(axisOutcome(chat, list, []).verdict).toBe('clutter');
     // A friend holding a phone: Screenshots 0.647, Not a screenshot 0.68: not a screenshot, named as such.
     const friend = match(v(0.7, 0.3, 0.6, 0.647, 0.68));
-    expect(checkOutcome(friend, list, 'Screenshots')).toEqual({ verdict: 'none', category: 4, reason: 'Not a screenshot' });
+    expect(tagOutcome(friend, list, 'Screenshots')).toEqual({ verdict: 'none', category: 4, reason: 'Not a screenshot' });
     // Keepers don't stop it: a screenshot of a selfie is kept by People, and still a screenshot.
     const selfieShot = match(v(0.7, 0.3, 0.6, 0.7, 0.58));
     expect(axisOutcome(selfieShot, list, []).verdict).toBe('keep');
-    expect(checkOutcome(selfieShot, list, 'Screenshots').verdict).toBe('clutter');
-    // Its outcome says what happens to it: offered, by its check, not "Kept".
+    expect(tagOutcome(selfieShot, list, 'Screenshots').verdict).toBe('clutter');
+    // Its outcome says what happens to it: offered, by its tag, not "Kept".
     const breakdownOf = (row: Float32Array, s = settings) => axisBreakdown(row, formScored, free(formScored), s, [], 2).outcome;
-    expect(breakdownOf(v(0.7, 0.3, 0.6, 0.7, 0.58))).toBe('Offered by its check: Screenshots · subject and setting: People keeps');
-    expect(breakdownOf(v(0.3, 0.7, 0.6, 0.7, 0.58))).toBe('Offered by its check: Screenshots · subject and setting: Products is clutter');
+    expect(breakdownOf(v(0.7, 0.3, 0.6, 0.7, 0.58))).toBe('Offered by its tag: Screenshots · subject and setting: People keeps');
+    expect(breakdownOf(v(0.3, 0.7, 0.6, 0.7, 0.58))).toBe('Offered by its tag: Screenshots · subject and setting: Products is clutter');
     // Neither: no subject reaches the minimum score, so no keeper is heard and no clutter counts.
-    expect(breakdownOf(v(0.3, 0.45, 0.6, 0.7, 0.58), { ...settings, subject: { minScore: 0.5, margin: 0.02 } })).toBe('Offered by its check: Screenshots · subject and setting: nothing that counts says clutter');
-    expect(breakdownOf(v(0.7, 0.3, 0.6, 0.647, 0.68))).toBe('Kept: People keeps · Screenshots check: Not a screenshot');
+    expect(breakdownOf(v(0.3, 0.45, 0.6, 0.7, 0.58), { ...settings, subject: { minScore: 0.5, margin: 0.02 } })).toBe('Offered by its tag: Screenshots · subject and setting: nothing that counts says clutter');
+    // Not offered by its tag: the outcome, then what each tag came to on a line of its own, without the tags' names (2026-12-04).
+    const kept = axisBreakdown(v(0.7, 0.3, 0.6, 0.647, 0.68), formScored, free(formScored), settings, [], 2);
+    expect([kept.outcome, kept.tagsLine]).toEqual(['Kept: People keeps', 'Not a screenshot']);
+    expect(axisBreakdown(v(0.7, 0.3, 0.6, 0.7, 0.58), formScored, free(formScored), settings, [], 2).tagsLine).toBeNull();
+    // With no tag in the list, no line.
+    expect(axisBreakdown(v(0.3, 0.7, 0.6), formScored.slice(0, 3), free(formScored.slice(0, 3)), settings, [], 2).tagsLine).toBeNull();
     // Too close: neither, named with its best.
-    expect(checkOutcome(match(v(0.3, 0.7, 0.6, 0.6, 0.59)), list, 'Screenshots')).toEqual({ verdict: 'none', category: 3, reason: 'Screenshots, too close' });
-    // With no form in the list, there are no checks; a check not in the list comes to nothing.
-    expect(matchAxes('p', v(0.3, 0.7, 0.6), formScored.slice(0, 3), free(formScored.slice(0, 3)), settings).checks).toEqual([]);
-    expect(checkOutcome(chat, list, 'Poor quality')).toEqual({ verdict: 'none', category: null, reason: 'no Poor quality check in the list' });
+    expect(tagOutcome(match(v(0.3, 0.7, 0.6, 0.6, 0.59)), list, 'Screenshots')).toEqual({ verdict: 'none', category: 3, reason: 'Screenshots, too close' });
+    // With no form in the list, there are no tags; a tag not in the list comes to nothing.
+    expect(matchAxes('p', v(0.3, 0.7, 0.6), formScored.slice(0, 3), free(formScored.slice(0, 3)), settings).tags).toEqual([]);
+    expect(tagOutcome(chat, list, 'Poor quality')).toEqual({ verdict: 'none', category: null, reason: 'no Poor quality tag in the list' });
   });
 
-  it('lets the keepers and the face named for a check stop it, and nothing else', () => {
+  it('lets the keepers and the face named for a tag stop it, and nothing else', () => {
     const selfieShot = v(0.7, 0.3, 0.6, 0.7, 0.58);
-    const stops = (keepers: string[], face: boolean) => ({ ...settings, checkStoppers: { Screenshots: { keepers, face } } });
-    // People named: the screenshot of a selfie, kept by People, isn't offered by the check, which says why.
-    expect(checkOutcome(match(selfieShot, stops(['people'], false)), list, 'Screenshots')).toEqual({ verdict: 'none', category: 3, reason: 'Screenshots, stopped by People' });
-    // Not named, or another check named: it still offers.
-    expect(checkOutcome(match(selfieShot, stops([], false)), list, 'Screenshots').verdict).toBe('clutter');
-    expect(checkOutcome(match(selfieShot, { ...settings, checkStoppers: { Quality: { keepers: ['people'], face: false } } }), list, 'Screenshots').verdict).toBe('clutter');
+    const stops = (keepers: string[], face: boolean) => ({ ...settings, tagStoppers: { Screenshots: { keepers, face } } });
+    // People named: the screenshot of a selfie, kept by People, isn't offered by the tag, which says why.
+    expect(tagOutcome(match(selfieShot, stops(['people'], false)), list, 'Screenshots')).toEqual({ verdict: 'none', category: 3, reason: 'Screenshots, stopped by People' });
+    // Not named, or another tag named: it still offers.
+    expect(tagOutcome(match(selfieShot, stops([], false)), list, 'Screenshots').verdict).toBe('clutter');
+    expect(tagOutcome(match(selfieShot, { ...settings, tagStoppers: { Quality: { keepers: ['people'], face: false } } }), list, 'Screenshots').verdict).toBe('clutter');
     // A face stops it only when one counts, and not when the best subject is one the face vote doesn't count against.
     const chatRow = v(0.3, 0.7, 0.6, 0.7, 0.58);
     const faced = (s: AxisSettings, has: boolean | null) => matchAxes('p', chatRow, formScored, free(formScored), s, has);
-    expect(checkOutcome(faced(stops([], true), true), list, 'Screenshots')).toEqual({ verdict: 'none', category: 3, reason: 'Screenshots, stopped by a face' });
-    expect(checkOutcome(faced(stops([], true), false), list, 'Screenshots').verdict).toBe('clutter');
-    expect(checkOutcome(faced(stops([], true), null), list, 'Screenshots').verdict).toBe('clutter');
-    expect(checkOutcome(faced({ ...stops([], true), faces: { ...settings.faces, notAgainst: ['products'] } }, true), list, 'Screenshots').verdict).toBe('clutter');
-    // A check that isn't clutter anyway stays as it was.
-    expect(checkOutcome(match(v(0.7, 0.3, 0.6, 0.647, 0.68), stops(['people'], true)), list, 'Screenshots').reason).toBe('Not a screenshot');
-    // Saved and read back; a check or keeper no longer in the list is dropped, and said.
-    const tuning = (checkStoppers: unknown) => JSON.stringify({ scoring: 'raw', settings: { raw: { ...settings, checkStoppers } } });
-    expect(readAxisTuning(tuning({ Screenshots: { keepers: ['people'], face: true } }), list).tuning.settings.raw.checkStoppers).toEqual({ Screenshots: { keepers: ['people'], face: true } });
+    expect(tagOutcome(faced(stops([], true), true), list, 'Screenshots')).toEqual({ verdict: 'none', category: 3, reason: 'Screenshots, stopped by a face' });
+    expect(tagOutcome(faced(stops([], true), false), list, 'Screenshots').verdict).toBe('clutter');
+    expect(tagOutcome(faced(stops([], true), null), list, 'Screenshots').verdict).toBe('clutter');
+    expect(tagOutcome(faced({ ...stops([], true), faces: { ...settings.faces, notAgainst: ['products'] } }, true), list, 'Screenshots').verdict).toBe('clutter');
+    // A tag that isn't clutter anyway stays as it was.
+    expect(tagOutcome(match(v(0.7, 0.3, 0.6, 0.647, 0.68), stops(['people'], true)), list, 'Screenshots').reason).toBe('Not a screenshot');
+    // Saved and read back; a tag or keeper no longer in the list is dropped, and said.
+    const tuning = (tagStoppers: unknown) => JSON.stringify({ scoring: 'raw', settings: { raw: { ...settings, tagStoppers } } });
+    expect(readAxisTuning(tuning({ Screenshots: { keepers: ['people'], face: true } }), list).tuning.settings.raw.tagStoppers).toEqual({ Screenshots: { keepers: ['people'], face: true } });
     const gone = readAxisTuning(tuning({ Screenshots: { keepers: ['people', 'products'], face: false }, Quality: { keepers: [], face: true } }), list);
-    expect(gone.tuning.settings.raw.checkStoppers).toEqual({ Screenshots: { keepers: ['people'], face: false } });
-    expect(gone.notes).toEqual(['Dropped “products” from what stops the raw check Screenshots: not a keep category in the list.', 'Dropped what stops the raw check Quality, no longer in the list.']);
+    expect(gone.tuning.settings.raw.tagStoppers).toEqual({ Screenshots: { keepers: ['people'], face: false } });
+    expect(gone.notes).toEqual(['Dropped “products” from what stops the raw tag Screenshots: not a keep category in the list.', 'Dropped what stops the raw tag Quality, no longer in the list.']);
     expect(() => readAxisTuning(tuning({ Screenshots: { keepers: 'people', face: true } }), list)).toThrow('need keepers (ids) and face');
-    const { checkStoppers: _, ...before } = settings;
-    expect(readAxisTuning(JSON.stringify({ scoring: 'raw', settings: { raw: before } }), list).tuning.settings.raw.checkStoppers).toEqual({});
+    const { tagStoppers: _, ...before } = settings;
+    expect(readAxisTuning(JSON.stringify({ scoring: 'raw', settings: { raw: before } }), list).tuning.settings.raw.tagStoppers).toEqual({});
+    // Saved while tags were called checks (until 2026-12-03): read from checkStoppers.
+    expect(readAxisTuning(JSON.stringify({ scoring: 'raw', settings: { raw: { ...before, checkStoppers: { Screenshots: { keepers: ['people'], face: true } } } } }), list).tuning.settings.raw.tagStoppers).toEqual({ Screenshots: { keepers: ['people'], face: true } });
   });
 
   it('splits a line into category names, in their verdict’s kind, and descriptions, the same way everywhere', () => {
     const parts = (text: string) => categoryParts(text, list).map((p) => [p.text, p.kind, p.term]);
     expect(parts('Products is clutter')).toEqual([['Products', 'clutter', false], [' is clutter', null, false]]);
-    // A check's name isn't its category's; a description is set apart; a keeper green, a neutral grey.
-    expect(parts('Screenshots check: Not a screenshot · “a screenshot of a chat” · People keeps · Shops')).toEqual([
-      ['Screenshots check: ', null, false],
+    // A tag's name isn't its category's; a description is set apart; a keeper green, a neutral grey.
+    expect(parts('Screenshots tag: Not a screenshot · “a screenshot of a chat” · People keeps · Shops')).toEqual([
+      ['Screenshots tag: ', null, false],
       ['Not a screenshot', 'neutral', false],
       [' · “', null, false],
       ['a screenshot of a chat', null, true],
@@ -456,11 +516,11 @@ describe('form: screenshots, decided on their own', () => {
     const input = (s = settings, sc = formScored) => ({ row, scored: sc, overlap: free(sc), settings: s, exceptions: [] });
     const buffed = { ...settings, descriptionWeights: { 'a screenshot of a chat': 0.02 } };
     const c = axisComparison(input(), input(buffed), ['Now', 'With the buff'], 3);
-    expect(c.summary).toEqual({ before: ['People keeps', 'Screenshots check: Screenshots, too close'], after: ['People keeps', 'Screenshots check: Screenshots is clutter'] });
+    expect(c.summary).toEqual({ before: ['People keeps', 'Screenshots tag: Screenshots, too close'], after: ['People keeps', 'Screenshots tag: Screenshots is clutter'] });
     expect(c.changed).toEqual([
       {
         // No heading of what changed (2026-11-27): the two lines say it, under the side's name on a line of its own.
-        name: 'Screenshots check',
+        name: 'Screenshots tag',
         before: 'Screenshots, 0.0100 ahead of Not a screenshot (needs 0.02) · too close, no say',
         after: 'Screenshots, 0.0300 ahead of Not a screenshot (needs 0.02) · counts',
         // The side's whole scoring, before and after: not only what moved (2026-11-25).
@@ -472,13 +532,13 @@ describe('form: screenshots, decided on their own', () => {
     expect(c.unchanged.map((x) => x.name)).toEqual(['Subject', 'Setting']);
     // Nothing changed: one breakdown, no fold.
     const same = axisComparison(input(), input(), ['Now', 'With the buff'], 3);
-    expect(same.summary).toEqual({ before: ['People keeps', 'Screenshots check: Screenshots, too close'], after: null });
+    expect(same.summary).toEqual({ before: ['People keeps', 'Screenshots tag: Screenshots, too close'], after: null });
     expect([same.changed, same.unchangedLine, same.unchanged.length]).toEqual([[], null, 3]);
     // A description replaced: the side changed though its outcome didn't, and both its scorings are shown.
     const reworded = formScored.map((x) => (x.category.id === 'photos' ? { ...x, category: { ...x.category, descriptions: ['a photo of a room'] } } : x));
     const r = axisComparison(input(), input(settings, reworded), ['Now', 'With the edits'], 3);
     expect(r.changed.map((x) => [x.name, x.beforeRows.map((y) => y.description), x.rows.map((y) => y.description)])).toEqual([
-      ['Screenshots check', ['a screenshot of a chat', 'a person holding a phone'], ['a screenshot of a chat', 'a photo of a room']],
+      ['Screenshots tag', ['a screenshot of a chat', 'a person holding a phone'], ['a screenshot of a chat', 'a photo of a room']],
     ]);
   });
 
@@ -492,20 +552,20 @@ describe('form: screenshots, decided on their own', () => {
     expect(counts.forms.map((c) => [c.category.id, c.trashable.map((p) => p.mediaKey)])).toEqual([['screenshots', ['chat', 'selfie shot']]]);
     expect(counts.clutter.find((c) => c.category.id === 'products')!.trashable.map((p) => p.mediaKey)).toEqual(['chat']);
     expect(counts.clutter.map((c) => c.category.id)).not.toContain('screenshots');
-    expect(counts.totals).toBe('Clutter 1 (33%) · kept 2 (67%) · neither 0 (0%) · and clutter in a check 2 (67%)');
+    expect(counts.totals).toBe('Clutter 1 (33%) · kept 2 (67%) · neither 0 (0%) · and clutter in a tag 2 (67%)');
   });
 
   it('buffs Not a screenshot to leave a photo out of Screenshots, and Stay brings it back; effects say which side', () => {
     const row = v(0.3, 0.7, 0.6, 0.65, 0.62);
-    const buffs = axisBuffsFor(row, formScored, free(formScored), settings, [], { check: 'Screenshots' }, 0.2);
+    const buffs = axisBuffsFor(row, formScored, free(formScored), settings, [], { tag: 'Screenshots' }, 0.2);
     expect(buffs.map((b) => [b.label, b.axis, b.description])).toEqual([['Not a screenshot', 'form', 'a person holding a phone']]);
     expect(buffs[0]!.by).toBeCloseTo(0.0101, 3);
     const after = withAxisBuff(settings, 'a person holding a phone', buffs[0]!.by!);
     expect(clutterIn(row, formScored, free(formScored), after, [], 3)).toBe(false);
     const lists = { before: list, after: list, exceptions: { before: [], after: [] } };
     const effects = axisEffects([match(row)], [match(row, after)], lists, new Map([['p', trashable]]));
-    expect(effects.leaves.map((c) => [c.side, c.fromDescription])).toEqual([[{ check: 'Screenshots' }, 'a screenshot of a chat']]);
-    // Products still offers it: the caption names every category that does, the check's own outcome in brackets (2026-11-25).
+    expect(effects.leaves.map((c) => [c.side, c.fromDescription])).toEqual([[{ tag: 'Screenshots' }, 'a screenshot of a chat']]);
+    // Products still offers it: the caption names every category that does, the tag's own outcome in brackets (2026-11-25).
     expect(axisCaption(effects.leaves[0]!, lists).map((part) => part.text).join('')).toBe('Products, Screenshots → Products (Screenshots, too close)');
     // The buff left it just under the minimum lead: Stay needs only the smallest step to bring it back.
     expect(axisStayRaise(row, formScored, free(formScored), after, [], 3, 'a screenshot of a chat', 0.2)).toBe(0.0001);
@@ -514,57 +574,59 @@ describe('form: screenshots, decided on their own', () => {
   });
 });
 
-describe('checks: each a competition of its own', () => {
-  // People (keep) | Shops (neutral) | Screenshots check: Screenshots (clutter), Not a screenshot (neutral) |
-  // Poor quality check: Accidental shots (clutter), Night lights (neutral).
+describe('tags: each a competition of its own', () => {
+  // People (keep) | Shops (neutral) | Screenshots tag: Screenshots (clutter), Not a screenshot (neutral) |
+  // Poor quality tag: Accidental shots (clutter), Night lights (neutral).
   const people = cat('people', 'subject', 'keep', ['a selfie']);
   const shops = cat('shops', 'setting', 'neutral', ['a supermarket aisle']);
-  const shots = { ...cat('screenshots', 'form', 'clutter', ['a phone screenshot']), check: 'Screenshots' };
-  const notShots = { ...cat('photos', 'form', 'neutral', ['a photo of a room']), label: 'Not a screenshot', check: 'Screenshots' };
-  const accidental = { ...cat('accidental', 'form', 'clutter', ['a blurry photo']), label: 'Accidental shots', check: 'Poor quality' };
-  const night = { ...cat('night', 'form', 'neutral', ['city lights at night']), label: 'Night lights', check: 'Poor quality' };
+  const shots = { ...cat('screenshots', 'form', 'clutter', ['a phone screenshot']), tag: 'Screenshots' };
+  const notShots = { ...cat('photos', 'form', 'neutral', ['a photo of a room']), label: 'Not a screenshot', tag: 'Screenshots' };
+  const accidental = { ...cat('accidental', 'form', 'clutter', ['a blurry photo']), label: 'Accidental shots', tag: 'Poor quality' };
+  const night = { ...cat('night', 'form', 'neutral', ['city lights at night']), label: 'Night lights', tag: 'Poor quality' };
   const list = [people, shops, shots, notShots, accidental, night];
   const scored: ScoredAxis[] = list.map((category, i) => ({ category, vectors: [v(...list.map((_, j) => (i === j ? 1 : 0)))] }));
   const match = (row: Float32Array) => matchAxes('p', row, scored, free(scored), settings);
 
-  it('decides each check apart: a photo can be in two, and a counterweight holds back its own check only', () => {
-    expect(checksOf(list)).toEqual(['Screenshots', 'Poor quality']);
-    // A blurry screenshot: both checks offer it.
+  it('decides each tag apart: a photo can be in two, and a counterweight holds back its own tag only', () => {
+    expect(tagsOf(list)).toEqual(['Screenshots', 'Poor quality']);
+    // A blurry screenshot: both tags offer it.
     const both = match(v(0.3, 0.3, 0.7, 0.6, 0.7, 0.6));
-    expect(checkOutcomes(both, list).map((o) => o.reason)).toEqual(['Screenshots is clutter', 'Accidental shots is clutter']);
-    expect(axisBreakdown(v(0.7, 0.3, 0.7, 0.6, 0.7, 0.6), scored, free(scored), settings, [], 2).outcome).toBe('Offered by its checks: Screenshots, Accidental shots · subject and setting: People keeps');
-    // Not a screenshot high: it holds back Screenshots, not Accidental shots; before checks, the higher of the two forms took the photo.
+    expect(tagOutcomes(both, list).map((o) => o.reason)).toEqual(['Screenshots is clutter', 'Accidental shots is clutter']);
+    expect(axisBreakdown(v(0.7, 0.3, 0.7, 0.6, 0.7, 0.6), scored, free(scored), settings, [], 2).outcome).toBe('Offered by its tags: Screenshots, Accidental shots · subject and setting: People keeps');
+    // Not a screenshot high: it holds back Screenshots, not Accidental shots; before tags, the higher of the two forms took the photo.
     const room = match(v(0.3, 0.3, 0.6, 0.75, 0.7, 0.6));
-    expect(checkOutcomes(room, list).map((o) => o.reason)).toEqual(['Not a screenshot', 'Accidental shots is clutter']);
+    expect(tagOutcomes(room, list).map((o) => o.reason)).toEqual(['Not a screenshot', 'Accidental shots is clutter']);
     // Night lights high: it holds back Accidental shots only.
-    expect(checkOutcomes(match(v(0.3, 0.3, 0.7, 0.6, 0.6, 0.65)), list).map((o) => o.reason)).toEqual(['Screenshots is clutter', 'Night lights']);
+    expect(tagOutcomes(match(v(0.3, 0.3, 0.7, 0.6, 0.6, 0.65)), list).map((o) => o.reason)).toEqual(['Screenshots is clutter', 'Night lights']);
+    // Neither tag offers it: both tags' results on one line under the outcome, apart by dots.
+    expect(axisBreakdown(v(0.7, 0.3, 0.6, 0.75, 0.6, 0.65), scored, free(scored), settings, [], 2).tagsLine).toBe('Not a screenshot · Night lights');
     // Counted in each, offered once in the totals.
     const counts = countAxes([both], list, [], new Map([['p', trashable]]), settings);
     expect(counts.forms.map((c) => [c.category.id, c.trashable.length])).toEqual([['screenshots', 1], ['accidental', 1]]);
-    expect(counts.totals).toBe('Clutter 0 (0%) · kept 1 (100%) · neither 0 (0%) · and clutter in a check 1 (100%)');
-    // Its outcome lines: the checks' results apart by dots, since a result has commas of its own ("…, too close").
-    expect(axisBreakdown(v(0.3, 0.3, 0.7, 0.6, 0.7, 0.6), scored, free(scored), settings, [], 2).lines).toEqual(['People keeps', 'Screenshots check: Screenshots is clutter · Poor quality check: Accidental shots is clutter']);
-    // The breakdown has a side per check.
-    expect(axisBreakdown(v(0.3, 0.3, 0.7, 0.6, 0.7, 0.6), scored, free(scored), settings, [], 2).sides.map((s) => s.name)).toEqual(['Subject', 'Setting', 'Screenshots check', 'Poor quality check']);
+    expect(counts.totals).toBe('Clutter 0 (0%) · kept 1 (100%) · neither 0 (0%) · and clutter in a tag 1 (100%)');
+    // Its outcome lines: the tags' results apart by dots, since a result has commas of its own ("…, too close").
+    expect(axisBreakdown(v(0.3, 0.3, 0.7, 0.6, 0.7, 0.6), scored, free(scored), settings, [], 2).lines).toEqual(['People keeps', 'Screenshots tag: Screenshots is clutter · Poor quality tag: Accidental shots is clutter']);
+    // The breakdown has a side per tag.
+    expect(axisBreakdown(v(0.3, 0.3, 0.7, 0.6, 0.7, 0.6), scored, free(scored), settings, [], 2).sides.map((s) => s.name)).toEqual(['Subject', 'Setting', 'Screenshots tag', 'Poor quality tag']);
   });
 
-  it('buffs only its own check\u2019s counterweights, and a change tells each check apart', () => {
+  it('buffs only its own tag\u2019s counterweights, and a change tells each tag apart', () => {
     const row = v(0.3, 0.3, 0.7, 0.6, 0.7, 0.6);
-    expect(axisBuffsFor(row, scored, free(scored), settings, [], { check: 'Poor quality' }, 0.2).map((b) => b.label)).toEqual(['Night lights']);
-    expect(axisBuffsFor(row, scored, free(scored), settings, [], { check: 'Screenshots' }, 0.2).map((b) => b.label)).toEqual(['Not a screenshot']);
+    expect(axisBuffsFor(row, scored, free(scored), settings, [], { tag: 'Poor quality' }, 0.2).map((b) => b.label)).toEqual(['Night lights']);
+    expect(axisBuffsFor(row, scored, free(scored), settings, [], { tag: 'Screenshots' }, 0.2).map((b) => b.label)).toEqual(['Not a screenshot']);
     // Accidental shots moved out of Poor quality into Screenshots: there it competes with Screenshots, which is higher.
-    const moved = list.map((c) => (c.id === 'accidental' ? { ...c, check: 'Screenshots' } : c));
+    const moved = list.map((c) => (c.id === 'accidental' ? { ...c, tag: 'Screenshots' } : c));
     const movedScored: ScoredAxis[] = moved.map((category, i) => ({ category, vectors: scored[i]!.vectors }));
     const after = matchAxes('p', v(0.3, 0.3, 0.72, 0.6, 0.7, 0.6), movedScored, free(movedScored), settings);
     const before = matchAxes('p', v(0.3, 0.3, 0.72, 0.6, 0.7, 0.6), scored, free(scored), settings);
     const effects = axisEffects([before], [after], { before: list, after: moved, exceptions: { before: [], after: [] } }, new Map([['p', trashable]]));
-    expect(effects.leaves.map((c) => c.side)).toEqual([{ check: 'Poor quality' }]);
+    expect(effects.leaves.map((c) => c.side)).toEqual([{ tag: 'Poor quality' }]);
     expect(effects.joins).toEqual([]);
   });
 
-  it('follows a form into a check of another name: still offered is no change, and the comparison pairs the checks', () => {
-    // Before checks had names: all four forms in one, "Form", where the higher of Screenshots and Accidental shots took the photo.
-    const one = list.map((c) => (c.axis === 'form' ? { ...c, check: 'Form' } : c));
+  it('follows a form into a tag of another name: still offered is no change, and the comparison pairs the tags', () => {
+    // Before tags had names: all four forms in one, "Form", where the higher of Screenshots and Accidental shots took the photo.
+    const one = list.map((c) => (c.axis === 'form' ? { ...c, tag: 'Form' } : c));
     const oneScored: ScoredAxis[] = one.map((category, i) => ({ category, vectors: scored[i]!.vectors }));
     const row = v(0.3, 0.3, 0.75, 0.6, 0.7, 0.6);
     const [before, after] = [matchAxes('p', row, oneScored, free(oneScored), settings), match(row)];
@@ -572,23 +634,23 @@ describe('checks: each a competition of its own', () => {
     // Screenshots offers it in both: no change. Accidental shots, apart now, offers it too: it joins.
     expect(effects.leaves).toEqual([]);
     expect(effects.moves).toEqual([]);
-    expect(effects.joins.map((c) => [c.side, c.before.verdict, c.after.reason])).toEqual([[{ check: 'Poor quality' }, 'none', 'Accidental shots is clutter']]);
+    expect(effects.joins.map((c) => [c.side, c.before.verdict, c.after.reason])).toEqual([[{ tag: 'Poor quality' }, 'none', 'Accidental shots is clutter']]);
     // Screenshots offered it all along: its caption says so, not "not suggested".
     const lists = { before: one, after: list, exceptions: { before: [], after: [] } };
     expect(axisCaption(effects.joins[0]!, lists).map((p) => p.text).join('')).toBe('Screenshots → Screenshots, Accidental shots');
-    // The comparison: the Form check pairs with both checks it was split into, named before and after.
+    // The comparison: the Form tag pairs with both tags it was split into, named before and after.
     const input = (sc: ScoredAxis[], r = row) => ({ row: r, scored: sc, overlap: free(sc), settings, exceptions: [] });
     const c = axisComparison(input(oneScored), input(scored), ['Now', 'With the edits'], 3);
-    // Its line before is another check's, so it says which, under the side's name.
-    expect(c.changed.map((x) => [x.name, x.before.split(':')[0]])).toEqual([['Screenshots check', 'before in the Form check'], ['Poor quality check', 'before in the Form check']]);
-    // Each shows its check's whole scoring with the edits, and the Form check's before.
+    // Its line before is another tag's, so it says which, under the side's name.
+    expect(c.changed.map((x) => [x.name, x.before.split(':')[0]])).toEqual([['Screenshots tag', 'before in the Form tag'], ['Poor quality tag', 'before in the Form tag']]);
+    // Each shows its tag's whole scoring with the edits, and the Form tag's before.
     expect(c.changed.map((x) => x.rows.map((r) => r.label))).toEqual([['Screenshots', 'Not a screenshot'], ['Accidental shots', 'Night lights']]);
     expect(c.changed[0]!.beforeRows.map((r) => r.label)).toEqual(['Screenshots', 'Accidental shots', 'Not a screenshot']);
-    // A check gone altogether is named, not left out.
-    const noChecks = list.filter((x) => x.axis !== 'form');
-    const noScored: ScoredAxis[] = noChecks.map((category, i) => ({ category, vectors: [v(...noChecks.map((_, j) => (i === j ? 1 : 0)))] }));
+    // A tag gone altogether is named, not left out.
+    const noTags = list.filter((x) => x.axis !== 'form');
+    const noScored: ScoredAxis[] = noTags.map((category, i) => ({ category, vectors: [v(...noTags.map((_, j) => (i === j ? 1 : 0)))] }));
     const g = axisComparison(input(oneScored), input(noScored, v(0.3, 0.3)), ['Now', 'With the edits'], 3);
-    expect(g.changed.map((x) => [x.name, x.after])).toEqual([['Form check', 'none']]);
+    expect(g.changed.map((x) => [x.name, x.after])).toEqual([['Form tag', 'none']]);
   });
 });
 
@@ -808,14 +870,14 @@ describe("the page's saved settings, one set per scoring", () => {
     const { tuning, notes } = readAxisTuning(JSON.stringify(old), list);
     // The evened-out ones start as shipped (plain until 2026-11-26, when the page's were shipped).
     // Trips came later (2026-11-26): off, with the rules to start with. The votes a pool counts (2026-11-27): the 3 it always was.
-    // Directions taken out (2026-11-28): none. What stops a check (2026-12-01): nothing.
-    expect(tuning).toEqual({ scoring: 'raw', settings: { raw: { ...old, pooling: 0, pooledVotes: 3, pooledRuns: false, poolApart: false, poolKeepers: true, keepersCloseBehind: true, trips: STARTING_TRIP_SETTINGS, tripRules: STARTING_TRIP_RULES.raw, removed: [], faces: FACE_VOTE_OFF, checkStoppers: {} }, evened: STARTING_AXIS_SETTINGS.evened } });
+    // Directions taken out (2026-11-28): none. What stops a tag (2026-12-01): nothing.
+    expect(tuning).toEqual({ scoring: 'raw', settings: { raw: { ...old, pooling: 0, pooledVotes: 3, pooledRuns: false, poolApart: false, poolKeepers: true, keepersCloseBehind: true, trips: STARTING_TRIP_SETTINGS, tripRules: STARTING_TRIP_RULES.raw, removed: [], faces: FACE_VOTE_OFF, tagStoppers: {} }, evened: STARTING_AXIS_SETTINGS.evened } });
     expect(notes).toEqual(['The settings were saved before evening out came to subject and setting: they are the raw settings now, and the evened-out ones start afresh.']);
-    // Saved with the checks not offering alone, a switch removed 2026-11-30: they offer on their own again, and it says so.
+    // Saved with the tags not offering alone, a switch removed 2026-11-30: they offer on their own again, and it says so.
     const off = { scoring: 'raw', settings: { raw: { ...STARTING_AXIS_SETTINGS.raw, checksAlone: false }, evened: STARTING_AXIS_SETTINGS.evened } };
     const read = readAxisTuning(JSON.stringify(off), AXIS_LIST.categories);
     expect(read.tuning.settings.raw).not.toHaveProperty('checksAlone');
-    expect(read.notes).toContain('The raw checks offer on their own again: the switch is gone (2026-11-30), as off it gutted Screenshots.');
+    expect(read.notes).toContain('The raw tags offer on their own again: the switch is gone (2026-11-30), as off it gutted Screenshots.');
     // Saved with a number of votes: kept; one that can't be: refused.
     const saved = { scoring: 'raw', settings: { raw: { ...STARTING_AXIS_SETTINGS.raw, pooledVotes: 5 }, evened: STARTING_AXIS_SETTINGS.evened } };
     expect(readAxisTuning(JSON.stringify(saved), AXIS_LIST.categories).tuning.settings.raw.pooledVotes).toBe(5);
@@ -934,43 +996,49 @@ describe('editing subjects and settings', () => {
     expect(readAxisList(JSON.stringify({ categories: listOf(draft).list, exceptions: [] }), { categories, exceptions: [] }).notes[0]).toContain('People is a form');
   });
 
-  it('puts each form in a check, keeps it through saving, and says what moved between checks', () => {
-    const shots = { ...cat('screenshots', 'form', 'clutter', ['a phone screenshot']), check: 'Screenshots' };
-    const notShots = { ...cat('photos', 'form', 'neutral', ['a photo of a room']), check: 'Screenshots' };
+  it('puts each form in a tag, keeps it through saving, and says what moved between tags', () => {
+    const shots = { ...cat('screenshots', 'form', 'clutter', ['a phone screenshot']), tag: 'Screenshots' };
+    const notShots = { ...cat('photos', 'form', 'neutral', ['a photo of a room']), tag: 'Screenshots' };
     const withForms = [...categories, shots, notShots];
     let draft = draftOf(withForms);
-    expect(draftChecks(draft)).toEqual(['Screenshots']);
-    // A subject made a form joins the list's first check; a new name starts a check of its own; a new form joins the list's first.
+    expect(draftTags(draft)).toEqual(['Screenshots']);
+    // A subject made a form joins the list's first tag; a new name starts a tag of its own; a new form joins the list's first.
     draft = setAxis(draft, 'repairs', 'form');
-    draft = setCheck(draft, 'repairs', 'Poor quality');
+    draft = setTag(draft, 'repairs', 'Poor quality');
     draft = addAxisCategory(draft, 'Night', 'form', 'neutral');
-    expect(draft.filter((c) => c.axis === 'form').map((c) => [c.id, c.check])).toEqual([['repairs', 'Poor quality'], ['screenshots', 'Screenshots'], ['photos', 'Screenshots'], ['custom-night', 'Poor quality']]);
-    // A check named when adding: the new form goes there; a new name starts a check.
+    expect(draft.filter((c) => c.axis === 'form').map((c) => [c.id, c.tag])).toEqual([['repairs', 'Poor quality'], ['screenshots', 'Screenshots'], ['photos', 'Screenshots'], ['custom-night', 'Poor quality']]);
+    // A tag named when adding: the new form goes there; a new name starts a tag.
     const named = addAxisCategory(draft, 'Sharp', 'form', 'neutral', ' Screenshots ');
-    expect(named.find((c) => c.id === 'custom-sharp')!.check).toBe('Screenshots');
-    expect(addAxisCategory(draft, 'Memes', 'form', 'clutter', 'Forwarded').find((c) => c.id === 'custom-memes')!.check).toBe('Forwarded');
-    expect(draftChecks(addAxisCategory(draft, 'Memes', 'form', 'clutter', 'Forwarded'))).toContain('Forwarded');
+    expect(named.find((c) => c.id === 'custom-sharp')!.tag).toBe('Screenshots');
+    expect(addAxisCategory(draft, 'Memes', 'form', 'clutter', 'Forwarded').find((c) => c.id === 'custom-memes')!.tag).toBe('Forwarded');
+    expect(draftTags(addAxisCategory(draft, 'Memes', 'form', 'clutter', 'Forwarded'))).toContain('Forwarded');
     expect(draftSections(draft, { subject: 'S', setting: 'T' }).map((x) => [x.key, x.categories.map((c) => c.id)])).toEqual([
       ['subject', ['products', 'people', 'food']],
       ['setting', ['shops', 'museums', 'carparks']],
-      ['check Poor quality', ['repairs', 'custom-night']],
-      ['check Screenshots', ['screenshots', 'photos']],
+      ['tag Poor quality', ['repairs', 'custom-night']],
+      ['tag Screenshots', ['screenshots', 'photos']],
     ]);
     const { list } = listOf(draft);
-    expect(list.find((c) => c.id === 'repairs')).toMatchObject({ axis: 'form', check: 'Poor quality' });
-    // Only forms carry a check.
-    expect(list.find((c) => c.id === 'products')).not.toHaveProperty('check');
-    expect(listChanges(withForms, list)).toEqual(['Repairs is now in the Poor quality check', 'Added Night (neutral) in the Poor quality check']);
-    expect(listChanges(withForms, listOf(setCheck(draftOf(withForms), 'photos', 'Other')).list)).toEqual(['Photos is now in the Other check']);
-    expect(isShipped(listOf(setCheck(draftOf(withForms), 'photos', 'Other')).list, withForms)).toBe(false);
-    // A check with no name is named at Save; only a form can be put in a check.
-    expect(draftProblems(setCheck(draftOf(withForms), 'photos', ' '))).toContain('Photos has no check: name the check it is in.');
-    expect(() => setCheck(draftOf(withForms), 'products', 'X')).toThrow('only forms are in a check');
-    // A list kept before checks: its forms are in one check, as they competed before; a check on a subject is refused.
+    expect(list.find((c) => c.id === 'repairs')).toMatchObject({ axis: 'form', tag: 'Poor quality' });
+    // Only forms carry a tag.
+    expect(list.find((c) => c.id === 'products')).not.toHaveProperty('tag');
+    expect(listChanges(withForms, list)).toEqual(['Repairs is now in the Poor quality tag', 'Added Night (neutral) in the Poor quality tag']);
+    expect(listChanges(withForms, listOf(setTag(draftOf(withForms), 'photos', 'Other')).list)).toEqual(['Photos is now in the Other tag']);
+    expect(isShipped(listOf(setTag(draftOf(withForms), 'photos', 'Other')).list, withForms)).toBe(false);
+    // A tag with no name is named at Save; only a form can be put in a tag.
+    expect(draftProblems(setTag(draftOf(withForms), 'photos', ' '))).toContain('Photos has no tag: name the tag it is in.');
+    expect(() => setTag(draftOf(withForms), 'products', 'X')).toThrow('only forms are in a tag');
+    // A list kept before tags: its forms are in one tag, as they competed before; a tag on a subject is refused.
     const legacy = readAxisList(JSON.stringify({ categories: [...categories, cat('screenshots', 'form', 'clutter', ['a phone screenshot']), cat('photos', 'form', 'neutral', ['a photo of a room'])], exceptions: [] }), { categories, exceptions: [] });
-    expect([legacy.notes, checksOf(legacy.list.categories)]).toEqual([[], [DEFAULT_CHECK]]);
-    const odd = readAxisList(JSON.stringify({ categories: categories.map((c) => (c.id === 'products' ? { ...c, check: 'X' } : c)), exceptions: [] }), { categories, exceptions: [] });
+    expect([legacy.notes, tagsOf(legacy.list.categories)]).toEqual([[], [DEFAULT_TAG]]);
+    const odd = readAxisList(JSON.stringify({ categories: categories.map((c) => (c.id === 'products' ? { ...c, tag: 'X' } : c)), exceptions: [] }), { categories, exceptions: [] });
     expect(odd.notes[0]).toContain('isn’t a list of subjects and settings');
+    // A list kept while tags were called checks (until 2026-12-03): each form's check is its tag, and nothing is said.
+    const asChecks = readAxisList(JSON.stringify({ categories: [...categories, { ...cat('screenshots', 'form', 'clutter', ['a phone screenshot']), check: 'Screenshots' }, { ...cat('accidental', 'form', 'clutter', ['a blurry photo']), check: 'Quality' }], exceptions: [] }), { categories, exceptions: [] });
+    expect([asChecks.notes, tagsOf(asChecks.list.categories)]).toEqual([[], ['Screenshots', 'Quality']]);
+    expect(asChecks.list.categories.find((c) => c.id === 'screenshots')).not.toHaveProperty('check');
+    // A check on a subject is refused, as a tag is.
+    expect(readAxisList(JSON.stringify({ categories: categories.map((c) => (c.id === 'products' ? { ...c, check: 'X' } : c)), exceptions: [] }), { categories, exceptions: [] }).notes[0]).toContain('isn’t a list of subjects and settings');
   });
 
   it('names what must be put right: both axes, some clutter, and exceptions that name what is there', () => {
@@ -987,6 +1055,16 @@ describe('editing subjects and settings', () => {
     const from: PairException[] = [{ subject: 'repairs', setting: 'museums', verdict: 'clutter' }, { subject: 'products', setting: 'shops', verdict: 'keep' }];
     const to: PairException[] = [{ subject: 'repairs', setting: 'museums', verdict: 'keep' }, { subject: 'people', setting: 'carparks', verdict: 'clutter' }];
     expect(exceptionChanges(from, to, categories)).toEqual(['Exception Repairs in Museums is now keep', 'Added exception: People in Carparks → clutter', 'Removed exception: Products in Shops']);
+  });
+
+  it('names every category that can offer a photo: the clutter ones, and a side only a clutter exception makes offer', () => {
+    const clutter = ['products', 'repairs', 'carparks'];
+    expect(offeringCategories(categories, []).map((c) => c.id)).toEqual(clutter);
+    // People (keep) in Shops (neutral): offered as People, the subject, in the list's order.
+    expect(offeringCategories(categories, [{ subject: 'people', setting: 'shops', verdict: 'clutter' }]).map((c) => c.id)).toEqual(['products', 'people', 'repairs', 'carparks']);
+    // People in Carparks: offered as Carparks, already clutter; a keep exception, or one naming what isn't there, offers nothing.
+    expect(offeringCategories(categories, [{ subject: 'people', setting: 'carparks', verdict: 'clutter' }]).map((c) => c.id)).toEqual(clutter);
+    expect(offeringCategories(categories, [{ subject: 'people', setting: 'shops', verdict: 'keep' }, { subject: 'gone', setting: 'shops', verdict: 'clutter' }]).map((c) => c.id)).toEqual(clutter);
   });
 
   it('keeps the edited list in this browser, or nothing when it is the shipped one, and refuses one it can’t use', () => {

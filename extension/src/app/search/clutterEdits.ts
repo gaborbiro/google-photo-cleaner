@@ -4,7 +4,7 @@
 // the edits as text, to make them permanent in clutterAxes.ts.
 
 import { withWeight, type Scoring } from './clutter';
-import { checkOf, checkTitle, DEFAULT_CHECK, kindOf, removedWithWords, type Axis, type AxisCategory, type AxisList, type AxisSettings, type AxisTuning, type PairException, type Verdict } from './clutterAxes';
+import { tagOf, tagTitle, DEFAULT_TAG, kindOf, removedWithWords, type Axis, type AxisCategory, type AxisList, type AxisSettings, type AxisTuning, type PairException, type Verdict } from './clutterAxes';
 import { faceVoteLine } from './clutterFaces';
 
 /** A description being edited: its words, and what they were in the list the draft started from (null when added here). */
@@ -19,8 +19,8 @@ export interface DraftCategory {
   label: string;
   axis: Axis;
   verdict: Verdict;
-  /** A form's check ([AxisCategory.check]); null for a subject or setting. Kept while it is moved to another axis and back. */
-  check: string | null;
+  /** A form's tag ([AxisCategory.tag]); null for a subject or setting. Kept while it is moved to another axis and back. */
+  tag: string | null;
   /** Whether it counts only with a face in the photo ([AxisCategory.needsFace]). */
   needsFace: boolean;
   descriptions: DraftDescription[];
@@ -30,7 +30,7 @@ export type Draft = DraftCategory[];
 
 /** A draft of [list], to edit. */
 export function draftOf(list: readonly AxisCategory[]): Draft {
-  return list.map((c) => ({ id: c.id, label: c.label, axis: c.axis, verdict: c.verdict, check: c.axis === 'form' ? checkOf(c) : null, needsFace: c.needsFace === true, descriptions: c.descriptions.map((text) => ({ text, was: text })) }));
+  return list.map((c) => ({ id: c.id, label: c.label, axis: c.axis, verdict: c.verdict, tag: c.axis === 'form' ? tagOf(c) : null, needsFace: c.needsFace === true, descriptions: c.descriptions.map((text) => ({ text, was: text })) }));
 }
 
 /** The list a draft makes, and the descriptions reworded in it (the words before → after), so their weights carry over. */
@@ -42,7 +42,7 @@ export function listOf(draft: Draft): { list: AxisCategory[]; renames: Record<st
     kind: kindOf(c.verdict),
     axis: c.axis,
     verdict: c.verdict,
-    ...(c.axis === 'form' ? { check: (c.check ?? DEFAULT_CHECK).trim() } : {}),
+    ...(c.axis === 'form' ? { tag: (c.tag ?? DEFAULT_TAG).trim() } : {}),
     ...(c.needsFace ? { needsFace: true as const } : {}),
     descriptions: c.descriptions.map((d) => {
       const text = d.text.trim();
@@ -122,34 +122,34 @@ export function renameCategory(draft: Draft, id: string, label: string): Draft {
 
 /** A draft's category made [axis]: what a photo is of, where it is, or what kind of image. A verdict the axis can't have is named at Save ([draftProblems]). */
 export function setAxis(draft: Draft, id: string, axis: Axis): Draft {
-  return changed(draft, id, (c) => ({ ...c, axis, check: axis === 'form' && c.check === null ? firstCheck(draft) : c.check }));
+  return changed(draft, id, (c) => ({ ...c, axis, tag: axis === 'form' && c.tag === null ? firstTag(draft) : c.tag }));
 }
 
-/** The check a form joins when none is named: the list's first, or [DEFAULT_CHECK]. */
-function firstCheck(draft: Draft): string {
-  return draft.find((c) => c.axis === 'form' && c.check !== null)?.check ?? DEFAULT_CHECK;
+/** The tag a form joins when none is named: the list's first, or [DEFAULT_TAG]. */
+function firstTag(draft: Draft): string {
+  return draft.find((c) => c.axis === 'form' && c.tag !== null)?.tag ?? DEFAULT_TAG;
 }
 
-/** A draft's form put in the check named [check]: a new name starts a check of its own. */
-export function setCheck(draft: Draft, id: string, check: string): Draft {
+/** A draft's form put in the tag named [tag]: a new name starts a tag of its own. */
+export function setTag(draft: Draft, id: string, tag: string): Draft {
   const category = categoryIn(draft, id);
-  if (category.axis !== 'form') throw new Error(`${category.label} is a ${category.axis}: only forms are in a check`);
-  return changed(draft, id, (c) => ({ ...c, check }));
+  if (category.axis !== 'form') throw new Error(`${category.label} is a ${category.axis}: only forms are in a tag`);
+  return changed(draft, id, (c) => ({ ...c, tag }));
 }
 
-/** The checks of [draft]'s forms, in the order their first form comes. */
-export function draftChecks(draft: Draft): string[] {
-  return [...new Set(draft.filter((c) => c.axis === 'form').map((c) => c.check ?? DEFAULT_CHECK))];
+/** The tags of [draft]'s forms, in the order their first form comes. */
+export function draftTags(draft: Draft): string[] {
+  return [...new Set(draft.filter((c) => c.axis === 'form').map((c) => c.tag ?? DEFAULT_TAG))];
 }
 
-/** The editor's parts: subjects, settings, each check's forms. */
+/** The editor's parts: subjects, settings, each tag's forms. */
 export function draftSections(draft: Draft, headings: Record<'subject' | 'setting', string>): { key: string; axis: Axis; title: string; categories: DraftCategory[] }[] {
   const of = (axis: Axis) => draft.filter((c) => c.axis === axis);
-  const checks = draftChecks(draft);
+  const tags = draftTags(draft);
   return [
     { key: 'subject', axis: 'subject', title: headings.subject, categories: of('subject') },
     { key: 'setting', axis: 'setting', title: headings.setting, categories: of('setting') },
-    ...(checks.length === 0 ? [{ key: 'form', axis: 'form' as const, title: 'Checks: none yet', categories: [] }] : checks.map((check) => ({ key: `check ${check}`, axis: 'form' as const, title: checkTitle(check), categories: of('form').filter((c) => (c.check ?? DEFAULT_CHECK) === check) }))),
+    ...(tags.length === 0 ? [{ key: 'form', axis: 'form' as const, title: 'Tags: none yet', categories: [] }] : tags.map((tag) => ({ key: `tag ${tag}`, axis: 'form' as const, title: tagTitle(tag), categories: of('form').filter((c) => (c.tag ?? DEFAULT_TAG) === tag) }))),
   ];
 }
 
@@ -180,14 +180,14 @@ export function setVerdict(draft: Draft, id: string, verdict: Verdict): Draft {
 
 /**
  * [draft] with a new category named [label] at the end of its axis, with an id of its own and no descriptions yet.
- * A form goes in [check], or when none is given the list's first check.
+ * A form goes in [tag], or when none is given the list's first tag.
  */
-export function addAxisCategory(draft: Draft, label: string, axis: Axis, verdict: Verdict, check: string | null = null): Draft {
+export function addAxisCategory(draft: Draft, label: string, axis: Axis, verdict: Verdict, tag: string | null = null): Draft {
   const base = `custom-${label.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'category'}`;
   const ids = new Set(draft.map((c) => c.id));
   let id = base;
   for (let i = 2; ids.has(id); i++) id = `${base}-${i}`;
-  const category: DraftCategory = { id, label, axis, verdict, check: axis === 'form' ? check?.trim() || firstCheck(draft) : null, needsFace: false, descriptions: [] };
+  const category: DraftCategory = { id, label, axis, verdict, tag: axis === 'form' ? tag?.trim() || firstTag(draft) : null, needsFace: false, descriptions: [] };
   const last = draft.map((c) => c.axis).lastIndexOf(axis);
   return last < 0 ? [...draft, category] : [...draft.slice(0, last + 1), category, ...draft.slice(last + 1)];
 }
@@ -205,7 +205,7 @@ export function draftProblems(draft: Draft): string[] {
     if (label === '') problems.push('A category has no name.');
     else labels.set(label.toLowerCase(), (labels.get(label.toLowerCase()) ?? 0) + 1);
     if (c.descriptions.length === 0) problems.push(`${label || 'A category'} has no descriptions.`);
-    if (c.axis === 'form' && (c.check ?? DEFAULT_CHECK).trim() === '') problems.push(`${label || 'A form'} has no check: name the check it is in.`);
+    if (c.axis === 'form' && (c.tag ?? DEFAULT_TAG).trim() === '') problems.push(`${label || 'A form'} has no tag: name the tag it is in.`);
     if (c.axis === 'form' && !verdictsFor('form').includes(c.verdict)) problems.push(`${label || 'A form'} is a form, which offers a photo or holds others back, apart from subjects and settings: make it clutter or neutral.`);
     for (const d of c.descriptions) {
       const text = d.text.trim();
@@ -247,7 +247,7 @@ export function exceptionProblems(draft: Draft, exceptions: readonly PairExcepti
 
 /** Whether [list] is the same as [shipped]: the same categories, names, axes, verdicts and descriptions, in the same order. */
 export function isShipped(list: readonly AxisCategory[], shipped: readonly AxisCategory[]): boolean {
-  const form = (l: readonly AxisCategory[]) => JSON.stringify(l.map((c) => [c.id, c.label, c.axis, c.verdict, c.axis === 'form' ? checkOf(c) : null, c.needsFace === true, c.descriptions]));
+  const form = (l: readonly AxisCategory[]) => JSON.stringify(l.map((c) => [c.id, c.label, c.axis, c.verdict, c.axis === 'form' ? tagOf(c) : null, c.needsFace === true, c.descriptions]));
   return form(list) === form(shipped);
 }
 
@@ -264,13 +264,13 @@ export function listChanges(from: readonly AxisCategory[], list: readonly AxisCa
   const homeAfter = new Map(list.flatMap((c) => c.descriptions.map((d) => [d, c] as const)));
   for (const c of list) {
     const was = before.get(c.id);
-    const check = c.axis === 'form' ? checkOf(c) : null;
-    // A check's categories are named by their check, not as "forms" (2026-11-30: one concept fewer).
-    if (!was) lines.push(check === null ? `Added ${c.axis} ${c.label} (${c.verdict})` : `Added ${c.label} (${c.verdict}) in the ${check} check`);
+    const tag = c.axis === 'form' ? tagOf(c) : null;
+    // A tag's categories are named by their tag, not as "forms" (2026-11-30: one concept fewer).
+    if (!was) lines.push(tag === null ? `Added ${c.axis} ${c.label} (${c.verdict})` : `Added ${c.label} (${c.verdict}) in the ${tag} tag`);
     else {
       if (was.label !== c.label) lines.push(`Renamed ${was.label} to ${c.label}`);
-      if (was.axis !== c.axis) lines.push(check === null ? `${c.label} is now a ${c.axis}` : `${c.label} is now in the ${check} check`);
-      else if (check !== null && checkOf(was) !== check) lines.push(`${c.label} is now in the ${check} check`);
+      if (was.axis !== c.axis) lines.push(tag === null ? `${c.label} is now a ${c.axis}` : `${c.label} is now in the ${tag} tag`);
+      else if (tag !== null && tagOf(was) !== tag) lines.push(`${c.label} is now in the ${tag} tag`);
       if (was.verdict !== c.verdict) lines.push(`${c.label} is now ${c.verdict}`);
       if ((was.needsFace === true) !== (c.needsFace === true)) lines.push(`${c.label} ${c.needsFace ? 'now needs a face' : 'no longer needs a face'}`);
     }
@@ -381,9 +381,9 @@ export function tuningEdits(before: AxisTuning, after: AxisTuning, labelOf: (id:
     // With their words: a direction reworded at the same strength is a change too.
     line('taken out of every fingerprint', removedWithWords(was.removed), removedWithWords(now.removed), '');
     line('face vote', faceVoteLine(was.faces), faceVoteLine(now.faces), '');
-    const stops = (x: AxisSettings['checkStoppers'][string] | undefined) => (x === undefined ? null : [...x.keepers.map(labelOf), ...(x.face ? ['a face'] : [])].join(', ') || 'nothing');
-    for (const check of [...new Set([...Object.keys(was.checkStoppers), ...Object.keys(now.checkStoppers)])].sort()) {
-      line(`what stops ${check}`, stops(was.checkStoppers[check]), stops(now.checkStoppers[check]), 'nothing');
+    const stops = (x: AxisSettings['tagStoppers'][string] | undefined) => (x === undefined ? null : [...x.keepers.map(labelOf), ...(x.face ? ['a face'] : [])].join(', ') || 'nothing');
+    for (const tag of [...new Set([...Object.keys(was.tagStoppers), ...Object.keys(now.tagStoppers)])].sort()) {
+      line(`what stops ${tag}`, stops(was.tagStoppers[tag]), stops(now.tagStoppers[tag]), 'nothing');
     }
   }
   return lines;
@@ -440,15 +440,23 @@ export function readAxisList(text: string | null, shipped: AxisList): { list: Ax
   // A baseline ("Any photo") was for the floor, removed 2026-11-28: left out of a list kept from before, and said.
   const notes: string[] = [];
   if (Array.isArray(saved.categories)) {
-    const baselines = saved.categories.filter((c) => (c as { axis?: unknown } | null)?.axis === 'baseline');
-    if (baselines.length > 0) {
-      notes.push(`Left out ${baselines.map((c) => `“${(c as AxisCategory).label}”`).join(', ')}: it was the floor's baseline, and the floor is gone.`);
-      saved = { ...saved, categories: saved.categories.filter((c) => !baselines.includes(c)) };
-    }
+    const all: AxisCategory[] = saved.categories;
+    const baselines = all.filter((c) => (c as { axis?: unknown } | null)?.axis === 'baseline');
+    if (baselines.length > 0) notes.push(`Left out ${baselines.map((c) => `“${c.label}”`).join(', ')}: it was the floor's baseline, and the floor is gone.`);
+    // Tags were called checks until 2026-12-03: a form kept from then has its tag under check.
+    const categories = all
+      .filter((c) => !baselines.includes(c))
+      .map((c) => {
+        const x = c as (AxisCategory & { check?: unknown }) | null;
+        if (typeof x !== 'object' || x === null || x.check === undefined) return c;
+        const { check, ...rest } = x;
+        return (rest.tag === undefined ? { ...rest, tag: check } : rest) as AxisCategory;
+      });
+    saved = { ...saved, categories };
   }
   const isCategory = (c: unknown): c is AxisCategory => {
     const x = c as Partial<AxisCategory> | null;
-    return typeof x === 'object' && x !== null && typeof x.id === 'string' && typeof x.label === 'string' && AXES.includes(x.axis as Axis) && (x.verdict === 'clutter' || x.verdict === 'keep' || x.verdict === 'neutral') && x.kind === kindOf(x.verdict) && Array.isArray(x.descriptions) && x.descriptions.every((d) => typeof d === 'string') && (x.check === undefined || (x.axis === 'form' && typeof x.check === 'string')) && (x.needsFace === undefined || x.needsFace === true);
+    return typeof x === 'object' && x !== null && typeof x.id === 'string' && typeof x.label === 'string' && AXES.includes(x.axis as Axis) && (x.verdict === 'clutter' || x.verdict === 'keep' || x.verdict === 'neutral') && x.kind === kindOf(x.verdict) && Array.isArray(x.descriptions) && x.descriptions.every((d) => typeof d === 'string') && (x.tag === undefined || (x.axis === 'form' && typeof x.tag === 'string')) && (x.needsFace === undefined || x.needsFace === true);
   };
   const isException = (e: unknown): e is PairException => {
     const x = e as Partial<PairException> | null;

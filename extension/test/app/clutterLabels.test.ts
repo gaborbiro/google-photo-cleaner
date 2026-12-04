@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { apart, countAxes, kindOf, matchAxes, PLAIN_AXIS_SETTINGS, type AxisCategory, type ScoredAxis } from '../../src/app/search/clutterAxes';
-import { copiedLine, earlierAnswer, edgeLines, edgeScores, kindChoices, kindGuesses, moveInGrid, oneOfEachMoment, withDuplicates, labelExamples, faceLabelPhotos, labelLine, labelMetrics, labelParts, labelSample, OTHER_KIND, offeredIn, randomSample, readLabels, blindSample, blindDrawOf, BLIND_DRAWS_KEPT, relabelBlind, rememberBlindDraw, sameBlindDraw, agentSample, agentLine, bothLabels, isRandomDraw, withoutRandom, saveLabels, scoreLabels, scoresChange, scoresLine, scoresReport, type LabelScores, type Labels } from '../../src/app/search/clutterLabels';
+import { copiedLine, earlierAnswer, edgeLines, edgeScores, kindChoices, kindGuesses, moveInGrid, oneOfEachMoment, withDuplicates, labelExamples, faceLabelPhotos, qualityLabelRows, labelLine, labelMetrics, labelParts, labelSample, OTHER_KIND, offeredIn, randomSample, readLabels, blindSample, blindDrawOf, BLIND_DRAWS_KEPT, relabelBlind, rememberBlindDraw, sameBlindDraw, agentSample, agentLine, bothLabels, isRandomDraw, withoutRandom, saveLabels, scoreLabels, scoresChange, scoresLine, scoresReport, type LabelScores, type Labels } from '../../src/app/search/clutterLabels';
 
 const v = (...xs: number[]) => Float32Array.from(xs);
 const cat = (id: string, axis: 'subject' | 'setting' | 'form', verdict: 'clutter' | 'keep' | 'neutral', descriptions: string[]): AxisCategory => ({ id, label: id[0]!.toUpperCase() + id.slice(1), kind: kindOf(verdict), axis, verdict, descriptions });
@@ -84,6 +84,21 @@ describe('labels: the user’s verdict on photos, to score the suggestions again
     expect(labelExamples(matches, list, [], photos, { vague: { verdict: 'clutter', kind: null }, blur: { verdict: 'clutter', kind: null } }).missed).toEqual({ unspecified: ['blur'] });
   });
 
+  it('scores a category that offers photos only through an exception: a clutter pair of two sides that aren’t clutter', () => {
+    // People (keep) in Shops (neutral) made clutter: offered under People, the subject (2026-12-04: Save went blank).
+    const exceptions = [{ subject: 'people', setting: 'shops', verdict: 'clutter' as const }];
+    expect(offeredIn(matches[2]!, list, exceptions)).toEqual(['people']);
+    const labels: Labels = { selfie: { verdict: 'keep', kind: 'people' }, tag: { verdict: 'clutter', kind: 'products' }, shot: { verdict: 'unsure', kind: null } };
+    const s = scoreLabels(matches, list, exceptions, photos, labels);
+    expect(s.categories.map((c) => c.id)).toEqual(['products', 'receipts', 'people', 'screenshots']);
+    expect(s.categories.find((c) => c.id === 'people')).toMatchObject({ right: 0, wrong: 1, missed: 0 });
+    expect(s).toMatchObject({ judged: 2, offered: 2, wrong: 1, clutter: 1, found: 1 });
+    // People offers here, so it is scored above, not tallied apart as a view of a category the list doesn't call clutter.
+    expect(scoreLabels(matches, list, exceptions, photos, { selfie: { verdict: 'clutter', kind: 'people' } })).toMatchObject({ notClutterKinds: [], found: 1 });
+    // Without the exception, People offers nothing and isn't scored.
+    expect(scoreLabels(matches, list, [], photos, labels).categories.map((c) => c.id)).toEqual(['products', 'receipts', 'screenshots']);
+  });
+
   it('draws labelled photos to look for faces in, with what the list makes of them', () => {
     const labels: Labels = {
       tag: { verdict: 'clutter', kind: 'products', random: true },
@@ -101,6 +116,27 @@ describe('labels: the user’s verdict on photos, to score the suggestions again
     // The same seed, the same draw; a size takes that many.
     expect(faceLabelPhotos(matches, list, [], some, labels, 10, 'f1')).toEqual(drawn);
     expect(faceLabelPhotos(matches, list, [], some, labels, 2, 'f1')).toHaveLength(2);
+  });
+
+  it('lists every labelled photo beside the quality the scan measured, with what each tag’s best form leads by (2026-12-04)', () => {
+    const labels: Labels = {
+      tag: { verdict: 'clutter', kind: 'products', random: true },
+      shot: { verdict: 'keep', kind: null }, // offered in Screenshots
+      vague: { verdict: 'unsure', kind: null }, // counts for nothing: left out
+      blur: { verdict: 'clutter', kind: null }, // can't be trashed: left out
+    };
+    const some = new Map([...photos, ['blur', { eligible: false, approved: false }]]);
+    const measured = (sharpness: number, brightness: number) => ({ sharpness, brightness, clippedDark: 0.123456, clippedBright: 0, width: 512, height: 384 });
+    const quality = new Map([['tag', measured(250.04, 130.26)], ['shot', measured(12, 9)]]);
+    const { keys, rows } = qualityLabelRows(matches, list, [], some, labels, quality, 'q1');
+    expect(new Set(keys)).toEqual(new Set(['tag', 'shot']));
+    expect(rows.map((r) => r.number)).toEqual([1, 2]);
+    const shot = rows[keys.indexOf('shot')]!;
+    expect(shot).toEqual({ number: keys.indexOf('shot') + 1, verdict: 'keep', kind: null, random: false, offered: ['screenshots'], forms: [{ tag: 'Form', form: 'screenshots', lead: 0.3, counts: true }], sharpness: 12, brightness: 9, dark: 0.1235, bright: 0 });
+    expect(rows[keys.indexOf('tag')]).toMatchObject({ verdict: 'clutter', random: true, sharpness: 250, brightness: 130.3, forms: [{ form: 'photos', lead: 0.3 }] });
+    // The same seed, the same numbers; a labelled photo the scan has no quality for is a mistake, not skipped.
+    expect(qualityLabelRows(matches, list, [], some, labels, quality, 'q1')).toEqual({ keys, rows });
+    expect(() => qualityLabelRows(matches, list, [], some, labels, new Map([['tag', measured(1, 1)]]), 'q1')).toThrow('no quality');
   });
   it('draws labelled photos for the agent to label blind, the same each time, the answers kept apart by number', () => {
     const labels: Labels = {

@@ -226,11 +226,11 @@ describe('the Settings card, saved before it counts', () => {
     expect(withCardSettings(after, tuning('raw', { ...raw, pooling: 0.05 })).settings.raw.removed).toEqual([writing]);
   });
 
-  it('says what stops a check, and the card keeps it as applied (only the lab sets it)', () => {
-    const after = tuning('raw', { ...raw, checkStoppers: { Screenshots: { keepers: ['people', 'occasions'], face: true } } });
+  it('says what stops a tag, and the card keeps it as applied (only the lab sets it)', () => {
+    const after = tuning('raw', { ...raw, tagStoppers: { Screenshots: { keepers: ['people', 'occasions'], face: true } } });
     expect(tuningEdits(tuning('raw'), after, (id) => (id === 'people' ? 'People' : 'Occasions'))).toEqual(['Raw scores: what stops Screenshots People, Occasions, a face (was nothing)']);
-    expect(tuningEdits(after, tuning('raw', { ...raw, checkStoppers: { Screenshots: { keepers: [], face: false } } }))).toEqual(['Raw scores: what stops Screenshots nothing (was people, occasions, a face)']);
-    expect(withCardSettings(after, tuning('raw', { ...raw, pooling: 0.05 })).settings.raw.checkStoppers).toEqual(after.settings.raw.checkStoppers);
+    expect(tuningEdits(after, tuning('raw', { ...raw, tagStoppers: { Screenshots: { keepers: [], face: false } } }))).toEqual(['Raw scores: what stops Screenshots nothing (was people, occasions, a face)']);
+    expect(withCardSettings(after, tuning('raw', { ...raw, pooling: 0.05 })).settings.raw.tagStoppers).toEqual(after.settings.raw.tagStoppers);
   });
 
   it('says what the card changes about the face vote, and applies it', () => {

@@ -4,9 +4,11 @@ Things noticed while reviewing the clutter suggestions on the developer page (`d
 the next round of experiments, once the current review and its relabelling are done. Nothing here is decided or
 built yet. Newest last.
 
+Tags (the Screenshots tag, the Quality tag) were called checks until 2026-12-03; the notes before then say check.
+
 ## 2026-11-30
 
-1. **Screenshots that are memories.** A keeper doesn't stop a check (`checkOutcome` in `search/clutterAxes.ts`): a
+1. **Screenshots that are memories.** A keeper doesn't stop a check (`tagOutcome` in `search/clutterAxes.ts`): a
    video call with family, or a screenshot of a photo a friend sent, is offered by Screenshots even when People
    clearly wins the subject. The switch that let keepers stop checks was removed the same day because it emptied
    Screenshots (nearly every screenshot has a "person holding a phone" vote near the top). To do:
@@ -104,6 +106,20 @@ built yet. Newest last.
     passwords, with those four descriptions (the wifi line moved out of Signs), measured before applying as Medical
     care was; and a rulebook line: "codes, PINs and passwords: unsure, they may still be in use". Until then, label
     such photos Unsure.
+    Measured on 2026-12-03 against all labels, nothing applied:
+    - cp1, a neutral subject Codes and passwords ("a key safe on a wall", "a PIN or door code written down", "a
+      password written on paper", and Signs' "a wifi password on a sign or card" moved into it): clutter
+      2,976 → 2,883. Keepers offered 46 → 36, Either offered 138 → 110; clutter found 2,781 → 2,742 of 3,335;
+      random 206 → 202 of 302, none wrong. Signs halves (83 → 39). Every edge passes.
+    - cp2, the same plus "a wifi network name and password on a router": no different.
+    Most of what it saves are wifi passwords labelled Keep, which this note says to label Either.
+    - What Signs loses (cp1's leave sheet, and cp3, cp1 again with label sheets): the 24 drawn of the 44 are all
+      wifi passwords, router cards and door codes, nothing else. Of the labelled clutter it now misses, the ones that
+      went to Codes and passwords are wifi signs labelled Signs (3), key safes and door codes labelled Parking (4),
+      Notes (2), Parcels (1) or My stuff (1), and passwords on paper labelled Documents (2); the sheets show at most 24
+      a kind, so there may be more. All are what this note calls Either: the labels disagree with themselves (the same
+      wifi cards labelled Keep and Clutter), not with the change.
+    Dropped (the user, 2026-12-03): not applied; the wifi line stays in Signs.
 
 13. **Screenshots and Screen photos (lab rv04, 2026-12-01, all your labels).** The user labelled every photo in
     both. The mix-up is one-sided:
@@ -168,3 +184,71 @@ built yet. Newest last.
       random 207 → 206 of 302, none wrong. Every edge passes.
     - Applied on the page on 2026-12-03 (lab pr04): clutter 2,997 → 2,976; every edge passes. Shipped (0.5.332).
     Also seen in the labels sheet: many wifi passwords labelled Keep, offered by Signs and others; see 12.
+
+## 2026-12-04
+
+19. **Keepers close behind: switched off (the user, on the page).** With it on, a keep category close behind the
+    top of either side keeps the photo. On its own side that adds almost nothing (clutter that isn't clearly ahead
+    of the keepers doesn't count anyway); what it really adds is a veto across sides: clear clutter on one side is
+    cancelled by a keeper near the top of the other. Off, only a keep category at the top keeps. The user's review:
+    - Random photos: keepers offered unchanged, clutter found up. All labels: keepers offered 48 → 52, clutter
+      found up by about 25.
+    - Most joins are right. Many photos leave keep categories that should never have had them (Holidays and
+      hotels, Adventures and events, Museums and historic places, Occasions) for the right clutter: Memes, Products
+      (+40, all products), Documents and forms (+16, almost all right), Notes, Menus, Signs, Things to fix, Food to
+      buy or use up.
+    - My stuff +48, more than half right (IKEA furniture that was Museums; rubbish thrown out on a road). Wrong:
+      four photos on an old warship (a kitchen among them), two real museum photos, some hostel rooms.
+    - Smaller: a government website screenshot into Cards and IDs; screenshots into Receipts and invoices (many),
+      Documents, Whiteboards and slides, Products (two) and Food to buy (one), on top of the Screenshots tag; a watch
+      on a wrist into Products (better: Outfits and looks); an Instagram grid of food into Menus.
+    - To look at: My stuff on old ships, museums and hostels; screenshots taken by Receipts and invoices.
+    - My stuff (lab ms01, ms03, measured with the switch already off on the page): it offers 24 photos labelled
+      keep, the most of any category; most come from "furniture in a room" (rooms in hostels, holiday flats, people
+      at home, hobbies on a table). Without that description (ms03, nothing applied): My stuff 1,193 → 1,003, its
+      keepers offered 24 → 14, but clutter found 2,683 → 2,571 of 3,129 labelled (random: 213 → 204 of 301, its two
+      wrong ones gone). What it loses is mostly real clutter (furniture, IKEA showrooms, flats viewed), so taking it
+      out costs too much; better to hold back the places it shouldn't take.
+    - Lab ms04 (nothing applied): keep terms for those places, in settings: Holidays and hotels "a hostel common
+      room", "a shared kitchen in a hostel"; Museums and historic places "the inside of an old warship", "a ship's
+      galley in a museum", "a period room in a historic house". My stuff 1,193 → 1,175 (Museums +47 kept, Holidays
+      +22); labelled: its keepers offered 24 → 22, clutter found 2,683 → 2,675; random unchanged (213 of 301, 2
+      wrong). The 19 that leave My stuff are mostly the targets (the warship's galley and bunks, rooms of a
+      historic house, hostel kitchens, a bunk room), with a few ordinary flats. The user's review of the 19: right
+      to keep 12 (the warship ×5 by the two ship terms, three historic house rooms, a hostel, a hotel, a cafe, a
+      friend at IKEA); wrong 6, all clutter: two flat viewings and an Airbnb by "a period room in a historic house",
+      two Airbnbs by "a hostel common room", the user's own kitchen by "a shared kitchen in a hostel"; Either 1, a
+      friend's flat (by the hostel kitchen term). The ship terms are clean; the other three need narrowing.
+    - Lab ms05 (nothing applied): the two ship terms, with Museums' "a grand historic room with antique furniture
+      and chandeliers" and Holidays' "a hostel dormitory with bunk beds" (no hostel kitchen or common room). My
+      stuff 1,193 → 1,179: the 14 that leave all look like the targets (three historic house rooms, the warship ×6,
+      hostel dormitories ×4, a vaulted hotel kitchen). Labelled: keepers offered unchanged (24), clutter found
+      2,683 → 2,678 (4 of the 14 are labelled clutter, perhaps hostel rooms); random unchanged. One photo joins
+      Meters through the exception Meters in Museums (a warship's gauge).
+    - Applied on the page on 2026-12-04 (lab ms06), the same numbers as ms05. The 4 labelled clutter among them
+      are for the user to relabel (Results, Wrong verdict filter, on the Holidays and Museums cards).
+    - Reading the joins: "Holidays and hotels → Documents and forms" looks like a sideways move between categories,
+      but it's green to red: a photo that was kept, now offered, and mostly rightly so (a screenshot was never
+      Holidays).
+
+20. **My stuff split into objects and rooms (lab rm01, measured only).** My stuff (1,179) is too big to
+    review. Its six room descriptions ("furniture in a room", the flat-viewing ones, the wardrobe, moving
+    boxes) went to a new clutter subject, Rooms and moving, with My stuff's weight (0.018) and the default
+    minimum lead. Nothing offered changes (the same verdict either way); only the cards do.
+    - My stuff 678, Rooms and moving 501.
+    - Labelled keepers offered: My stuff's 22 become 7 in My stuff and 15 in Rooms. Precision on the
+      labels: My stuff about 99% (582 of 589), Rooms about 97% (440 of 455). Random: both wrong ones are in
+      Rooms (29 right, 2 wrong); My stuff 39, none wrong.
+    - Rooms' edge fails (2 wrong of 17 labelled); My stuff's edge has too few labels to tell (5).
+    - Rooms' riskiest are desk setups with monitors (×4), offices and coworking spaces (×3), bathrooms and
+      bedrooms of flats, a rug shop, a street with rough sleepers' things, a cafe table.
+    - The labels mostly say My stuff for these photos (319 of Rooms' labelled clutter): right verdict, other
+      category. One old Flat viewings label has the id `rooms`.
+    - Applied on the page on 2026-12-04 (lab rm02), the same numbers. The user is relabelling My stuff's room
+      photos to Rooms and moving.
+    - After the user's relabelling (lab rm03; stairwells, balconies, terraces, communal areas and views out of a
+      window labelled Rooms and moving): Rooms 255 right, 176 another clutter kind, 21 keepers offered (about 95%);
+      My stuff 413, 148, 13 (about 98%). All labels: keepers offered 39 → 49 (the relabelling made some keepers),
+      found 2,647 of 3,088. Random unchanged (2 wrong, both Rooms). Rooms' edge still fails (3 wrong of 17).
+    - The overlap (rooms full of my stuff): a clutter label of the other category counts as offered rightly
+      ("another kind"), never wrong; clutter with no category counts as right in any category.

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The developer page's CommitField: a value the page regroups by (a form's check) counts only when committed,
+// The developer page's CommitField: a value the page regroups by (a form's tag) counts only when committed,
 // so typing doesn't move the field away at the first letter (2026-11-25).
 
 import { act } from 'react';
@@ -20,7 +20,7 @@ function shown(onCommit: (text: string) => void): HTMLInputElement {
   const host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
-  act(() => root!.render(<CommitField value="Form" label="Screenshots's check" onCommit={onCommit} />));
+  act(() => root!.render(<CommitField value="Form" label="Screenshots's tag" onCommit={onCommit} />));
   return host.querySelector('input')!;
 }
 

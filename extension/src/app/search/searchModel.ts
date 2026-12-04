@@ -13,6 +13,7 @@ import { PhotoSize, type SizeMemory, type SizeStep } from '../shared/photoSize';
 import { ViewRotations } from '../shared/viewRotation';
 import type { ProtectionChoices } from '../shared/preferences';
 import type { LocationField } from '../scan/model';
+import type { Quality } from '../ai/quality';
 import { rankSearch, type SearchHit } from './rules';
 
 /** The result sizes − and + step through; 160 px at first. */
@@ -35,6 +36,8 @@ export interface LibraryPhoto {
   locationField: LocationField | null;
   thumbUrl: string | null;
   vector: Float32Array;
+  /** What the scan measured of its preview: sharpness, brightness, near-black and near-white shares (ai/quality.ts). */
+  quality: Quality;
   eligible: boolean;
   approved: boolean;
 }

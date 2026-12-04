@@ -47,14 +47,14 @@ async function loadLibrary({ inventory, analysis, review, preferences }: SearchS
   if (coverage.isStale && coverage.finishedAtMs === null) throw new Error('A finished library scan has no finish time.');
   const classification = coverage.isStale ? classify(snapshot, coverage.finishedAtMs!, protection) : current;
   const settings = await analysis.settings(account);
-  const vectors = new Map((settings ? await analysis.embeddings(settings.modelKey, account) : []).map((e) => [e.mediaKey, e.vector]));
+  const analysed = new Map((settings ? await analysis.embeddings(settings.modelKey, account) : []).map((e) => [e.mediaKey, e]));
   const eligibility = new Map(classification.items.map((i) => [i.mediaKey, i.eligibility]));
   const approved = new Set((await review.activeDecisions(account)).filter((d) => d.kind === 'APPROVED').flatMap((d) => d.items.map((i) => i.mediaKey)));
   const photos = new Map<string, LibraryPhoto>();
   for (const item of snapshot.items) {
-    const vector = vectors.get(item.mediaKey);
+    const embedding = analysed.get(item.mediaKey);
     // Photos only, and only analysed ones: videos and photos not analysed yet can't be searched.
-    if (item.mediaType !== 'PHOTO' || !vector) continue;
+    if (item.mediaType !== 'PHOTO' || !embedding) continue;
     photos.set(item.mediaKey, {
       mediaKey: item.mediaKey,
       dedupKey: item.dedupKey,
@@ -62,7 +62,8 @@ async function loadLibrary({ inventory, analysis, review, preferences }: SearchS
       takenOffsetMs: item.takenOffsetMs,
       locationField: item.locationField,
       thumbUrl: item.thumbUrl,
-      vector,
+      vector: embedding.vector,
+      quality: embedding.quality,
       eligible: eligibility.get(item.mediaKey) === 'ELIGIBLE',
       approved: approved.has(item.mediaKey),
     });

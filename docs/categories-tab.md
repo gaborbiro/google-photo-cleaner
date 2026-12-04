@@ -1,0 +1,197 @@
+# The Categories tab: kinds of clutter for users
+
+Design agreed with the user on 2026-12-03/04, nothing built yet. It replaces the "chips in Search" plan in
+[cleanup-roadmap.md](cleanup-roadmap.md) (milestone 1, "In the product").
+
+## What it is for
+
+The categories are the product; clutter and keep only decide their order and wording. Users may trash from any
+category. What matters most:
+
+- **Trust at the worst edge.** Users must be able to see where a category is least sure, and take photos out.
+- **Fast retuning.** When users report misplaced photos, the rules are rebalanced on the developer page
+  (`dev-clutter.html`) and shipped quickly. The tab records users' choices so that this can grow into learning
+  from them (roadmap milestone 6).
+- **Knowing what you have a lot of** is worth showing in itself, even with nothing to trash.
+
+## The list page
+
+A new tab in the review tab, **Categories**, between Duplicates and Search. Later, other places may deep-link
+to a category.
+
+1. **Probably clutter**: the clutter categories as folds, largest first. Under the heading: *"Photos like
+   these are rarely worth keeping. Trashing them tidies your library and can free up storage. Best matches
+   first. Open Review, scroll to the end and check the least sure ones before you trash."* Categories with
+   fewer than 20 photos are sub-folds of a last fold, **A few more**.
+2. **Tag chips**, the separator between the two sections: *"Tagged across all categories:"* [Screenshots ·
+   449] [Accidental shots · 54]. A chip opens the tag's review page. Counter-tags (Not a screenshot, Intended
+   photos) are never listed.
+3. **You also have a lot of these**: neutral and keep categories, largest first, the same way. *"Not
+   suggestions, just what's in your library. Trash from them only if you want to."* **Hard to say** is always
+   last: *"Photos that don't clearly fit any category."*
+
+Empty categories are not shown. Search's protection line (what is protected, with a link to Settings) sits
+under the title.
+
+### One photo, one category
+
+Users see one flat list of categories; subjects and settings are never named. Every photo is in exactly one:
+
+- **clutter** or **keep**: the category the rules' outcome names (`axisOutcome` in `search/clutterAxes.ts`);
+- otherwise its best **neutral** category that counts, the subject first, then the setting;
+- otherwise **Hard to say**. A photo whose best is clutter but doesn't count lands here, never in a clutter
+  category, so nothing doubtful is pre-selected.
+
+This is new: today neutral categories only compete, and a photo is clutter, kept or "neither". In the user's
+library (lab pr04) "neither" is 1,623 photos (9%), neutral winners and nothing-counts together. The developer
+page's Results will report the two apart, so Hard to say can be watched and tuned like any category.
+
+**Tags** are independent of categories and may offer a photo that a category has too. They are shown as labels,
+never as folds: chips on the list page, a small badge ("Screenshot") on a tagged tile in a category's page, and
+the tile's category as its caption on a tag's page.
+
+### A fold
+
+- The name and an **`about` line** written for users (a new field per category in the shipped list,
+  translatable; descriptions stay English and stay in the lab).
+- "1,047 photos · 127 protected · 12 set aside".
+- **Surest**: one row of the best photos. **Least sure, worth a look**: the 10 with the smallest leads.
+- **Review**, which opens the category's page.
+- **Trashed from here**: each batch trashed from this category ("920 photos · 3 Dec · Restore, until 1 Feb"),
+  tied to the category's id.
+
+Nothing can be selected on the list page. Clicking a preview photo opens it large in Search's viewer (arrows
+step through the preview); there **H** sets it aside. Keys on the list page: arrows move between folds, Enter or
+→ opens one, ← closes it, R opens Review.
+
+### Before the analysis is done
+
+Categories cover the photos analysed so far, with a line: "Sorted 12,000 of 50,000 photos. The rest are still
+being analysed (Scan tab); categories grow as they are." Counts update as analysis continues, never under an
+open review page. Trashing works as usual.
+
+## A category's review page
+
+One page per category or tag, inside the tab; Esc or Back returns to the list. It is Search's workbench (focus,
+viewer, tile sizes, trash queue) on the category's photos:
+
+- **Every photo, nothing folded**, in a **virtualised grid**: only rows near the screen exist on the page,
+  thumbnails load as rows come into view (at most 6 at once, a capped cache as in Search), the scrollbar spans
+  the whole category. The same grid replaces Search's 300-at-a-time pages.
+- **Order**: Best first, by default. A sort menu (Best, Least sure, Newest, Oldest) and a key to jump to the end.
+  A **"Like: [text]"** box sorts by a description, most alike first (a sort, not a filter: similarity has no
+  cut-off, so nothing is hidden and left selected). It loads the text model if needed, saying so meanwhile.
+- **Selection**: clutter categories and tags open with every trashable photo selected; keep and neutral
+  categories open with nothing selected. Selection covers the whole category, not the screen: it starts as
+  "all", and un-ticking adds an exception. The bar: "1,047 photos · 920 selected · 127 protected".
+- **Keys**: D trash selected, A select all (trashable photos), H set aside, as in Search otherwise. **No Z**:
+  every action here is a visible toggle or a confirmed trashing.
+- **Captions**: tag badges on a category's tiles, the category on a tag's tiles. The viewer shows the photo's
+  **closest match**, the one description it matched best ("Closest match: a product on a shop shelf").
+
+### Protected photos
+
+Every photo shows, protected or not. "Protected" means protected by the current protection settings, which are
+the only say:
+
+- A protected photo is greyed out with a lock; hovering over it says why ("In an album", "Favourite"…).
+- Clicking it, or D with it focused, doesn't select it. A message says why and how: *"This photo is protected
+  because it's in an album. To trash it, turn off album protection in Settings."* with **Open Settings**.
+- A and pre-selection take trashable photos only. Photos of unknown status get the same treatment, with their
+  own wording; they are never trashable.
+- With a protection switched off, those photos are ordinary photos everywhere.
+
+### Set aside
+
+The one remembered choice, on every page: **"don't offer this photo here"**, the same question the lab's labels
+ask (would it be fine to offer it for the trash?).
+
+- On clutter pages, un-ticking a photo *is* setting it aside; H does the same to the focused photo. The photo
+  stays on screen, dimmed, until the page is left; clicking it or H again puts it back.
+- On keep and neutral pages, clicking selects for trash as in Search; H sets the focused photo aside ("this
+  isn't People").
+- Setting aside works on protected photos too.
+- It counts in the category or tag where the user saw the photo. Next visit, the photo is no longer in it.
+  "12 set aside · Show" lists them, each with a way to put it back.
+
+### Trashing
+
+D opens a confirm. Each line shows only when it applies:
+
+1. *"Trash 920 photos from Products? They stay in Google Photos' trash for 60 days, and you can restore them
+   from here."*
+2. If the least sure were never on screen: *"You haven't looked at the least sure ones yet."* with **[Show
+   them]** (jumps to the end) and **[Trash anyway]**.
+3. On a keep or neutral page: a caution that people usually keep these (keep) or don't usually trash them
+   (neutral).
+4. When a protection is switched off: *"Includes 40 photos in albums (album protection is off)."*
+
+After confirming, the message stays up with **Undo** (cancels what hasn't been sent, restores what has: the
+same code as Search's Z).
+
+## Trash history and restoring
+
+Every trashing is a batch with its own **Restore**, for 60 days, until Google empties its trash; later batches
+never push it out. The records already exist: each trashed photo is a job in the trash queue's store
+(`duplicates/reviewStore.ts`), tied to its decision.
+
+- **Restore brings back everything that batch trashed**, even photos trashed again later: bringing back too much
+  is the safe direction, and the rule is predictable. Results are read back from the trash ("812 restored · 108
+  no longer in the trash").
+- A restored photo comes back as an ordinary photo: in its category after the next scan, pre-selected like the
+  rest. Nothing is recorded as set aside.
+- A batch keeps the category's name at the time. After 60 days its Restore disappears; its records stay in the
+  choices store until the user erases Photo Cleaner's data.
+- Trashed photos leave the library at the next scan; their fingerprints stay, so restored photos aren't
+  analysed again.
+
+## Every tab updates at once
+
+A trash or restore in any tab (Duplicates, Categories, Search, the trash history) updates every other tab
+immediately: counts, grids, folds and history. The tab is driven by the shared trash queue and the choices
+store, and `test/app/screens.test.tsx` gets a test that trashes in one tab and checks another.
+
+## The choices store
+
+One generic store for what users choose about photos, not a table per feature (one `DB_VERSION` bump, per
+`AGENTS.md`):
+
+- one record per choice: photo key, kind (`setAside`, `putBack`, …), time, and a `context` JSON (at least the
+  category or tag, the list's version, where it was chosen: review page, fold preview). Each kind has a typed
+  context in the code.
+- **Append-only**: choosing again adds a record; the current state is the latest record per photo and category.
+- Local only, erased with "Erase Photo Cleaner's data".
+
+## Feedback to the developer
+
+- **First version: usage events** (opted-in installations only, allowlisted fields, never keys): per category
+  reviewed, its size, how many were set aside and trashed, where the set-asides sat (least sure 10%, middle,
+  near the top), and whether the confirm's [Show them] or [Trash anyway] was chosen.
+- **Next: "Report this photo"** on a set-aside photo: a prefilled GitHub issue or email the user reads before
+  sending (the category, how sure we were, the photo's score against each description: our numbers and our
+  texts, nothing of the photo), and an "import a report" box on the developer page that replays it against the
+  current list. Fingerprints are never sent.
+
+## Working the categories out
+
+- The shipped list carries its descriptions' fingerprints, exported by the developer page with the list, so
+  users never load the text model for categories. Matching every analysed photo against them takes seconds.
+- Results are saved and worked out again only when the analysis changes or an update ships a new list.
+- Shipped settings as in `STARTING_AXIS_SETTINGS` (trips, pooling, leads); the face vote stays off.
+
+## Built in this order
+
+1. The tab: list page, review pages, set aside, the choices store, the confirm and its Undo, "Trashed from
+   here" with Restore, usage events, the virtualised grid (Search too), the lab's export of description
+   fingerprints and its Hard to say split.
+2. **Storage per fold**, optional and in the background: once the list is up, each clutter fold fetches its
+   photos' sizes and whether they count against storage (a read-only request GPTK parses as `size` and
+   `takesUpSpace`, `vendor/gptk/src/api/parser.ts`), with a small progress indicator, interruptible, never
+   holding anything up. Old "high quality" uploads free nothing, and the fold says so. A new Google request:
+   `PROTOCOL` handling as for the others.
+3. **Recently trashed**, one page for the whole app, linked from every tab's bar: every batch from Categories,
+   Search sweeps ("Search: *parking tickets* · 40") and Duplicates (grouped per day), each with Restore.
+4. **Report this photo** and the lab's import.
+
+Manual checks for `docs/extension-manual-checks.md` once built: the virtualised grid's feel on a large library,
+restore read back from Google's trash, and the tabs updating each other.

@@ -252,3 +252,17 @@ Tags (the Screenshots tag, the Quality tag) were called checks until 2026-12-03;
       found 2,647 of 3,088. Random unchanged (2 wrong, both Rooms). Rooms' edge still fails (3 wrong of 17).
     - The overlap (rooms full of my stuff): a clutter label of the other category counts as offered rightly
       ("another kind"), never wrong; clutter with no category counts as right in any category.
+    - The views out of a window the user labelled Rooms were all flats viewed to buy, not scenery.
+    - A stricter minimum lead for Rooms alone (labs rm04–rm06, measured only; 0.02 now):
+
+      | Lead | Rooms | Keepers offered (all) | Found (all) | Random found / wrong | Rooms' edge |
+      |---|---|---|---|---|---|
+      | 0.02 | 501 | 49 | 2,647 | 212 / 2 | fails, 3 of 17 |
+      | 0.03 | 406 | 40 | 2,587 | 208 / 0 | fails, 3 of 22 |
+      | 0.04 | 281 | 32 | 2,482 | 200 / 0 | passes, 0 of 22 |
+      | 0.05 | 187 | 29 | 2,395 | 195 / 0 | passes, 0 of 23 |
+
+      At 0.04 the 220 that leave are mostly furnished rooms (flats, IKEA showrooms, a desk); the riskiest left are
+      plain bedrooms, empty rooms and a hallway of flats.
+    - Applied 0.04 for Rooms (rm07, on the page): Rooms 281 photos, its edge passes (0 of 22). Of the other edges,
+      Car parks still fails; Products and My stuff have too few labels there to judge. Over all labels 30 keepers offered, 2,387 of 3,003 clutter found.

@@ -32,10 +32,12 @@ and copy the console (right-click the page → Inspect → Console).
 4. Toolbar icon → popup: the account's email, the Scan card, then two buttons: **Open in tab ↗**
    (or **Review N groups ↗** once groups are waiting) and **Open panel in Google Photos ↗**. Texts
    are comfortably readable (not tiny).
-5. **Open in tab**: the review tab opens on **1 · Scan**, with the heading "Photo Cleaner", the
-   account's email, and the tabs **1 · Scan**, **2 · Duplicates**, **Search** and **Settings**.
+5. **Open in tab**: the review tab opens on **Scan** the first time, with the heading "Photo Cleaner",
+   the account's email, and the tabs **Scan**, **Duplicates**, **Categories**, **Search** and
+   **Settings**. Afterwards it opens on the tab last open there; with the review tab already open,
+   it only brings that tab forward, as it was.
 6. With groups waiting, the popup's and the panel's button says **Review N groups** and opens
-   **2 · Duplicates**. With the review tab already open on another tab, and a few photos selected in
+   **Duplicates**. With the review tab already open on another tab, and a few photos selected in
    Duplicates: the button brings that tab forward and switches it to Duplicates without reloading
    (the selection and the place in the list are still there).
 7. Close the Photos tab, open the popup: it says Photo Cleaner works inside Google Photos and offers
@@ -70,7 +72,7 @@ and copy the console (right-click the page → Inspect → Console).
    17,368 photos"), photos per second and time left, all in step 2.
    **Full speed** keeps the earlier choice and changes the pace. Check the two sections in the
    narrow popup and panel as well as the review tab; their labels and counts stay readable.
-6. When it's done: "1 · Scan (done)", "Scan complete", the tab icon goes back to the normal one,
+6. When it's done: "Scan (done)", "Scan complete", the tab icon goes back to the normal one,
    and both steps say **Complete**. **Protection details** stays under step 1, with space above
    **Copy report**; detail and **Full speed** stay under step 2. Open the report: its heading is
    larger than its body text, with a separate background, border and footer. Check it in light
@@ -180,16 +182,20 @@ From here on, approving moves photos to Google Photos' trash: use photos you don
    photos**. Once the faces are in, compare People (and a few other categories) with the developer page on the
    same library and the shipped settings: a category's photos plus its protected or unknown on the page make the tab's count, less any set aside or already in the trash queue.
 2. **↑ ↓** move between folds (held, they slide), **Enter** / **→** open one, **←** closes it. An open fold shows its
-   surest photos and its least sure; clicking one opens it large. **R** opens the review page in a second row
-   of tabs (**All categories**, then each page open). Open two categories, select or set aside on one, switch: each
+   surest photos and its least sure; clicking one opens it large. **R** opens the review page in a tab in the
+   main tab row, after **Categories ›** (**All categories**, then each page open; they leave the row while another main tab shows). Open two categories, select or set aside on one, switch: each
    comes back as left. Each tab, here and in the main tabs, scrolls in its own frame (its scrollbar at the window's
    edge): scroll one page to the bottom, open another, come back: still at the bottom, whatever the header did.
    Scrolling down over the photos hides the header first, then the photos move; scrolling up brings the photos to
    their top first, then the header, each as one smooth scroll with no stop in between (mouse wheel and touchpad). **R** opens a new tab at its top (the tab drops in with a purple glow, the page
    slides in). Check that a photo outlined at the left edge isn't cut off, the bars stay pinned at the top of the
-   frame, and arrow keys bring the outlined photo into view in the frame. The second row slides out
-   from under the main tabs with the first category, and back under them when the last one closes. The
-   page's bar and the outlined photo stay clear of both rows of tabs while scrolling. **×** closes a page.
+   frame, and arrow keys bring the outlined photo into view in the frame. The open tabs slide out
+   from behind **Categories** with the first category, and fold back into it when the last one closes. The
+   page's bar and the outlined photo stay clear of the tabs while scrolling. **×** closes a page. Each bar (here, in
+   Search and in Duplicates) is one row at a normal window width; wheeling down over the photos makes it step
+   aside, wheeling up or pressing any key brings it back, and a question (D) or the trashed banner keeps it shown.
+   The magnifier after Best / Least sure / Newest / Oldest grows into the Like box with the cursor in it; Enter
+   sorts, Esc or × closes it and the order before comes back.
 3. On a large category (thousands of photos), scroll the review page from top to bottom and back: it stays
    smooth, thumbnails arrive as rows come near, and the scrollbar spans every photo. **End** jumps to the least
    sure; the outline never hides under the pinned bar. **−** / **+** change the size and keep the outline in view.

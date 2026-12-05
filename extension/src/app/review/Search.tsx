@@ -130,24 +130,27 @@ export function Search({ model, stats, active, protectionText, openScan, openSet
               <button onClick={openScan}>Open Scan</button>
             </div>
           )}
-          {view.resultText && (
-            <div className="action-bar">
-              <div className="selection">{view.resultText}</div>
-              <span className="segmented" role="group" aria-label="Order">
-                {SORTS.map((s) => (
-                  <button key={s.id} tabIndex={-1} className={s.id === view.sort ? 'selected' : ''} aria-pressed={s.id === view.sort} onClick={() => model.setSort(s.id)}>{s.label}</button>
-                ))}
-              </span>
+          {/* One row: the results, what to do with them, and at the far end their order and the photo size. */}
+          <div className="bar-row">
+            {view.resultText && <div className="selection">{view.resultText}</div>}
+            <div className="buttons">
+              <button tabIndex={-1} className="danger" onClick={() => model.approve()}><kbd>D</kbd> · Trash selected</button>
+              <button tabIndex={-1} disabled={!view.canHideSelected} onClick={() => model.hideSelected()}><kbd>H</kbd> · Hide from results</button>
+              <button tabIndex={-1} disabled={view.searching} onClick={() => model.addExamples('more')}><kbd>M</kbd> · More like selected</button>
+              <button tabIndex={-1} disabled={view.searching} onClick={() => model.addExamples('less')}><kbd>L</kbd> · Less like selected</button>
+              <button tabIndex={-1} onClick={() => model.selectAll()}><kbd>A</kbd> · Select all</button>
+              <button tabIndex={-1} onClick={() => model.undo()}><kbd>Z</kbd> · Undo</button>
             </div>
-          )}
-          <div className="buttons">
-            <button tabIndex={-1} className="danger" onClick={() => model.approve()}><kbd>D</kbd> · Trash selected</button>
-            <button tabIndex={-1} disabled={!view.canHideSelected} onClick={() => model.hideSelected()}><kbd>H</kbd> · Hide from results</button>
-            <button tabIndex={-1} disabled={view.searching} onClick={() => model.addExamples('more')}><kbd>M</kbd> · More like selected</button>
-            <button tabIndex={-1} disabled={view.searching} onClick={() => model.addExamples('less')}><kbd>L</kbd> · Less like selected</button>
-            <button tabIndex={-1} onClick={() => model.selectAll()}><kbd>A</kbd> · Select all</button>
-            <button tabIndex={-1} onClick={() => model.undo()}><kbd>Z</kbd> · Undo</button>
-            <SizeButtons canShrink={view.canShrink} canGrow={view.canGrow} onResize={(d) => model.resize(d)} />
+            <div className="bar-end">
+              {view.resultText && (
+                <span className="segmented" role="group" aria-label="Order">
+                  {SORTS.map((s) => (
+                    <button key={s.id} tabIndex={-1} className={s.id === view.sort ? 'selected' : ''} aria-pressed={s.id === view.sort} onClick={() => model.setSort(s.id)}>{s.label}</button>
+                  ))}
+                </span>
+              )}
+              <SizeButtons canShrink={view.canShrink} canGrow={view.canGrow} onResize={(d) => model.resize(d)} />
+            </div>
           </div>
           {view.confirmText && (
             <div className={`confirm${view.confirmKind === 'hide' ? ' confirm-hide' : ''}`} role="alertdialog" aria-label={view.confirmTitle}>

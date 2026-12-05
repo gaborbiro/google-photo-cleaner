@@ -3,6 +3,8 @@
 // header do. The page itself scrolls only as far as the header above the tabs: scrolling down over a frame first
 // hides the header, then moves the frame; scrolling up moves the frame to its top first, then the header comes back,
 // as one scroll without a stop between them (the wheel is handled here, not by the browser).
+// A frame's pinned bar steps aside while the wheel moves the frame down, and comes back as soon as it moves up or a key
+// is pressed (the user, 2026-12-05: fewer rows over the photos).
 
 import { type HTMLAttributes, type RefObject, useEffect, useLayoutEffect, useRef } from 'react';
 
@@ -41,6 +43,23 @@ export function splitScroll(px: number, room: ScrollRoom): { page: number; frame
   const frame = Math.max(px, -left(room.frameAbove));
   // (+ 0: none is 0, not -0.)
   return { page: Math.max(px - frame, -left(room.page)) + 0, frame: frame + 0 };
+}
+
+/**
+ * Whether a frame's pinned bar is out of the way after the wheel moved the frame by [frameMove] pixels (down: positive),
+ * [wasAway] before: away while the frame moves down with the bar [stuck] at its top, back when it moves up or the bar
+ * is no longer stuck (scrolled back to where it sits in the page).
+ */
+export function barAway(frameMove: number, stuck: boolean, wasAway: boolean): boolean {
+  if (!stuck || frameMove < 0) return false;
+  return frameMove > 0 ? true : wasAway;
+}
+
+/** Puts [frame]'s pinned bar out of the way, or back (`.scroll-frame[data-bar-away]` in app.css). */
+function setBarAway(frame: HTMLElement, frameMove: number): void {
+  const bar = frame.querySelector('.pinned-bar');
+  const stuck = bar !== null && bar.getBoundingClientRect().top <= frame.getBoundingClientRect().top + 1;
+  frame.toggleAttribute('data-bar-away', barAway(frameMove, stuck, frame.hasAttribute('data-bar-away')));
 }
 
 /** The share of what is left to scroll that each frame of the screen moves, so a wheel's turn glides as the browser's own does. */
@@ -95,6 +114,7 @@ export function useOneScroll(header: RefObject<HTMLElement | null>): void {
       });
       if (page !== 0) window.scrollBy({ top: page, behavior: 'instant' });
       if (inFrame !== 0) frame.scrollBy({ top: inFrame, behavior: 'instant' });
+      setBarAway(frame, inFrame);
       // Both at their ends: what is left goes nowhere.
       pending = page === 0 && inFrame === 0 ? 0 : pending - step;
       if (pending !== 0) tick = requestAnimationFrame(glide);
@@ -111,9 +131,15 @@ export function useOneScroll(header: RefObject<HTMLElement | null>): void {
       frame = over;
       tick ??= requestAnimationFrame(glide);
     };
+    // Any key brings the bars back: what the keys do is on them.
+    const key = () => {
+      for (const away of document.querySelectorAll('.scroll-frame[data-bar-away]')) away.removeAttribute('data-bar-away');
+    };
     window.addEventListener('wheel', wheel, { passive: false });
+    window.addEventListener('keydown', key, true);
     return () => {
       window.removeEventListener('wheel', wheel);
+      window.removeEventListener('keydown', key, true);
       if (tick !== null) cancelAnimationFrame(tick);
     };
   }, [header]);

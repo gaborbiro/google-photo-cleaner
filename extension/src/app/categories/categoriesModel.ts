@@ -203,6 +203,8 @@ export interface ReviewPageView {
   kindNote: string | null;
   barText: string;
   sort: Sort;
+  /** The Like box is open in place of the order's buttons (the magnifier, 2026-12-05). */
+  likeOpen: boolean;
   likeText: string;
   likeStatus: string | null;
   likeBusy: boolean;
@@ -323,10 +325,15 @@ interface Page {
   /** Set aside before the page opened. */
   setAsideEarlier: number;
   sort: Sort;
+  likeOpen: boolean;
+  /** The order to go back to when the Like box closes. */
+  sortBeforeLike: Exclude<Sort, 'like'>;
   likeText: string;
   likeVector: Float32Array | null;
   likeLoading: boolean;
   likePercent: number | null;
+  /** Counts the Like box's runs, so one closed while the AI model was still working changes nothing when it ends. */
+  likeRun: number;
   /** Keep, neutral and Hard to say: what the user selected. */
   selected: Set<string>;
   focus: number;
@@ -683,10 +690,13 @@ export class CategoriesModel {
       showSetAside: false,
       setAsideEarlier: aside.size === 0 ? 0 : group.entries.filter((e) => aside.has(e.mediaKey)).length,
       sort: 'best',
+      likeOpen: false,
+      sortBeforeLike: 'best',
       likeText: '',
       likeVector: null,
       likeLoading: false,
       likePercent: null,
+      likeRun: 0,
       selected: new Set(),
       focus: 0,
       leastSure: new Set(),
@@ -819,19 +829,54 @@ export class CategoriesModel {
     this.publish();
   }
 
+  /** The magnifier after the order's buttons: the Like box opens in their place. */
+  openLike(): void {
+    const page = this.page;
+    if (!page || page.likeOpen) return;
+    page.likeOpen = true;
+    if (page.sort !== 'like') page.sortBeforeLike = page.sort;
+    this.publish();
+  }
+
+  /** The Like box's × (or Esc in it): it closes, emptied, and the order is what it was before. */
+  closeLike(): void {
+    const page = this.page;
+    if (!page || !page.likeOpen) return;
+    page.likeOpen = false;
+    page.likeText = '';
+    page.likeVector = null;
+    page.likeRun++;
+    page.likeLoading = false;
+    page.likePercent = null;
+    if (page.sort === 'like') {
+      page.sort = page.sortBeforeLike;
+      page.focus = 0;
+      this.applyOrder(page);
+      this.focusPulse++;
+    }
+    this.publish();
+  }
+
   /** The Like box: the photos most like the description first. A sort, not a filter: nothing is hidden. */
   sortLike(): void {
     const page = this.page;
     if (!page || page.likeLoading) return;
     const text = page.likeText.trim();
-    if (text === '') return this.setSort('best');
+    if (text === '') return this.closeLike();
+    if (!page.likeOpen) {
+      page.likeOpen = true;
+      if (page.sort !== 'like') page.sortBeforeLike = page.sort;
+    }
     page.likeLoading = true;
+    const run = ++page.likeRun;
     this.publish();
     void this.deps.embedQuery(text, (fraction) => {
+      if (page.likeRun !== run) return;
       page.likePercent = fraction < 1 ? Math.floor(fraction * 100) : null;
       this.publish();
     }).then(
       (vector) => {
+        if (page.likeRun !== run) return;
         page.likeVector = vector;
         page.sort = 'like';
         page.focus = 0;
@@ -839,10 +884,12 @@ export class CategoriesModel {
         this.focusPulse++;
       },
       (error: unknown) => {
+        if (page.likeRun !== run) return;
         console.error('Photo Cleaner: the Like box could not describe its text', error);
         this.say('Sorting by description failed: the AI model could not be loaded.', 'negative');
       },
     ).finally(() => {
+      if (page.likeRun !== run) return;
       page.likeLoading = false;
       page.likePercent = null;
       this.publish();
@@ -1430,6 +1477,7 @@ export class CategoriesModel {
           : null,
       barText: bar.join(' · '),
       sort: page.sort,
+      likeOpen: page.likeOpen,
       likeText: page.likeText,
       likeStatus: page.likeLoading
         ? page.likePercent !== null ? `Downloading the AI model (once): ${page.likePercent}%` : 'Getting the AI model ready (about 10–20 s the first time)…'

@@ -2,12 +2,29 @@
 // or tag's review page with every photo in a virtualised grid. All state and texts come from CategoriesModel.
 
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import { categoryListKey, categoryReviewKey, searchViewerKey } from '../duplicates/keys';
 import { SORTS, type CategoriesModel, type FoldView, type PageTabView, type PreviewTile, type ReviewPageView } from '../categories/categoriesModel';
 import { ProtectionLine } from '../ui/JobCard';
 import { ScrollFrame, type FramePlace } from '../ui/scrollFrames';
 import { VirtualGrid } from '../ui/VirtualGrid';
 import { enter, SizeButtons, tileSizeStyle, Toast, usePinnedHeight, useWorkbenchKeys, Viewer, type Motion } from '../ui/Workbench';
+
+/** A magnifier, for the Like box (Tabler's "search" icon, MIT). */
+function SearchIcon() {
+  return (
+    <svg className="search-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0" />
+      <path d="M21 21l-6 -6" />
+    </svg>
+  );
+}
+
+/** The Like box grows out of the magnifier, leftwards over where the order's buttons were. */
+const LIKE_OPENED: Motion = {
+  keyframes: [{ clipPath: 'inset(0 0 0 calc(100% - 2.5em) round 8px)', opacity: 0.4 }, { clipPath: 'inset(0 0 0 0 round 8px)', opacity: 1 }],
+  timing: { duration: 240, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
+};
 
 /** A lock, on protected photos (Tabler's "lock" icon, MIT). */
 function LockIcon() {
@@ -76,7 +93,17 @@ function ReviewPage({ page, model, active, protectionText, openSettings, tilePx,
 }) {
   const bar = useRef<HTMLElement>(null);
   const like = useRef<HTMLInputElement>(null);
+  const likeForm = useRef<HTMLFormElement>(null);
   usePinnedHeight(bar, '--bar-h');
+  // Opening the Like box puts the cursor in it; one open when the page is drawn again (back to its tab) stays as it is.
+  const likeWasOpen = useRef(page.likeOpen);
+  useLayoutEffect(() => {
+    if (likeWasOpen.current === page.likeOpen) return;
+    likeWasOpen.current = page.likeOpen;
+    if (!page.likeOpen) return;
+    enter(likeForm.current, LIKE_OPENED);
+    like.current?.focus();
+  }, [page.likeOpen]);
   return (
     <div className="category-page">
       <section className="collapsing category-head">
@@ -89,27 +116,38 @@ function ReviewPage({ page, model, active, protectionText, openSettings, tilePx,
         )}
         <ProtectionLine text={protectionText} openSettings={openSettings} />
       </section>
-      <section className="pinned-bar category-bar" ref={bar} onMouseDown={() => like.current?.blur()}>
-        <div className="action-bar">
+      <section className="pinned-bar category-bar" ref={bar} onMouseDown={(e) => { if (!(e.target as Element).closest('.like-form')) like.current?.blur(); }}>
+        {/* One row: what is selected, what to do with it, and the order (or the Like box in its place). */}
+        <div className="bar-row">
           <div className="selection">{page.barText}</div>
-          <span className="segmented" role="group" aria-label="Order">
-            {SORTS.map((s) => (
-              <button key={s.id} tabIndex={-1} className={s.id === page.sort ? 'selected' : ''} aria-pressed={s.id === page.sort} onClick={() => model.setSort(s.id)}>{s.label}</button>
-            ))}
-          </span>
-          <form className="row like-form" onSubmit={(e) => { e.preventDefault(); model.sortLike(); like.current?.blur(); }}>
-            <label htmlFor="category-like">Like:</label>
-            <input ref={like} id="category-like" type="search" value={page.likeText} onChange={(e) => model.setLikeText(e.target.value)} />
-            <button type="submit" tabIndex={-1} disabled={page.likeBusy}>Sort</button>
-          </form>
-        </div>
-        {page.likeStatus && <p className="muted small" role="status">{page.likeStatus}</p>}
-        <div className="buttons">
-          <button tabIndex={-1} className="danger" onClick={() => model.approve()}><kbd>D</kbd> · Trash selected</button>
-          <button tabIndex={-1} onClick={() => model.setAsideFocused()}><kbd>H</kbd> · Set aside</button>
-          {page.canSelectAll && <button tabIndex={-1} onClick={() => model.selectAll()}><kbd>A</kbd> · Select all</button>}
-          <button tabIndex={-1} onClick={() => model.focusEdge('last')}><kbd>End</kbd> · Least sure</button>
-          <SizeButtons canShrink={canShrink} canGrow={canGrow} onResize={(d) => model.resize(d)} />
+          <div className="buttons">
+            <button tabIndex={-1} className="danger" onClick={() => model.approve()}><kbd>D</kbd> · Trash selected</button>
+            <button tabIndex={-1} onClick={() => model.setAsideFocused()}><kbd>H</kbd> · Set aside</button>
+            {page.canSelectAll && <button tabIndex={-1} onClick={() => model.selectAll()}><kbd>A</kbd> · Select all</button>}
+            <button tabIndex={-1} onClick={() => model.focusEdge('last')}><kbd>End</kbd> · Least sure</button>
+          </div>
+          <div className="bar-end">
+            {page.likeOpen ? (
+              <form ref={likeForm} className="like-form" onSubmit={(e) => { e.preventDefault(); model.sortLike(); like.current?.blur(); }}>
+                <SearchIcon />
+                <input
+                  ref={like} id="category-like" type="text" autoComplete="off" aria-label="Photos most like" placeholder="Photos most like… (Enter)"
+                  value={page.likeText} onChange={(e) => model.setLikeText(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); model.closeLike(); } }}
+                />
+                {page.likeStatus && <span className="muted small like-status" role="status">{page.likeStatus}</span>}
+                <button type="button" tabIndex={-1} className="like-close" title="Close: back to the order before" aria-label="Close the Like box" onClick={() => model.closeLike()}>×</button>
+              </form>
+            ) : (
+              <span className="segmented" role="group" aria-label="Order">
+                {SORTS.map((s) => (
+                  <button key={s.id} tabIndex={-1} className={s.id === page.sort ? 'selected' : ''} aria-pressed={s.id === page.sort} onClick={() => model.setSort(s.id)}>{s.label}</button>
+                ))}
+                <button tabIndex={-1} className="like-open" title="Photos most like a few words first" aria-label="Sort by words" onClick={() => model.openLike()}><SearchIcon /></button>
+              </span>
+            )}
+            <SizeButtons canShrink={canShrink} canGrow={canGrow} onResize={(d) => model.resize(d)} />
+          </div>
         </div>
         {page.confirm && (
           <div className="confirm" role="alertdialog" aria-label="Move to the trash?">
@@ -156,9 +194,9 @@ function ReviewPage({ page, model, active, protectionText, openSettings, tilePx,
   );
 }
 
-/** The second row of tabs, when the first category opens: it slides down from under the main tabs. */
+/** The open categories' tabs, when the first one opens: they slide out from behind the Categories tab. */
 const ROW_SHOWN: Motion = {
-  keyframes: [{ opacity: 0, transform: 'translateY(-100%)' }, { opacity: 1, transform: 'none' }],
+  keyframes: [{ opacity: 0, transform: 'translateX(-24px)' }, { opacity: 1, transform: 'none' }],
   timing: { duration: 260, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
 };
 
@@ -173,7 +211,7 @@ const PAGE_SHOWN: Motion = {
   timing: { duration: 160, easing: 'ease-out' },
 };
 
-/** A new tab drops into the second row and glows in the accent colour [accent] for a moment. */
+/** A new tab drops into the tab row and glows in the accent colour [accent] for a moment. */
 function tabOpened(accent: string): Motion {
   const glow = `color-mix(in srgb, ${accent} 28%, transparent)`;
   return {
@@ -187,7 +225,7 @@ function tabOpened(accent: string): Motion {
   };
 }
 
-/** A tab in the second row; a category's tab arrives with [tabOpened]. */
+/** A tab of the open categories; a category's tab arrives with [tabOpened]. */
 function PageTab({ tab, model }: { tab: PageTabView; model: CategoriesModel }) {
   const ref = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
@@ -202,9 +240,12 @@ function PageTab({ tab, model }: { tab: PageTabView; model: CategoriesModel }) {
   );
 }
 
-/** [active]: shown and answering keys; a hidden tab keeps its state but ignores the keyboard. */
-export function Categories({ model, active, protectionText, openScan, openSettings }: {
-  model: CategoriesModel; active: boolean; protectionText: string | null; openScan: () => void; openSettings: () => void;
+/**
+ * [active]: shown and answering keys; a hidden tab keeps its state but ignores the keyboard. [tabsSlot]: the place in
+ * the main tab row, right after "Categories", where the tabs of the open categories are drawn while this tab shows.
+ */
+export function Categories({ model, active, tabsSlot, protectionText, openScan, openSettings }: {
+  model: CategoriesModel; active: boolean; tabsSlot: HTMLElement | null; protectionText: string | null; openScan: () => void; openSettings: () => void;
 }) {
   const view = useSyncExternalStore(model.subscribe, model.getView);
   const page = view.page;
@@ -213,7 +254,7 @@ export function Categories({ model, active, protectionText, openScan, openSettin
     if (active) model.start();
   }, [active, model]);
 
-  // Each tab of the second row scrolls in a frame of its own and comes back as far down as it was left; a page
+  // Each open category's tab scrolls in a frame of its own and comes back as far down as it was left; a page
   // opened for the first time, at its top (scrollFrames.tsx). Its frame is drawn anew each time, so its place is kept here.
   const opening = view.shownOpening;
   const places = useRef(new Map<number, FramePlace>());
@@ -234,8 +275,8 @@ export function Categories({ model, active, protectionText, openScan, openSettin
     if (active) enter(content.current, opened ? PAGE_OPENED : PAGE_SHOWN);
   }, [opening]);
   const row = useRef<HTMLElement>(null);
-  // The second row slides out from under the main tabs when the first category opens; it slides back under them
-  // when the last one closes (`.page-tabs[hidden]` in app.css).
+  // The open categories' tabs slide out from behind the Categories tab when the first category opens; they fold
+  // away into it when the last one closes (`.page-tabs[hidden]` in app.css).
   const rowShown = view.pageTabs.length > 0;
   const rowWasShown = useRef(rowShown);
   useLayoutEffect(() => {
@@ -278,10 +319,14 @@ export function Categories({ model, active, protectionText, openScan, openSettin
   const other = view.sections.find((s) => s.key === 'other');
   return (
     <div className="categories" hidden={!active} style={tileSizeStyle(view.tilePx)}>
-      {/* Always there, hidden while empty, so it can slide away when the last page closes. */}
-      <nav className="page-tabs" ref={row} aria-label="Open categories" hidden={!rowShown}>
-        {view.pageTabs.map((t) => <PageTab key={t.opening} tab={t} model={model} />)}
-      </nav>
+      {/* In the main tab row, shown only while this tab shows. Always there (hidden while empty, so it can fold away when
+          the last page closes; put away while another tab shows, so its tabs don't arrive again each time). */}
+      {tabsSlot && createPortal(
+        <span className={active ? 'page-tabs' : 'page-tabs away'} ref={row} role="group" aria-label="Open categories" hidden={!rowShown}>
+          {view.pageTabs.map((t) => <PageTab key={t.opening} tab={t} model={model} />)}
+        </span>,
+        tabsSlot,
+      )}
       {view.protectedNote && (
         <div className="banner tone-caution" role="status">
           <span>{view.protectedNote.text}</span>

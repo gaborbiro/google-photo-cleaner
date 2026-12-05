@@ -21,7 +21,7 @@ import { matchLibrary } from '../../src/app/search/clutterTrips';
 import { CHANGES_CHANNEL } from '../../src/app/shared/constants';
 import { CATEGORY_IDS } from '../../src/app/shared/usage';
 import { columnsFor, OVERSCAN_ROWS, rowsFor, scrollToShow, visibleRows } from '../../src/app/ui/gridRows';
-import { GLIDE, glideStep, splitScroll, wheelPx } from '../../src/app/ui/scrollFrames';
+import { barAway, GLIDE, glideStep, splitScroll, wheelPx } from '../../src/app/ui/scrollFrames';
 
 const v = (...xs: number[]) => Float32Array.from(xs);
 const cat = (id: string, axis: 'subject' | 'setting' | 'form', verdict: 'clutter' | 'keep' | 'neutral', description: string, tag?: string): AxisCategory =>
@@ -315,5 +315,15 @@ describe('scrolling: a frame for every tab, one scroll with the header (scrollFr
     expect(wheelPx(120, 0, 800)).toBe(120);
     expect(wheelPx(3, 1, 800)).toBe(120);
     expect(wheelPx(1, 2, 800)).toBe(800);
+  });
+
+  it('the pinned bar steps aside while the wheel moves the frame down, and comes back when it moves up', () => {
+    expect(barAway(40, true, false)).toBe(true);
+    expect(barAway(0, true, true)).toBe(true); // the frame at its end: stays away
+    expect(barAway(0, true, false)).toBe(false);
+    expect(barAway(-10, true, true)).toBe(false);
+    // Not while it sits in the page, not yet stuck at the frame's top (scrolling down hides the header first).
+    expect(barAway(40, false, false)).toBe(false);
+    expect(barAway(0, false, true)).toBe(false);
   });
 });

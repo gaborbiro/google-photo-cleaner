@@ -163,23 +163,24 @@ export function DuplicatesScreen({ review, stats, active, protectionText, openSc
       <div className="duplicates-body">
         <section className="pinned-bar" ref={bar}>
           {view.problemText && <div className="banner tone-negative" role="alert"><strong>{view.problemText}</strong></div>}
-          {(view.group || view.workingText) && (
-            <div className="action-bar">
-              {view.group && (
-                <div className="selection">
-                  <span>{view.group.selectionText}</span>
-                  {view.group.warningText && <span className="tone-text-negative">{view.group.warningText}</span>}
-                </div>
-              )}
-              {view.workingText && <span className="working" role="status"><span className="spinner-inline" />{view.workingText}</span>}
+          {/* One row: the group's selection (and what is being done), the buttons, and the photo size at the far end. */}
+          <div className="bar-row">
+            {view.group && (
+              <div className="selection">
+                <span>{view.group.selectionText}</span>
+                {view.group.warningText && <span className="tone-text-negative">{view.group.warningText}</span>}
+              </div>
+            )}
+            {view.workingText && <span className="working" role="status"><span className="spinner-inline" />{view.workingText}</span>}
+            <div className="buttons">
+              {BUTTONS.map((b) => (
+                <button key={b.key} tabIndex={-1} className={b.trash ? 'danger' : ''} onClick={() => b.act(review)}><kbd>{b.key}</kbd> · {b.label}</button>
+              ))}
+              <button tabIndex={-1} onClick={() => { const keys = review.groupKeysOrSay(); if (keys) onSearchLike(keys); }}>Search more like these</button>
             </div>
-          )}
-          <div className="buttons">
-            {BUTTONS.map((b) => (
-              <button key={b.key} tabIndex={-1} className={b.trash ? 'danger' : ''} onClick={() => b.act(review)}><kbd>{b.key}</kbd> · {b.label}</button>
-            ))}
-            <button tabIndex={-1} onClick={() => { const keys = review.groupKeysOrSay(); if (keys) onSearchLike(keys); }}>Search more like these</button>
-            <SizeButtons canShrink={view.canShrink} canGrow={view.canGrow} onResize={(d) => review.resize(d)} />
+            <div className="bar-end">
+              <SizeButtons canShrink={view.canShrink} canGrow={view.canGrow} onResize={(d) => review.resize(d)} />
+            </div>
           </div>
         </section>
         {view.loadingText && <p className="working" role="status"><span className="spinner-inline" />{view.loadingText}</p>}

@@ -1214,7 +1214,7 @@ describe('clicks and keys reach what they should', () => {
 
 const categoryTiles = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('.categories:not([hidden]) .category-tile')];
 const folds = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('.categories:not([hidden]) .fold')];
-const pageTabs = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('.categories:not([hidden]) .page-tab')].map((t) => [...t.querySelectorAll('button')].map((b) => b.textContent).join(' '));
+const pageTabs = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('nav.tabs .page-tabs:not(.away) .page-tab')].map((t) => [...t.querySelectorAll('button')].map((b) => b.textContent).join(' '));
 const fold = (root: HTMLElement, name: string) => folds(root).find((f) => f.querySelector(':scope > .fold-head strong')?.textContent === name);
 
 /** The review tab on Categories, its list drawn: everything is small, so under "A few more". */
@@ -1249,13 +1249,48 @@ describe('the Categories tab', () => {
     expect(pageTabs(root)).toEqual(['All categories', 'Receipts ×']); // the page stays open in its tab
   });
 
-  it('the second row of tabs: each category page opened stays a tab; a click shows it as left, × closes it', async () => {
+  it('the magnifier after the order opens the Like box in its place, cursor in it; Esc in it or × closes it, the page stays', async () => {
+    const root = await categoriesShown();
+    press('Enter');
+    await vi.waitFor(() => expect(fold(root, 'Receipts')).toBeDefined());
+    press('ArrowDown');
+    await vi.waitFor(() => expect(fold(root, 'Receipts')!.classList.contains('focused')).toBe(true));
+    press('r');
+    await shows(root, 'Esc · All categories');
+    const bar = () => root.querySelector<HTMLElement>('.categories:not([hidden]) .category-bar')!;
+    const order = () => bar().querySelector('.segmented[aria-label="Order"]');
+    const likeBox = () => bar().querySelector<HTMLInputElement>('#category-like');
+    expect(order()).not.toBeNull();
+    expect(likeBox()).toBeNull();
+
+    bar().querySelector<HTMLButtonElement>('button[aria-label="Sort by words"]')!.click();
+    await vi.waitFor(() => expect(likeBox()).not.toBeNull());
+    expect(order()).toBeNull();
+    expect(document.activeElement).toBe(likeBox());
+    // Typed into, as the keyboard does: React reads the field's new value from the input event.
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(likeBox(), 'paper');
+    likeBox()!.dispatchEvent(new Event('input', { bubbles: true }));
+    await vi.waitFor(() => expect(likeBox()!.value).toBe('paper'));
+    press('Escape', likeBox()!);
+    await vi.waitFor(() => expect(likeBox()).toBeNull());
+    expect(order()).not.toBeNull();
+    await shows(root, 'Esc · All categories'); // Esc closed the box only, not the page
+
+    bar().querySelector<HTMLButtonElement>('button[aria-label="Sort by words"]')!.click();
+    await vi.waitFor(() => expect(likeBox()).not.toBeNull());
+    expect(likeBox()!.value).toBe(''); // closed, it was emptied
+    bar().querySelector<HTMLButtonElement>('button[aria-label="Close the Like box"]')!.click();
+    await vi.waitFor(() => expect(likeBox()).toBeNull());
+    expect(order()).not.toBeNull();
+  });
+
+  it('the open categories’ tabs, in the main row after Categories: each page opened stays a tab; a click shows it as left, × closes it', async () => {
     const root = await categoriesShown();
     const played = vi.spyOn(Element.prototype, 'animate');
     // A new tab arrives with a movement, once; the page under the tabs plays one at every switch.
     const tabsPlayed = () => played.mock.contexts.filter((el) => (el as Element).classList.contains('page-tab')).map((el) => (el as Element).textContent);
     const pagesPlayed = () => played.mock.contexts.filter((el) => (el as Element).classList.contains('category-content')).length;
-    // The second row slides in when the first category opens, not again for the next.
+    // They slide in when the first category opens, not again for the next.
     const rowPlayed = () => played.mock.contexts.filter((el) => (el as Element).classList.contains('page-tabs')).length;
     expect(root.querySelector<HTMLElement>('.page-tabs')!.hidden).toBe(true);
     await click(root, '▸A few more');
@@ -1278,6 +1313,16 @@ describe('the Categories tab', () => {
     await shows(root, '3 photos · 1 selected · 1 protected · 1 set aside'); // as it was left
     expect(tabsPlayed()).toEqual(['Receipts×', 'People×']);
     expect(pagesPlayed()).toBe(4); // Receipts, the list, People, Receipts again
+    expect(rowPlayed()).toBe(1);
+    // In the main tab row, right after Categories; put away while another main tab shows, back as they were without arriving again.
+    const row = root.querySelector<HTMLElement>('nav.tabs .page-tabs')!;
+    expect(row.parentElement!.previousElementSibling!.textContent).toContain('Categories');
+    [...root.querySelectorAll<HTMLElement>('nav.tabs button.tab')].find((b) => b.textContent!.includes('Search'))!.click();
+    await vi.waitFor(() => expect(row.classList.contains('away')).toBe(true));
+    expect(pageTabs(root)).toEqual([]);
+    [...root.querySelectorAll<HTMLElement>('nav.tabs button.tab')].find((b) => b.textContent!.includes('Categories'))!.click();
+    await vi.waitFor(() => expect(pageTabs(root)).toEqual(['All categories', 'Receipts ×', 'People ×']));
+    expect(tabsPlayed()).toEqual(['Receipts×', 'People×']);
     expect(rowPlayed()).toBe(1);
     root.querySelector<HTMLElement>('[aria-label="Close Receipts"]')!.click();
     await vi.waitFor(() => expect(pageTabs(root)).toEqual(['All categories', 'People ×']));

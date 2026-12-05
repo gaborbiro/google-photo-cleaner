@@ -85,23 +85,28 @@ open review page. Trashing works as usual.
 
 ## A category's review page
 
-One page per category or tag, inside the tab. Each page opened gets a tab of its own in a second row under the
-main tabs (the user, 2026-12-05): **All categories** first, then the open pages, each with a ×. A page keeps its
+One page per category or tag, inside the tab. Each page opened gets a tab of its own in the main tab row, right after
+**Categories** and a › (the user, 2026-12-05; a second row of its own before that, too many rows over the photos):
+**All categories** first, then the open pages, each with a ×. They show only while the Categories tab does. A page keeps its
 selection, order and place while another shows; Esc (or All categories) returns to the list and leaves the page
-open; × closes it and shows the tab before it. Every tab of the review tab, and each tab of this second row, scrolls in a frame of its own and comes back as far
+open; × closes it and shows the tab before it. Every tab of the review tab, and each open category's tab, scrolls in a frame of its own and comes back as far
 down as it was left, whatever the others and the header did (the user, 2026-12-05; `ui/scrollFrames.tsx`). The page
 itself scrolls only as far as the header: scrolling down over a frame hides the header first, then moves the frame;
 scrolling up moves the frame to its top first, then the header comes back, as one gliding scroll without a stop
-between them (the wheel over a frame is handled by the page, not the browser). A new tab
-drops in and glows in the accent colour, and its page slides in, so the opening is seen; the row itself slides out
-from under the main tabs with the first page and back under them with the last. It is Search's workbench (focus,
+between them (the wheel over a frame is handled by the page, not the browser). While the wheel moves a frame down, its
+pinned bar steps aside over the photos; scrolling up or any key brings it back (not while it asks or says something).
+A new tab drops in and glows in the accent colour, and its page slides in, so the opening is seen; the open tabs
+slide out from behind Categories with the first page and fold back into it with the last. It is Search's workbench (focus,
 viewer, tile sizes, trash queue) on the category's photos:
 
 - **Every photo, nothing folded**, in a **virtualised grid**: only rows near the screen exist on the page,
   thumbnails load as rows come into view (at most 6 at once, a capped cache as in Search), the scrollbar spans
   the whole category. The same grid replaces Search's 300-at-a-time pages.
 - **Order**: Best first, by default. A sort menu (Best, Least sure, Newest, Oldest) and a key to jump to the end.
-  A **"Like: [text]"** box sorts by a description, most alike first (a sort, not a filter: similarity has no
+  The bar is one row: the selection, the buttons, then the order and the photo size at the far end.
+  The **magnifier** after the order's buttons opens the **Like** box in their place (the user, 2026-12-05: it ends
+  the other orders, so it replaces them): the cursor goes in it, Enter sorts, × or Esc closes it, emptied, and the
+  order before comes back. It sorts by a description, most alike first (a sort, not a filter: similarity has no
   cut-off, so nothing is hidden and left selected). It loads the text model if needed, saying so meanwhile.
 - **Selection**: clutter categories and tags open with every trashable photo selected; keep and neutral
   categories open with nothing selected. Selection covers the whole category, not the screen: it starts as

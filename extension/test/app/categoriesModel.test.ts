@@ -453,6 +453,52 @@ describe('order and moving around', () => {
     expect(order()).toEqual(['f-3', 'f-2', 'f-1', 'f-0']);
   });
 
+  it('the magnifier opens the Like box in place of the order; × closes it, emptied, back to the order before', async () => {
+    const { model, view } = await opened();
+    model.openReview('food');
+    const order = () => tiles(model).map((t) => t.mediaKey);
+    model.setSort('oldest');
+    expect(view().page).toMatchObject({ likeOpen: false, sort: 'oldest' });
+    model.openLike();
+    expect(view().page).toMatchObject({ likeOpen: true, sort: 'oldest', likeText: '' });
+    model.setLikeText('a big bowl');
+    model.sortLike();
+    await settle();
+    expect(view().page).toMatchObject({ likeOpen: true, sort: 'like' });
+    expect(order()).toEqual(['f-3', 'f-2', 'f-1', 'f-0']);
+    model.closeLike();
+    expect(view().page).toMatchObject({ likeOpen: false, sort: 'oldest', likeText: '', likeStatus: null, focusIndex: 0 });
+    expect(order()).toEqual(['f-0', 'f-1', 'f-2', 'f-3']);
+
+    // Enter on an empty box closes it too; opened and closed without sorting, the order stays as it was.
+    model.setSort('least');
+    model.openLike();
+    model.sortLike();
+    expect(view().page).toMatchObject({ likeOpen: false, sort: 'least' });
+  });
+
+  it('closing the Like box while the AI model is still working: its answer, when it comes, changes nothing', async () => {
+    const fake = new FakeCategories();
+    let answer!: (vector: Float32Array) => void;
+    const model = new CategoriesModel({ ...fake.deps(), embedQuery: () => new Promise<Float32Array>((resolve) => { answer = resolve; }) });
+    model.start();
+    await settle();
+    model.openReview('food');
+    model.setSort('newest');
+    model.openLike();
+    model.setLikeText('a big bowl');
+    model.sortLike();
+    expect(model.getView().page).toMatchObject({ likeBusy: true, likeStatus: 'Getting the AI model ready (about 10–20 s the first time)…' });
+    model.closeLike();
+    expect(model.getView().page).toMatchObject({ likeOpen: false, likeBusy: false, likeStatus: null, sort: 'newest' });
+    answer(Float32Array.from([1, 0]));
+    await settle();
+    expect(model.getView().page).toMatchObject({ likeOpen: false, likeBusy: false, sort: 'newest' });
+    // And the box works again afterwards.
+    model.openLike();
+    expect(model.getView().page!.likeBusy).toBe(false);
+  });
+
   it('arrows move within the rows the grid measured; Home and End jump; Enter views the photo large', async () => {
     const { model, view } = await opened();
     model.openReview('receipts');

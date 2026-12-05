@@ -39,7 +39,7 @@
   /* The review tab's text and tables: the width its whole column had before it widened for photos. */
   --text-max: 1050px;
   /* Measured by the review tab (the tabs and the pinned bar wrap at narrow widths and zoom). */
-  --tabs-h: 52px;
+  --tabs-h: 41px;
   --bar-h: 120px;
 }
 
@@ -289,12 +289,12 @@ table.counts tr.recommended td { color: var(--pc-accent); font-weight: 600; }
 .page-header h1 .muted { font-weight: 650; }
 
 .tabs {
-  position: sticky; top: 0; z-index: 20; min-height: 52px; background: var(--pc-bg); box-shadow: var(--pinned-overhang);
+  position: sticky; top: 0; z-index: 20; min-height: 41px; background: var(--pc-bg); box-shadow: var(--pinned-overhang);
   display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3); border-bottom: 1px solid var(--pc-border);
 }
 button.tab {
   background: transparent; border: none; border-bottom: 3px solid transparent; border-radius: 0;
-  padding: 12px 14px; color: var(--pc-muted); min-height: 48px;
+  padding: 8px 14px; color: var(--pc-muted); min-height: 40px;
 }
 button.tab:hover:not(:disabled) { background: transparent; color: var(--pc-text); border-bottom-color: var(--pc-border); }
 button.tab.selected, button.tab.selected:hover { color: var(--pc-text); border-bottom-color: var(--pc-accent); }
@@ -316,8 +316,12 @@ button.settings-tab-button { margin-left: auto; display: inline-flex; align-item
   position: sticky; top: 0; z-index: 19; background: var(--pc-bg); box-shadow: var(--pinned-overhang);
   display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4) 0; border-bottom: 1px solid var(--pc-border);
 }
-.action-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-6); min-height: 24px; }
-.action-bar .selection { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-4); font-weight: 600; }
+/* While the wheel moves a frame down, its bar steps aside, over the photos it covered; up, or any key, brings it back
+   (ui/scrollFrames.tsx). Not while it asks something, says something, or has the cursor. */
+.scroll-frame[data-bar-away] .pinned-bar:not(:focus-within):not(:has(.confirm, .banner)) { transform: translateY(-100%); opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .pinned-bar { transition: transform 0.2s ease, opacity 0.2s ease; }
+}
 .buttons { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .buttons button { padding: 8px 10px; }
 .working { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--pc-muted); }
@@ -380,7 +384,7 @@ button.settings-tab-button { margin-left: auto; display: inline-flex; align-item
 .segmented { display: inline-flex; }
 /* The photo size's − and +: large signs, easy to hit, at the end of the buttons. */
 .size-buttons { margin-left: auto; }
-.buttons .size-buttons button { min-width: 44px; padding: 2px 12px; font-size: 22px; line-height: 28px; font-weight: 600; }
+.size-buttons button { min-width: 44px; padding: 2px 12px; font-size: 22px; line-height: 28px; font-weight: 600; }
 .segmented button { border-radius: 0; margin-left: -1px; }
 .segmented button:first-child { border-radius: var(--radius-control) 0 0 var(--radius-control); margin-left: 0; }
 .segmented button:last-child { border-radius: 0 var(--radius-control) var(--radius-control) 0; }
@@ -415,26 +419,28 @@ button.settings-tab-button { margin-left: auto; display: inline-flex; align-item
 
 /* --- Categories: the list of kinds of photo, folding open to a preview; a review page per kind --- */
 
-/* The second row of tabs above the frame of the tab showing: the list, or a page. */
+/* The protection note, then the frame of the page showing: the list, or a category's page. */
 .categories { display: flex; flex-direction: column; }
 .category-content { flex: 1; min-height: 0; }
-/* The second row of tabs: "All categories" and each category open for review, under the main tabs. */
-.page-tabs {
-  position: relative; z-index: 19; background: var(--pc-bg); box-shadow: var(--pinned-overhang);
-  display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-1) var(--space-2); border-bottom: 1px solid var(--pc-border);
-}
-/* Once the last category closes: it slides back under the main tabs as it folds away, then is gone. (It arrives
-   from there too, played from Categories.tsx so it doesn't play again each time the tab is shown.) */
-.page-tabs[hidden] { display: none; height: 0; opacity: 0; transform: translateY(-100%); overflow: clip; }
+/* The categories open for review: in the main tab row, right after "Categories" (drawn there from Categories.tsx),
+   after a › that says they belong to it. */
+.page-tabs-slot { display: contents; }
+.page-tabs { display: inline-flex; align-items: flex-end; gap: var(--space-1); margin-left: calc(-1 * var(--space-2)); white-space: nowrap; }
+.page-tabs::before { content: '›'; align-self: center; color: var(--pc-muted); font-size: 18px; padding-right: var(--space-1); }
+/* Once the last category closes: it folds away into the Categories tab, then is gone. (It arrives from there too,
+   played from Categories.tsx so it doesn't play again each time the tab is shown.) */
+.page-tabs[hidden] { display: none; width: 0; opacity: 0; overflow: clip; }
 @media (prefers-reduced-motion: no-preference) {
   .page-tabs {
     interpolate-size: allow-keywords;
-    transition: height 0.26s ease, opacity 0.26s ease, transform 0.26s ease, overflow 0.26s allow-discrete, display 0.26s allow-discrete;
+    transition: width 0.26s ease, opacity 0.26s ease, overflow 0.26s allow-discrete, display 0.26s allow-discrete;
   }
 }
-.page-tab { display: inline-flex; align-items: center; border-bottom: 2px solid transparent; }
+/* Another main tab showing: put away at once. */
+.page-tabs.away { display: none; transition: none; }
+.page-tab { display: inline-flex; align-items: center; border-bottom: 3px solid transparent; }
 .page-tab > button {
-  background: transparent; border: none; border-radius: 0; min-height: 40px; padding: 8px 10px; color: var(--pc-muted); font-size: 15px;
+  background: transparent; border: none; border-radius: 0; min-height: 37px; padding: 6px 8px; color: var(--pc-muted);
 }
 .page-tab > button:hover:not(:disabled) { background: transparent; color: var(--pc-text); }
 .page-tab:hover { border-bottom-color: var(--pc-border); }
@@ -479,11 +485,25 @@ button.settings-tab-button { margin-left: auto; display: inline-flex; align-item
 .category-head { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); padding: var(--space-5) 0; }
 .category-head > h2, .category-head > p { margin: 0; }
 .category-head p button { margin-left: var(--space-2); padding: 2px 10px; }
-.like-form { flex-wrap: nowrap; justify-content: flex-start; }
-.like-form input {
-  width: 16em; min-width: 0; font: inherit; color: var(--pc-text); background: var(--pc-surface);
-  border: 1px solid var(--pc-border); border-radius: var(--radius-control); padding: 6px 10px;
+/* The pinned bar in one row: what is selected, what to do with it, and at the far end the order and the photo
+   size. It wraps only when the window is too narrow for it. */
+.bar-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.bar-row > .selection { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-4); font-weight: 600; }
+.bar-end { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2) var(--space-3); }
+.bar-end .size-buttons { margin-left: 0; }
+.search-icon { display: block; flex: none; }
+/* The magnifier closing the order's buttons; it opens the Like box in their place. */
+.segmented button.like-open { padding-inline: 10px; display: inline-flex; align-items: center; }
+/* The Like box: one field with the magnifier at its start and × at its end; what it is doing between them. */
+.like-form {
+  display: flex; align-items: center; gap: var(--space-2); min-width: 0;
+  border: 1px solid var(--pc-accent); border-radius: var(--radius-control); background: var(--pc-surface); padding: 0 2px 0 10px;
 }
+.like-form > .search-icon { color: var(--pc-muted); }
+.like-form input { width: 16em; min-width: 0; font: inherit; color: var(--pc-text); background: transparent; border: none; outline: none; padding: 6px 0; }
+.like-status { white-space: nowrap; }
+.like-form > .like-close { min-height: 28px; width: 28px; padding: 0; font-size: 18px; line-height: 1; border: none; border-radius: 50%; background: transparent; }
+.like-form > .like-close:hover:not(:disabled) { background: var(--pc-hover); }
 /* Only the rows near the screen exist (ui/VirtualGrid.tsx): the outer box is every row's height, the inner one is
    moved down to where the drawn rows are. The gap is VirtualGrid's GRID_GAP_PX. */
 .virtual-grid { position: relative; margin-top: var(--space-5); }
@@ -828,7 +848,7 @@ tr.voted td:last-child { border-radius: 0 4px 4px 0; }
   body.review main { padding: var(--space-5) var(--space-4); }
   .surface-header { flex-wrap: wrap; }
   .tabs { gap: 0; }
-  button.tab { padding: 12px 10px; }
+  button.tab { padding: 8px 10px; }
   .tables { grid-template-columns: minmax(0, 1fr); }
   .tiles { grid-template-columns: minmax(0, var(--tile-px, 300px)); justify-content: center; }
   .tile, .tile-image { width: 100%; }

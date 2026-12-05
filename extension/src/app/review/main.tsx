@@ -5,7 +5,7 @@
 // what applies to all of them: the protection choices, usage statistics, diagnostics, the version
 // and erasing.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { documentTitle, reviewAccount, reviewPageView, scanView } from '../shared/jobView';
 import { isShowEmbeddingStats, REVIEW_TABS, WORK_TABS, requestedReviewTab, type ReviewTab } from '../shared/messages';
@@ -173,6 +173,8 @@ function Review() {
   // The pinned action bars sit right under the tabs, however tall they wrap.
   const tabs = useRef<HTMLElement>(null);
   usePinnedHeight(tabs, '--tabs-h');
+  // Where the Categories tab draws the categories open for review: in this row, right after its own tab.
+  const [pageTabsSlot, setPageTabsSlot] = useState<HTMLElement | null>(null);
   const openSettings = () => open('settings');
   const searchLike = (mediaKeys: string[]) => {
     open('search');
@@ -198,7 +200,10 @@ function Review() {
       </header>
       <nav className="tabs" ref={tabs}>
         {WORK_TABS.map((t) => (
-          <button key={t} tabIndex={-1} className={t === tab ? 'tab selected' : 'tab'} aria-current={t === tab ? 'page' : undefined} onClick={() => open(t)}>{page.tabLabels[t]}</button>
+          <Fragment key={t}>
+            <button tabIndex={-1} className={t === tab ? 'tab selected' : 'tab'} aria-current={t === tab ? 'page' : undefined} onClick={() => open(t)}>{page.tabLabels[t]}</button>
+            {t === 'categories' && <span className="page-tabs-slot" ref={setPageTabsSlot} />}
+          </Fragment>
         ))}
         <button tabIndex={-1} className={tab === 'settings' ? 'tab settings-tab-button selected' : 'tab settings-tab-button'} aria-current={tab === 'settings' ? 'page' : undefined} onClick={() => open('settings')}>
           <GearIcon />{page.tabLabels.settings}
@@ -221,7 +226,7 @@ function Review() {
             <Duplicates review={duplicates} stats={stats} active={tab === 'duplicates'} refreshKey={refreshKey} protectionText={page.protectionText} openScan={() => open('scan')} openSettings={openSettings} onSearchLike={searchLike} />
           )}
           {opened.has('categories') && categories && (
-            <Categories model={categories} active={tab === 'categories'} protectionText={page.protectionText} openScan={() => open('scan')} openSettings={openSettings} />
+            <Categories model={categories} active={tab === 'categories'} tabsSlot={pageTabsSlot} protectionText={page.protectionText} openScan={() => open('scan')} openSettings={openSettings} />
           )}
           {opened.has('search') && search && stats && <Search model={search} stats={stats} active={tab === 'search'} protectionText={page.protectionText} openScan={() => open('scan')} openSettings={openSettings} />}
           {opened.has('scan') && (

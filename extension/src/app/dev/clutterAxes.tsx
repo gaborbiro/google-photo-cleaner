@@ -2085,7 +2085,7 @@ export function AxesPage() {
     <TripReasoningContext.Provider value={tripOf}>
     <main className="review calibration">
       <header>
-        <h1>Photo Cleaner <span className="muted">/ clutter categories (developer tool)</span></h1>
+        <h1>Photo Cleaner <span className="muted">/ Lab (developer tool)</span></h1>
         <p className="account mono">{account ? `Google Photos account: ${accountLabel(account, answer?.account?.email ?? null)}` : 'No account yet'}</p>
         {/* Folded: one line that says it is there, the whole of it for whoever opens it. */}
         <details className="clutter-intro">

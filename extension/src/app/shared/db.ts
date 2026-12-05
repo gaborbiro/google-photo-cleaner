@@ -62,11 +62,22 @@ export const UPGRADE_BLOCKED =
   'Photo Cleaner was updated and an older copy of it is still open, holding its saved data. Reload your Google Photos tabs and close other Photo Cleaner tabs; it then carries on by itself.';
 
 /**
- * What to tell the user when the saved data can't be opened: the blocked-upgrade explanation, or
+ * Shown when the saved data was last written by a newer Photo Cleaner, which raised its version: a copy that
+ * expects an older version can't read it (the browser refuses with a VersionError).
+ */
+export const OLDER_THAN_DATA =
+  'This copy of Photo Cleaner is older than the one that last saved its data, so it can’t read it. Install the latest version, then reload your Google Photos tabs.';
+
+/**
+ * What to tell the user when the saved data can't be opened: the blocked-upgrade or older-copy explanation, or
  * plain words for anything else (whose details go to the log, not on screen).
  */
 export function storageProblemText(error: unknown): string {
   if (error instanceof Error && error.message === UPGRADE_BLOCKED) return UPGRADE_BLOCKED;
+  if (error instanceof Error && error.message === OLDER_THAN_DATA) {
+    console.warn('Photo Cleaner: the saved data is newer than this copy', error.cause);
+    return OLDER_THAN_DATA;
+  }
   console.warn('Photo Cleaner: the saved data could not be opened', error);
   return "Photo Cleaner can't open its saved data right now. Close other Photo Cleaner tabs and reload your Google Photos tabs; if it keeps happening, restart Chrome.";
 }
@@ -89,7 +100,10 @@ export function openDatabase(factory: IDBFactory = indexedDB, onClosed: () => vo
       db.onclose = onClosed;
       resolve(db);
     };
-    open.onerror = () => reject(open.error ?? new Error('The saved data could not be opened'));
+    open.onerror = () => {
+      if (open.error?.name === 'VersionError') reject(new Error(OLDER_THAN_DATA, { cause: open.error }));
+      else reject(open.error ?? new Error('The saved data could not be opened'));
+    };
     // An older page that doesn't step aside (one from before this fix) keeps the upgrade waiting:
     // say so instead of waiting silently. The upgrade still completes once that page is gone.
     open.onblocked = () => reject(new Error(UPGRADE_BLOCKED));

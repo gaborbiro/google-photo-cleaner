@@ -5,7 +5,7 @@ import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it, vi } from 'vitest';
 import { DB_NAME, DB_VERSION } from '../../src/app/shared/constants';
-import { openDatabase, request, storageProblemText, STORES, UPGRADE_BLOCKED } from '../../src/app/shared/db';
+import { OLDER_THAN_DATA, openDatabase, request, storageProblemText, STORES, UPGRADE_BLOCKED } from '../../src/app/shared/db';
 
 /** A database as M2 (version 2) left it, with one saved job, kept open like an old panel would. */
 async function oldDatabase(factory: IDBFactory): Promise<IDBDatabase> {
@@ -110,12 +110,22 @@ describe('database upgrades', () => {
     expect(() => current.transaction(STORES.jobs)).toThrow(); // it closed itself
   });
 
+  it('data saved by a newer copy is reported as such, with the browser’s details in the log', async () => {
+    const factory = new IDBFactory();
+    (await request(factory.open(DB_NAME, DB_VERSION + 1))).close();
+    const error = await openDatabase(factory).catch((e: unknown) => e);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(storageProblemText(error)).toBe(OLDER_THAN_DATA);
+    expect(warn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ name: 'VersionError' }));
+    warn.mockRestore();
+  });
+
   it('the storage problem is said in plain words; technical errors go to the log', () => {
     expect(storageProblemText(new Error(UPGRADE_BLOCKED))).toBe(UPGRADE_BLOCKED);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const text = storageProblemText(new DOMException('The requested version (5) is less than the existing version (6).', 'VersionError'));
+    const text = storageProblemText(new DOMException('Internal error opening backing store for indexedDB.open.', 'UnknownError'));
     expect(text).toMatch(/^Photo Cleaner can't open its saved data right now/);
-    expect(text).not.toContain('VersionError');
+    expect(text).not.toContain('UnknownError');
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
   });

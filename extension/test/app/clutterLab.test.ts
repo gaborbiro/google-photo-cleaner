@@ -7,9 +7,11 @@ const cat = (id: string, axis: 'subject' | 'setting', verdict: 'clutter' | 'keep
 
 describe('the lab folder: requests an agent writes for the developer page', () => {
   it('reads a request, with what it leaves out kept as it is', () => {
-    expect(readLabRequest('{"id":"r1"}')).toEqual({ request: { id: 'r1', list: null, scoring: null, settings: null, apply: false, review: [], labelSheets: false, blind: 0, relabel: null, zoom: null, exportList: false, draw: null, agentLabel: null, holdout: false, open: null, faces: 0, faceLabels: 0, findFaces: false, moveKind: null, agentKind: null } });
-    const full = { id: 'r2', scoring: 'raw', settings: { margins: { screenshots: 0.03 } }, apply: true, review: 'all', labelSheets: true, blind: 40, relabel: { from: 'bl05', labels: [{ number: 3, verdict: 'unsure', kind: null }, { number: 82, verdict: 'clutter', kind: 'other' }] }, zoom: { from: 'bl05', numbers: [90, 7], size: 512 }, exportList: true, draw: { kind: 'edge', size: 200 }, agentLabel: { from: 'ag01', labels: [{ number: 1, verdict: 'keep', kind: 'people' }] }, holdout: true, open: { from: 'tn05-labels', number: 2 }, faces: 60, faceLabels: 2000, findFaces: true, moveKind: { from: 'screens', to: 'screenshots' }, agentKind: { kind: 'screenshots' }, list: AXIS_LIST };
-    expect(readLabRequest(JSON.stringify(full))).toEqual({ request: full });
+    expect(readLabRequest('{"id":"r1"}')).toEqual({ request: { id: 'r1', list: null, scoring: null, settings: null, apply: false, review: [], labelSheets: false, blind: 0, relabel: null, zoom: null, exportList: false, draw: null, agentLabel: null, holdout: false, open: null, faces: 0, faceLabels: 0, findFaces: false, moveKind: null, agentKind: null, qualityLabels: false, answerTimes: null } });
+    const full = { id: 'r2', scoring: 'raw', settings: { margins: { screenshots: 0.03 } }, apply: true, review: 'all', labelSheets: true, blind: 40, relabel: { from: 'bl05', labels: [{ number: 3, verdict: 'unsure', kind: null }, { number: 82, verdict: 'clutter', kind: 'other' }] }, zoom: { from: 'bl05', numbers: [90, 7], size: 512 }, exportList: true, draw: { kind: 'edge', size: 200 }, agentLabel: { from: 'ag01', labels: [{ number: 1, verdict: 'keep', kind: 'people' }] }, holdout: true, open: { from: 'tn05-labels', number: 2 }, faces: 60, faceLabels: 2000, findFaces: true, moveKind: { from: 'screens', to: 'screenshots' }, agentKind: { kind: 'screenshots' }, qualityLabels: true, list: AXIS_LIST };
+    expect(readLabRequest(JSON.stringify(full))).toEqual({ request: { ...full, answerTimes: null } });
+    // A day, from its local midnight.
+    expect((readLabRequest('{"id":"r3","answerTimes":"2026-11-30"}') as { request: { answerTimes: number } }).request.answerTimes).toBe(new Date(2026, 10, 30).getTime());
   });
 
   it('refuses what it can’t use, and says why', () => {
@@ -25,6 +27,9 @@ describe('the lab folder: requests an agent writes for the developer page', () =
     expect(problem('{"id":"r","holdout":1}')).toBe('"holdout" must be true or false');
     expect(problem('{"id":"r","faces":-1}')).toBe('"faces" must be a whole number from 0 to 500');
     expect(problem('{"id":"r","findFaces":1}')).toBe('"findFaces" must be true or false');
+    expect(problem('{"id":"r","qualityLabels":"all"}')).toBe('"qualityLabels" must be true or false');
+    expect(problem('{"id":"r","answerTimes":"30/11/2026"}')).toBe('"answerTimes" must be a day, "YYYY-MM-DD"');
+    expect(problem('{"id":"r","answerTimes":20261130}')).toBe('"answerTimes" must be a day, "YYYY-MM-DD"');
     expect(problem('{"id":"r","moveKind":{"from":"screens","to":"screens"}}')).toBe('"moveKind" must be { "from": a kind, "to": another kind }');
     expect(problem('{"id":"r","moveKind":{"from":"screens"}}')).toBe('"moveKind" must be { "from": a kind, "to": another kind }');
     expect(problem('{"id":"r","agentKind":{"kind":""}}')).toBe('"agentKind" must be { "kind": a kind }');
@@ -103,5 +108,16 @@ describe('the lab folder: requests an agent writes for the developer page', () =
     expect(labReviewIds(['products'], count(0.01))).toEqual(['products']);
     expect(() => labReviewIds(['people'], count(0.01))).toThrow('"review" names what isn\'t a clutter category or form: people');
     expect(labRefusal('r9', ['why'])).toMatchObject({ id: 'r9', state: 'refused', problems: ['why'], applied: false });
+    // A selfie in a shop, made clutter by an exception: People by the exception is a line of its own beside People's (2026-12-04).
+    const selfies: [string, Float32Array][] = [['selfie', v(0.3, 0.7, 0.6)], ['another', v(0.3, 0.7, 0.6)]];
+    const selfiePhotos = new Map(selfies.map(([k]) => [k, { eligible: true, approved: false }]));
+    const counted = (exceptions: { subject: string; setting: string; verdict: 'clutter' | 'keep' }[]) => countAxes(selfies.map(([k, row]) => matchAxes(k, row, scored, apart(3), PLAIN_AXIS_SETTINGS.raw)), list, exceptions, selfiePhotos, PLAIN_AXIS_SETTINGS.raw);
+    expect(labCategoryLines(counted([]), counted([{ subject: 'people', setting: 'shops', verdict: 'clutter' }]))).toEqual([
+      // The clutter ones largest first, as the counts list them.
+      { id: 'people', label: 'People (by an exception)', axis: 'subject', verdict: 'clutter', before: null, after: 2, closeCallsAfter: 0 },
+      { id: 'products', label: 'Products', axis: 'subject', verdict: 'clutter', before: 0, after: 0, closeCallsAfter: 0 },
+      { id: 'people', label: 'People', axis: 'subject', verdict: 'keep', before: 2, after: 0, closeCallsAfter: 0 },
+    ]);
+    expect(labReviewIds('all', counted([{ subject: 'people', setting: 'shops', verdict: 'clutter' }]))).toEqual(['people']);
   });
 });

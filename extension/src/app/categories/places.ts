@@ -3,7 +3,7 @@
 // subjects and settings, only one flat list of categories.
 
 import { phrase } from '../search/clutter';
-import { axisOutcome, checkOutcome, neutralPick, type AxisCategory, type AxisMatch, type AxisPick, type PairException } from '../search/clutterAxes';
+import { axisOutcome, neutralPick, tagOutcome, type AxisCategory, type AxisMatch, type AxisPick, type PairException } from '../search/clutterAxes';
 
 /** The category of photos that fit no category clearly: always listed last. */
 export const HARD_TO_SAY = 'hard-to-say';
@@ -57,8 +57,8 @@ function membership(categories: readonly AxisCategory[], pick: AxisPick): Member
 }
 
 function tagsOf(match: AxisMatch, categories: readonly AxisCategory[]): Membership[] {
-  return match.checks.flatMap((c) => {
-    const outcome = checkOutcome(match, categories, c.check);
+  return match.tags.flatMap((c) => {
+    const outcome = tagOutcome(match, categories, c.tag);
     return outcome.verdict === 'clutter' ? [membership(categories, c)] : [];
   });
 }

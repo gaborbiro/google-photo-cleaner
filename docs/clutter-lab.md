@@ -170,10 +170,10 @@ folder `lab/<id>/` already has a `result.json` is done and is not run again.
 ```
 
 - `list` (optional): the whole list, as `AXIS_LIST` in `extension/src/app/search/clutterAxes.ts`
-  (`id`, `label`, `kind`, `axis`, `verdict`, `descriptions` per category, and a form's `check`: since
-  2026-11-25 forms are in checks, each a competition of its own, so a photo can be in Screenshots and in
-  Accidental shots, and a counterweight such as Not a screenshot holds back its own check only; a form
-  without `check` is in the check "Form"). Checked as the page checks a
+  (`id`, `label`, `kind`, `axis`, `verdict`, `descriptions` per category, and a form's `tag`: since
+  2026-11-25 forms are in tags (called checks until 2026-12-03, and `check` is still read), each a
+  competition of its own, so a photo can be in Screenshots and in Accidental shots, and a counterweight such
+  as Not a screenshot holds back its own tag only; a form without `tag` is in the tag "Form"). Checked as the page checks a
   list it keeps; refused with the reasons when it can't be used. New descriptions are described to the AI
   model, which takes a while the first time.
 - `scoring` (optional): `raw` or `evened`; the settings below are that scoring's.
@@ -230,6 +230,19 @@ folder `lab/<id>/` already has a `result.json` is done and is not run again.
   gives each number's answer, kind, whether random, the categories that offer it, its best subject and lead, and how
   many faces, the largest one's share of the photo and the surest face's score; no keys. `open` and `zoom` take
   `<id>-facelabels`. The faces found are kept while the page is open, so asking again is quick. Nothing is kept or used.
+- `qualityLabels` (optional, default false; 2026-12-04): every labelled photo that may be trashed (both labellers', keep
+  or clutter, without the user's random ones under `holdout`) beside the quality the scan measured of its 512 px preview
+  (`ai/quality.ts`): `sharpness` (variance of the Laplacian), `brightness` (mean, 0–255), `dark` and `bright` (shares of
+  near-black and near-white pixels). `quality-labels.json` gives each number's answer, kind, whether random, the
+  categories that offer it, and each tag's best form with its lead and whether it counts; no keys. To see whether the
+  numbers tell accidental shots from intended photos where the AI model alone can't (the cleanup roadmap's "Failed
+  shots"). `open` and `zoom` take `<id>-quality`. Nothing is kept or used.
+- `answerTimes` (optional, a day `"YYYY-MM-DD"`; 2026-12-04): your answers given in a photo opened large (Results,
+  Review labels, a change's photos) since that day's local midnight, oldest first. `answers.json` gives each number's
+  time, the seconds since the one before, where it was given, the answer, the kind and the categories that offer it
+  now; no keys. Until 0.5.339, ← and → in a photo opened large also stepped a focused category box and saved it, so
+  answers a second or two apart, photo after photo, are the ones to check. `open` and `zoom` take `<id>-answers`.
+  Nothing is changed.
 - **Needs a face** (2026-11-29): a category in the list can need a face (`"needsFace": true`, the "needs a face" tick
   box in the editor; People and Children ship with it). In a photo where the face model found no face that passes the
   face vote's checks (certainty, size, cut off, facing; whatever the vote's weight), it drops out of its side, as if

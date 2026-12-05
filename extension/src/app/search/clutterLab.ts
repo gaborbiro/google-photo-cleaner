@@ -4,7 +4,7 @@
 // result-<id>.json, numbered contact sheets of the photos the change moves, and review files. Nothing
 // is trashed from here, and no photo keys or addresses are written: photos are only numbered.
 
-import { readAxisTuning, type AxisCategory, type AxisCounts, type AxisList, type AxisSettings, type AxisTuning } from './clutterAxes';
+import { countKey, readAxisTuning, type AxisCategory, type AxisCounts, type AxisList, type AxisSettings, type AxisTuning } from './clutterAxes';
 import { readAxisList } from './clutterEdits';
 import type { CategoryCount, Scoring } from './clutter';
 import type { BlindEdit, EdgeScore, LabelScores } from './clutterLabels';
@@ -68,6 +68,19 @@ export interface LabRequest {
    * Null for none.
    */
   agentKind: { kind: string } | null;
+  /**
+   * [qualityLabels]: every labelled photo that may be trashed (both labellers', keep or clutter) beside the quality the
+   * scan measured of it (sharpness, brightness, near-black and near-white shares) and what each tag's best form leads by
+   * (quality-labels.json, by number, no keys; 2026-12-04), to see whether the numbers tell accidental shots from intended
+   * photos where the AI model alone can't. Kept as a draw "<id>-quality", to open or zoom on one. Nothing is changed.
+   */
+  qualityLabels: boolean;
+  /**
+   * [answerTimes]: your answers given in a photo opened large since that day (local midnight, ms), oldest first, with the
+   * seconds between them (answers.json, by number, no keys; 2026-12-04, to find those ← and → saved by mistake). Kept
+   * as a draw "<id>-answers", to open or zoom on one. Null for none; nothing is changed.
+   */
+  answerTimes: number | null;
 }
 
 /** The most labelled photos one [LabRequest.faceLabels] looks for faces in. */
@@ -91,6 +104,10 @@ export function readLabRequest(text: string): { request: LabRequest } | { proble
   if (r.exportList !== undefined && typeof r.exportList !== 'boolean') return { problem: '"exportList" must be true or false' };
   if (r.holdout !== undefined && typeof r.holdout !== 'boolean') return { problem: '"holdout" must be true or false' };
   if (r.findFaces !== undefined && typeof r.findFaces !== 'boolean') return { problem: '"findFaces" must be true or false' };
+  if (r.qualityLabels !== undefined && typeof r.qualityLabels !== 'boolean') return { problem: '"qualityLabels" must be true or false' };
+  const answerTimesDay = r.answerTimes ?? null;
+  const answerTimes = typeof answerTimesDay === 'string' ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(answerTimesDay) : null;
+  if (answerTimesDay !== null && answerTimes === null) return { problem: '"answerTimes" must be a day, "YYYY-MM-DD"' };
   if (r.faces !== undefined && !(Number.isInteger(r.faces) && (r.faces as number) >= 0 && (r.faces as number) <= BLIND_MAX)) return { problem: `"faces" must be a whole number from 0 to ${BLIND_MAX}` };
   if (r.faceLabels !== undefined && !(Number.isInteger(r.faceLabels) && (r.faceLabels as number) >= 0 && (r.faceLabels as number) <= FACE_LABELS_MAX)) return { problem: `"faceLabels" must be a whole number from 0 to ${FACE_LABELS_MAX}` };
   const draw = r.draw as Record<string, unknown> | null | undefined;
@@ -141,6 +158,8 @@ export function readLabRequest(text: string): { request: LabRequest } | { proble
       findFaces: r.findFaces === true,
       moveKind: moveKind ? { from: moveKind.from as string, to: moveKind.to as string } : null,
       agentKind: agentKind ? { kind: agentKind.kind as string } : null,
+      qualityLabels: r.qualityLabels === true,
+      answerTimes: answerTimes ? new Date(+answerTimes[1]!, +answerTimes[2]! - 1, +answerTimes[3]!).getTime() : null,
     },
   };
 }
@@ -220,16 +239,19 @@ export interface LabCategoryLine {
   closeCallsAfter: number | null;
 }
 
-/** Every clutter, form and keep category before and after, by id; null where it isn't in that list. */
+/**
+ * Every clutter, form and keep category before and after, by id and verdict ([countKey]: People keeps, and People by an
+ * exception, are two lines); null where it isn't in that list.
+ */
 export function labCategoryLines(before: AxisCounts, after: AxisCounts): LabCategoryLine[] {
   const all = (c: AxisCounts) => [...c.forms, ...c.clutter, ...c.keepers];
-  const was = new Map(all(before).map((c) => [c.category.id, c]));
-  const now = new Map(all(after).map((c) => [c.category.id, c]));
-  const ids = [...new Set([...all(after), ...all(before)].map((c) => c.category.id))];
-  return ids.map((id) => {
-    const c = (now.get(id) ?? was.get(id))!.category as AxisCategory;
+  const was = new Map(all(before).map((c) => [countKey(c), c]));
+  const now = new Map(all(after).map((c) => [countKey(c), c]));
+  const keys = [...new Set([...all(after), ...all(before)].map(countKey))];
+  return keys.map((key) => {
+    const c = (now.get(key) ?? was.get(key))!.category as AxisCategory;
     const size = (x: CategoryCount | undefined) => (x ? x.trashable.length : null);
-    return { id, label: c.label, axis: c.axis, verdict: c.verdict, before: size(was.get(id)), after: size(now.get(id)), closeCallsAfter: now.get(id)?.closeCalls ?? null };
+    return { id: c.id, label: c.label, axis: c.axis, verdict: c.verdict, before: size(was.get(key)), after: size(now.get(key)), closeCallsAfter: now.get(key)?.closeCalls ?? null };
   });
 }
 

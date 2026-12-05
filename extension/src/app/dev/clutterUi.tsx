@@ -57,6 +57,8 @@ export interface TitledBreakdown {
   fold?: Fold;
   /** The ↓ between before and after, centred (2026-11-27). */
   arrow?: boolean;
+  /** A line in a smaller type (the tags' results under the outcome, 2026-12-04). */
+  small?: boolean;
 }
 
 export interface Fold {
@@ -100,7 +102,7 @@ function Parts({ parts }: { parts: TextPart[] }) {
 function Breakdowns({ breakdowns, legend = true }: { breakdowns: TitledBreakdown[]; legend?: boolean }) {
   return (
     <>
-      {breakdowns.map(({ title, titleParts, side, breakdown, fold, joined, arrow }, i) => (
+      {breakdowns.map(({ title, titleParts, side, breakdown, fold, joined, arrow, small }, i) => (
         <div key={`${i} ${title ?? ''}`} className={joined ? 'clutter-card-scoring clutter-card-joined' : 'clutter-card-scoring'}>
           {fold && (
             <details className="clutter-card-fold">
@@ -108,7 +110,7 @@ function Breakdowns({ breakdowns, legend = true }: { breakdowns: TitledBreakdown
               <Breakdowns breakdowns={fold.parts} legend={false} />
             </details>
           )}
-          {title && <p className={`${side ? 'clutter-card-title clutter-card-side' : 'clutter-card-title'}${arrow ? ' clutter-card-arrow' : ''}`}>{titleParts ? <Parts parts={titleParts} /> : title}</p>}
+          {title && <p className={`${side ? 'clutter-card-title clutter-card-side' : 'clutter-card-title'}${arrow ? ' clutter-card-arrow' : ''}${small ? ' clutter-card-small' : ''}`}>{titleParts ? <Parts parts={titleParts} /> : title}</p>}
           {breakdown.heading && <p className="clutter-card-heading">{breakdown.heading}</p>}
           {breakdown.rows.length > 0 && (
             <table>
@@ -343,6 +345,9 @@ export function Zoom({ tiles, index, preview, onMove, onClose }: { tiles: Tile[]
   const next = () => onMove(Math.min(tiles.length - 1, index + 1));
   const labelling = useContext(ZoomLabellingContext);
   useOverlayKeys((e) => {
+    // ← and → are the viewer's alone (2026-12-04): in Chrome on Windows they also step a focused category box to
+    // the next category, which saved it, and so relabelled the photos passed with the box focused.
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') e.preventDefault();
     if (e.key === 'Escape') onClose();
     else if (e.key === 'ArrowLeft') previous();
     else if (e.key === 'ArrowRight') next();
@@ -633,7 +638,7 @@ export function AddField({ label, placeholder, onAdd, children }: { label: strin
 
 /**
  * A text field whose value counts only when it is committed: on Enter or on leaving the field, and only when
- * it changed; Escape puts it back. For a value the page regroups by, such as a form's check, which would move
+ * it changed; Escape puts it back. For a value the page regroups by, such as a form's tag, which would move
  * the field away at the first letter typed (2026-11-25).
  */
 export function CommitField({ value, label, list, className, onCommit }: { value: string; label: string; list?: string; className?: string; onCommit: (text: string) => void }) {

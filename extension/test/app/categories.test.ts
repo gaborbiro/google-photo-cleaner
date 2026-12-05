@@ -24,8 +24,8 @@ import { columnsFor, OVERSCAN_ROWS, rowsFor, scrollToShow, visibleRows } from '.
 import { GLIDE, glideStep, splitScroll, wheelPx } from '../../src/app/ui/scrollFrames';
 
 const v = (...xs: number[]) => Float32Array.from(xs);
-const cat = (id: string, axis: 'subject' | 'setting' | 'form', verdict: 'clutter' | 'keep' | 'neutral', description: string, check?: string): AxisCategory =>
-  ({ id, label: id[0]!.toUpperCase() + id.slice(1), kind: kindOf(verdict), axis, verdict, descriptions: [description], ...(check ? { check } : {}) });
+const cat = (id: string, axis: 'subject' | 'setting' | 'form', verdict: 'clutter' | 'keep' | 'neutral', description: string, tag?: string): AxisCategory =>
+  ({ id, label: id[0]!.toUpperCase() + id.slice(1), kind: kindOf(verdict), axis, verdict, descriptions: [description], ...(tag ? { tag } : {}) });
 
 // Subjects: receipts (clutter), people (keep), food (neutral). Settings: shops (neutral), carparks (clutter).
 // The Screenshots check: screenshots (clutter) against photos (Not a screenshot). One description each.

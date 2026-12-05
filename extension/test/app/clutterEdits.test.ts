@@ -227,11 +227,11 @@ describe('the Settings card, saved before it counts', () => {
     expect(withCardSettings(after, tuning('raw', { ...raw, pooling: 0.05 })).settings.raw.removed).toEqual([writing]);
   });
 
-  it('says what stops a check, and the card keeps it as applied (only the lab sets it)', () => {
-    const after = tuning('raw', { ...raw, checkStoppers: { Screenshots: { keepers: ['people', 'occasions'], face: true } } });
+  it('says what stops a tag, and the card keeps it as applied (only the lab sets it)', () => {
+    const after = tuning('raw', { ...raw, tagStoppers: { Screenshots: { keepers: ['people', 'occasions'], face: true } } });
     expect(tuningEdits(tuning('raw'), after, (id) => (id === 'people' ? 'People' : 'Occasions'))).toEqual(['Raw scores: what stops Screenshots People, Occasions, a face (was nothing)']);
-    expect(tuningEdits(after, tuning('raw', { ...raw, checkStoppers: { Screenshots: { keepers: [], face: false } } }))).toEqual(['Raw scores: what stops Screenshots nothing (was people, occasions, a face)']);
-    expect(withCardSettings(after, tuning('raw', { ...raw, pooling: 0.05 })).settings.raw.checkStoppers).toEqual(after.settings.raw.checkStoppers);
+    expect(tuningEdits(after, tuning('raw', { ...raw, tagStoppers: { Screenshots: { keepers: [], face: false } } }))).toEqual(['Raw scores: what stops Screenshots nothing (was people, occasions, a face)']);
+    expect(withCardSettings(after, tuning('raw', { ...raw, pooling: 0.05 })).settings.raw.tagStoppers).toEqual(after.settings.raw.tagStoppers);
   });
 
   it('says what the card changes about the face vote, and applies it', () => {
@@ -271,13 +271,13 @@ describe('how the page differs from what ships (before an export ships it)', () 
     expect(shippedDifferences(shipped, tuning)).toEqual([]);
   });
 
-  it('the list: a check renamed, a description reworded, a category added, the order changed', () => {
+  it('the list: a tag renamed, a description reworded, a category added, the order changed', () => {
     const categories = shipped.categories.map((c) =>
-      c.id === 'screenshots' ? { ...c, check: 'Form' } : c.id === 'people' ? { ...c, descriptions: c.descriptions.map((d) => (d === 'a selfie' ? 'a selfie at arm’s length' : d)) } : c);
+      c.id === 'screenshots' ? { ...c, tag: 'Form' } : c.id === 'people' ? { ...c, descriptions: c.descriptions.map((d) => (d === 'a selfie' ? 'a selfie at arm’s length' : d)) } : c);
     const added: AxisCategory = { id: 'tools', label: 'Tools', kind: 'clutter', axis: 'subject', verdict: 'clutter', descriptions: ['a spanner'] };
     const lines = shippedDifferences({ ...shipped, categories: [categories[1]!, categories[0]!, ...categories.slice(2), added] }, tuning);
     expect(lines).toEqual(expect.arrayContaining([
-      'Screenshots is now in the Form check',
+      'Screenshots is now in the Form tag',
       'Added “a selfie at arm’s length” to People',
       'Removed “a selfie” from People',
       'Added subject Tools (clutter)',

@@ -146,7 +146,7 @@ it if it was offered.
   machine, a TV, a smartwatch) is not a screenshot: label it by what it shows, My stuff for things around
   the home, or Either, or leave it unlabelled. A screenshot that's clutter is Clutter · Screenshots,
   whatever it shows; one that's a keeper is Keep with the keeper's kind (a video call: People).
-  The check still has "a photo of a smartwatch screen" (your call, 2026-12-02), so it may offer smartwatch
+  The Screenshots tag still has "a photo of a smartwatch screen" (your call, 2026-12-02), so it may offer smartwatch
   photos. Label them as above anyway; a stamp on one is that description at work, not a wrong label.
 - **Pets in the dark** (a black cat in a night window): keep. A thumbnail hides them; label the photo you
   see full size.

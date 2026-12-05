@@ -4,9 +4,10 @@
 // the lab (clutterLab.ts) scores every change against them. Kept in this browser and in the git-ignored
 // lab folder only.
 
-import { axisOutcome, checkOutcomes } from './clutterAxes';
+import { axisOutcome, offeringCategories, tagOutcomes } from './clutterAxes';
 import type { AxisCategory, AxisCounts, AxisMatch, AxisSettings, PairException, ScoredAxis, Verdict } from './clutterAxes';
 import { weightedScores, type CategoryPhoto, type ClutterPhoto, type ScoredCategory } from './clutter';
+import type { Quality } from '../ai/quality';
 
 /**
  * keep: wrong to offer. clutter: fine to offer. unsure: counts for nothing. taste: a matter of taste, kept by
@@ -190,12 +191,12 @@ export function saveLabels(labels: Record<string, KeptLabel>): string {
   return JSON.stringify(labels);
 }
 
-/** The clutter categories (ids) [match] is offered in: by subject and setting, and by each check. */
+/** The clutter categories (ids) [match] is offered in: by subject and setting, and by each tag. */
 export function offeredIn(match: AxisMatch, categories: readonly AxisCategory[], exceptions: readonly PairException[]): string[] {
   const ids: string[] = [];
   const content = axisOutcome(match, categories, exceptions);
   if (content.verdict === 'clutter') ids.push(categories[content.category!]!.id);
-  for (const o of checkOutcomes(match, categories)) if (o.verdict === 'clutter') ids.push(categories[o.category!]!.id);
+  for (const o of tagOutcomes(match, categories)) if (o.verdict === 'clutter') ids.push(categories[o.category!]!.id);
   return ids;
 }
 
@@ -283,7 +284,7 @@ export function labelSample(matches: AxisMatch[], counts: AxisCounts, categories
     for (const p of edge.filter((p) => open(p.mediaKey)).slice(0, missing)) chosen.add(p.mediaKey);
     for (const p of c.justMissed.filter((p) => open(p.mediaKey)).slice(0, sizes.justMissed)) chosen.add(p.mediaKey);
   }
-  const neither = matches.filter((m) => open(m.mediaKey) && axisOutcome(m, categories, exceptions).verdict === 'none' && checkOutcomes(m, categories).every((o) => o.verdict !== 'clutter')).map((m) => m.mediaKey);
+  const neither = matches.filter((m) => open(m.mediaKey) && axisOutcome(m, categories, exceptions).verdict === 'none' && tagOutcomes(m, categories).every((o) => o.verdict !== 'clutter')).map((m) => m.mediaKey);
   for (const key of shuffled(neither, next).slice(0, sizes.neither)) chosen.add(key);
   for (const key of shuffled(matches.map((m) => m.mediaKey).filter(open), next).slice(0, sizes.random)) chosen.add(key);
   return shuffled([...chosen], next);
@@ -407,9 +408,52 @@ export function faceLabelPhotos(matches: AxisMatch[], categories: readonly AxisC
   return shuffled(chosen, random(hash(seed))).slice(0, size);
 }
 
+/** A labelled photo beside the quality the scan measured of it, as quality-labels.json lists it ([qualityLabelRows]). */
+export interface QualityLabelRow {
+  number: number;
+  verdict: 'keep' | 'clutter';
+  kind: string | null;
+  random: boolean;
+  /** The clutter categories and forms that offer it ([offeredIn]); none when it isn't offered. */
+  offered: string[];
+  /**
+   * Each tag's best form (id), how far it leads the tag's forms of another verdict (null with none) and whether that is
+   * enough to count, in the tags' order: whether Accidental shots leads Intended photos in Quality, and by how much.
+   */
+  forms: { tag: string; form: string; lead: number | null; counts: boolean }[];
+  /** As ai/quality.ts measures them on the 512 px preview: variance of the Laplacian, mean luma (0–255), shares near black and near white. */
+  sharpness: number;
+  brightness: number;
+  dark: number;
+  bright: number;
+}
+
+/**
+ * Every photo labelled keep or clutter in [labels] that may be trashed, numbered in an order drawn by [seed], beside
+ * its [quality] and what each tag's best form makes of it (2026-12-04, to see whether the scan's numbers tell accidental
+ * shots from intended photos); [keys] in the rows' order, to keep as a draw. Every such photo must have its quality.
+ */
+export function qualityLabelRows(matches: AxisMatch[], categories: readonly AxisCategory[], exceptions: readonly PairException[], photos: Map<string, ClutterPhoto>, labels: Labels, quality: ReadonlyMap<string, Quality>, seed: string): { keys: string[]; rows: QualityLabelRow[] } {
+  const byKey = new Map(matches.map((m) => [m.mediaKey, m]));
+  const chosen = faceLabelPhotos(matches, categories, exceptions, photos, labels, Infinity, seed);
+  const round = (x: number, places: number) => +x.toFixed(places);
+  const rows = chosen.map((p, i): QualityLabelRow => {
+    const q = quality.get(p.key);
+    if (q === undefined) throw new Error('A labelled photo has no quality measured by the scan');
+    const forms = byKey.get(p.key)!.tags.map((t) => {
+      const form = categories[t.best];
+      if (!form) throw new Error(`No form ${t.best} for a labelled photo`);
+      return { tag: t.tag, form: form.id, lead: Number.isFinite(t.lead) ? round(t.lead, 4) : null, counts: t.counts };
+    });
+    return { number: i + 1, verdict: p.verdict, kind: p.kind, random: p.random, offered: p.offered, forms, sharpness: round(q.sharpness, 1), brightness: round(q.brightness, 1), dark: round(q.clippedDark, 4), bright: round(q.clippedBright, 4) };
+  });
+  return { keys: chosen.map((p) => p.key), rows };
+}
+
 /** The suggestions [matches] make, scored against [labels]: per category, what it offers rightly, harmlessly and wrongly, and what it misses. */
 export function scoreLabels(matches: AxisMatch[], categories: readonly AxisCategory[], exceptions: readonly PairException[], photos: Map<string, ClutterPhoto>, labels: Labels): LabelScores {
-  const clutterIds = categories.filter((c) => c.verdict === 'clutter');
+  // Every category that can offer a photo: one only an exception makes clutter too (2026-12-04: it had no score, and Save went blank).
+  const clutterIds = offeringCategories(categories, exceptions);
   const scores = new Map(clutterIds.map((c) => [c.id, { id: c.id, label: c.label, right: 0, harmless: 0, wrong: 0, missed: 0, elsewhere: 0, unsure: 0 }]));
   const others = new Map(clutterIds.map((c) => [c.id, new Map<string, number>()]));
   const tallies = () => new Map(categories.filter(isLabelKind).map((c) => [c.id, { id: c.id, label: c.label, offered: 0, missed: 0 }]));

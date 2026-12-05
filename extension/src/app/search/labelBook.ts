@@ -64,6 +64,44 @@ export function answered(book: LabelBook, who: string, key: string, answer: { ve
   return withLabeller(book, who, { ...l, answers: { ...l.answers, [key]: { verdict: answer.verdict, kind: answer.kind, at, via } } });
 }
 
+/** Where a photo opened large saves your answer from its category box: Results, Review labels and a change's photos. */
+export const VIEWER_SOURCES: readonly LabelSource[] = ['results', 'review', 'changes'];
+
+/** One of your answers given in a photo opened large ([viewerAnswerRows]), by number, no key. */
+export interface ViewerAnswerRow {
+  number: number;
+  /** When (ms since 1970), and the seconds since the answer before it in the list (null for the first). */
+  at: number;
+  gap: number | null;
+  via: LabelSource;
+  verdict: LabelVerdict;
+  kind: string | null;
+  /** The categories that offer the photo now. */
+  offered: string[];
+}
+
+/**
+ * [who]'s answers given in a photo opened large ([VIEWER_SOURCES]) since [since], oldest first, numbered, with the
+ * seconds between each and the one before (2026-12-04: ← and → in the large photo also stepped a focused category box
+ * and saved it; answers saved a second or two apart, photo after photo, are those to check). [keys] in the rows' order,
+ * to keep as a draw. [offeredOf]: the categories that offer a photo now.
+ */
+export function viewerAnswerRows(book: LabelBook, who: string, since: number, offeredOf: (key: string) => string[]): { keys: string[]; rows: ViewerAnswerRow[] } {
+  const listed = Object.entries(labellerOf(book, who).answers)
+    .filter((e): e is [string, Answer & { at: number }] => e[1].at !== null && e[1].at >= since && VIEWER_SOURCES.includes(e[1].via))
+    .sort((a, b) => a[1].at - b[1].at);
+  const rows = listed.map(([key, a], i): ViewerAnswerRow => ({
+    number: i + 1,
+    at: a.at,
+    gap: i === 0 ? null : +((a.at - listed[i - 1]![1].at) / 1000).toFixed(1),
+    via: a.via,
+    verdict: a.verdict,
+    kind: a.kind,
+    offered: offeredOf(key),
+  }));
+  return { keys: listed.map(([key]) => key), rows };
+}
+
 /**
  * [book] with every labeller's answers of kind [from] given kind [to] instead, their verdict, date and source kept: a
  * category merged into another (2026-12-02: Screen photos into Screenshots), not a new answer. [moved]: how many, by

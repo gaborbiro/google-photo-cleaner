@@ -97,6 +97,15 @@ describe('Search sweeps: checked again just before anything is queued', () => {
     expect(await stores.review.activeDecisions('account-a')).toEqual([]);
     expect(await searchDeps('account-a', stores, () => NOW).loadLibrary()).toMatchObject({ blocked: null, scanOutOfDate: false });
   });
+
+  it('each photo comes with the quality the scan measured beside its fingerprint (2026-12-04, for Accidental shots)', async () => {
+    const { search, stores } = await library();
+    const dark = { sharpness: 3, brightness: 6, clippedDark: 0.9, clippedBright: 0, width: 512, height: 384 };
+    await stores.analysis.saveEmbedding({ modelKey: modelKey(140), mediaKey: 'lib-4', account: 'account-a', vector: at(120), quality: dark, createdAtMs: NOW });
+    const photos = (await search.loadLibrary()).photos;
+    expect(photos.get('lib-4')).toMatchObject({ vector: at(120), quality: dark });
+    expect(photos.get('lib-3')!.quality).toEqual(quality);
+  });
 });
 
 describe('the Categories tab trashes a batch: checked again just before anything is queued', () => {

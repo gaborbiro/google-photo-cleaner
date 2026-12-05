@@ -42,7 +42,7 @@ export type AppRequest =
   /** Erase everything Photo Cleaner saved on this computer; answers `{ ok: true }` or `{ error }`. */
   | { kind: 'app-erase-all' };
 
-export type ReviewTab = 'scan' | 'duplicates' | 'search' | 'settings';
+export type ReviewTab = 'scan' | 'duplicates' | 'categories' | 'search' | 'settings';
 /** From the service worker's native image menu to the open review page. */
 export const SHOW_EMBEDDING_STATS = 'app-show-embedding-stats';
 
@@ -53,7 +53,7 @@ export function isShowEmbeddingStats(value: unknown): value is { kind: typeof SH
 }
 
 /** The tabs for the work, in order; Settings stands apart from them at the far end. */
-export const WORK_TABS: readonly ReviewTab[] = ['scan', 'duplicates', 'search'];
+export const WORK_TABS: readonly ReviewTab[] = ['scan', 'duplicates', 'categories', 'search'];
 export const REVIEW_TABS: readonly ReviewTab[] = [...WORK_TABS, 'settings'];
 
 /**

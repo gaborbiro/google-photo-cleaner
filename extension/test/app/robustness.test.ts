@@ -110,7 +110,7 @@ describe('analysis inputs that the ordinary fake library did not exercise', () =
       },
     };
     const outcome = await runAnalysis({
-      account: 'account-a', inventory, store, source, embedder,
+      account: 'account-a', inventory, store, source, embedder, faces: { find: async () => [] },
       decode: async (preview) => ({ data: new Uint8ClampedArray([preview.bytes[0]!, 0, 0, 255]), width: 1, height: 1 }),
       now: () => now, shouldStop: async () => false, pace: async () => {}, onProgress: async () => {}, sleep: async () => {},
     });

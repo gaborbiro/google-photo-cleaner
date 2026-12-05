@@ -39,7 +39,7 @@ describe('one Scan in two stages', () => {
     expect(analysis).toMatchObject({ state: 'running', statusText: 'In progress', percent: 24, fullSpeed: false, protectionKnown: false });
     expect(library.detailText).toBe('Detail 140'); // Shown beside the protection details' scan times.
     expect(analysis.detailText).toBeNull();
-    expect(analysis.lines[0]).toBe('New photos: 4,300 of 17,202 analysed');
+    expect(analysis.lines[0]).toBe('Analysed: 4,300 of 17,202 photos');
   });
 
   it('does not present a previous analysis or protection report as the new scan completing', () => {
@@ -195,8 +195,8 @@ describe('one Scan in two stages', () => {
     expect(downloading).toMatchObject({ title: 'Scanning', stage: 'Stage 2 of 2 · Getting the AI model ready (once)', percent: 42, target: 'analysis' });
     expect(downloading.lines[0]).toBe('Downloading the AI model (once): 42% of about 320 MB');
     const view = scanView(scanned, analysing, NOW, 'tab');
-    expect(view).toMatchObject({ title: 'Scanning', stage: 'Stage 2 of 2 · Analysing new photos', percent: 24, action: 'pause', target: 'analysis', fullSpeed: false, indeterminate: false });
-    expect(view.lines).toEqual(['New photos: 4,300 of 17,202 analysed', '5.7 photos/s over the last minute · about 38 min left']);
+    expect(view).toMatchObject({ title: 'Scanning', stage: 'Stage 2 of 2 · Analysing photos', percent: 24, action: 'pause', target: 'analysis', fullSpeed: false, indeterminate: false });
+    expect(view.lines).toEqual(['Analysed: 4,300 of 17,202 photos', '5.7 photos/s over the last minute · about 38 min left']);
     expect(view.steps[0].detailText).toBe('Detail 140');
   });
 
@@ -206,7 +206,7 @@ describe('one Scan in two stages', () => {
     expect(scanView(scanned, timed, NOW, 'tab').steps[1].lines).toContain(perPhoto);
     for (const surface of ['popup', 'panel'] as const) {
       const lines = scanView(scanned, timed, NOW, surface).steps[1].lines;
-      expect(lines).toEqual(['New photos: 4,300 of 17,202 analysed', '5.7 photos/s over the last minute · about 38 min left']);
+      expect(lines).toEqual(['Analysed: 4,300 of 17,202 photos', '5.7 photos/s over the last minute · about 38 min left']);
     }
   });
 
@@ -214,7 +214,7 @@ describe('one Scan in two stages', () => {
     const again = reportProgress(analysing, { ...analysing.progress, analysed: 17_200, newPhotos: 3, newAnalysed: 1 }, 1);
     const view = scanView(scanned, again, NOW, 'tab');
     expect(view.percent).toBe(33);
-    expect(view.lines[0]).toBe('New photos: 1 of 3 analysed');
+    expect(view.lines[0]).toBe('Analysed: 1 of 3 photos');
   });
 
   it('a paused or stopped stage 2 is resumed or tried again', () => {
@@ -315,7 +315,7 @@ describe('the review tab', () => {
     });
     expect(page.accountName).toBe('someone@example.com');
     expect(page.versionLabel).toBe('v0.4.14');
-    expect(page.tabLabels).toEqual({ scan: '1 · Scan (needed)', duplicates: '2 · Duplicates', search: 'Search', settings: 'Settings' });
+    expect(page.tabLabels).toEqual({ scan: '1 · Scan (needed)', duplicates: '2 · Duplicates', categories: 'Categories', search: 'Search', settings: 'Settings' });
     expect(page.protectionText).toBe('Never trashed: favourites, photos in an album and archived photos.');
     expect(page.feedback.mailto).toBe('mailto:nomadworkz@gmail.com?subject=Photo%20Cleaner%20feedback%20(v0.4.14)');
     expect(page.otherAccounts).toEqual([{ account: 'acc2-0123456789', href: '?account=acc2-0123456789', label: 'account acc2-012…', scanTitle: 'Photos not analysed yet' }]);
@@ -429,6 +429,7 @@ describe("the review tab's address", () => {
 
   it('is read back for the tab asked for, and nothing else', () => {
     expect(requestedReviewTab('#duplicates')).toBe('duplicates');
+    expect(requestedReviewTab('#categories')).toBe('categories');
     expect(requestedReviewTab('#search')).toBe('search');
     expect(requestedReviewTab('#settings')).toBe('settings');
     expect(requestedReviewTab('')).toBeNull();

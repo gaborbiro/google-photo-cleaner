@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { decodeFaces, inImage, largestFace, mergeFaces, type Face } from '../../src/app/ai/faces';
 
@@ -61,5 +63,14 @@ describe('faces, from the face model’s answer (a trial on the developer page)'
     expect(edge!.cut).toBeCloseTo(0.5, 9);
     expect(largestFace([f!, { x: 0, y: 0, w: 0.5, h: 0.5, score: 0.7, cut: 0, marks: [] }])).toBe(0.25);
     expect(largestFace([])).toBe(0);
+  });
+});
+
+describe('the face model file', () => {
+  it('ships with the extension: the analysis looks for faces in every photo (ai/faceModel.ts)', () => {
+    // Git-ignored with every other .onnx until 2026-12-05, when it was copied in by hand; a build without it fails every analysis.
+    const model = readFileSync(resolve(import.meta.dirname, '../../static-app/face/face_detection_yunet_2023mar.onnx'));
+    expect(model.length).toBe(232_589);
+    expect(readFileSync(resolve(import.meta.dirname, '../../static-app/face/LICENSE-yunet.txt'), 'utf8')).toContain('MIT');
   });
 });

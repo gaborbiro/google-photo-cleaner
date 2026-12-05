@@ -4,6 +4,7 @@
 // trashed from here; the list, the exceptions and the settings are kept in this browser.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { packFingerprints } from '../categories/fingerprints';
 import { categorySamples, countLine, descriptionScores, directionFrom, evenedRows, MAX_BUFFS, withoutDirections, photoCaption, weightChanges, type CaptionPart, type CategoryCount, type CategoryPhoto, type ClutterPhoto, type Direction, type Scoring, type WeightChange } from '../search/clutter';
 import {
   AXIS_LIST,
@@ -68,6 +69,7 @@ import {
   exceptionChanges,
   exceptionProblems,
   listChanges,
+  shippedDifferences,
   listOf,
   moveDescription,
   readAxisList,
@@ -101,7 +103,7 @@ import { locationCoverage, locationLines, tripReasoning, tripSettingsProblem, tr
 import { searchDeps } from '../search/session';
 import { FACE_INPUT, largestFace, type Face } from '../ai/faces';
 import { facedOf, facesLine, facesMissing, faceVoteLine, faceVoteProblem, withFaceVote, type FaceVote } from '../search/clutterFaces';
-import { findFaces } from './faceModel';
+import { findFaces } from '../ai/faceModel';
 import { accountLabel } from '../shared/jobView';
 import { extensionVersion, openPhotos, useAccount } from '../ui/hooks';
 import { cachedRows, ClutterCache, packScores, scoresKey } from './clutterCache';
@@ -918,6 +920,26 @@ function withLead(record: Record<string, number>, key: string, value: number | u
   return value === undefined ? rest : { ...rest, [key]: value };
 }
 
+/**
+ * How the page's list and saved settings differ from what ships, the face vote and trips included: what is being
+ * compared when the page's counts are set beside the Categories tab's, and what an export would ship.
+ */
+function ShippedView({ lines, copied, onCopy }: { lines: string[]; copied: string | null; onCopy: () => void }) {
+  if (lines.length === 0) return <p className="muted small">The categories and settings are what ships: the Categories tab counts as this page does.</p>;
+  return (
+    <details className="clutter-list-changes">
+      <summary>
+        Differs from what ships · {lines.length.toLocaleString()} <span className="muted small">(the Categories tab and users have what ships; an export would ship these)</span>
+      </summary>
+      <ul className="small">{lines.map((l) => <li key={l}>{l}</li>)}</ul>
+      <div className="buttons">
+        <button onClick={onCopy}>Copy</button>
+        {copied && <span className="muted small">{copied}</span>}
+      </div>
+    </details>
+  );
+}
+
 /** The list, weights and leads, always open to editing ([children]: the editor), then how it differs from the shipped list, folded away. */
 function AxisListView({ list, changes, copied, open, onToggle, onCopy, canReset, onReset, children }: {
   list: { categories: AxisCategory[]; exceptions: PairException[] };
@@ -1224,6 +1246,9 @@ export function AxesPage() {
   // Saved edits waiting on Apply: the categories' and, with them, the Settings panel's (2026-11-28: either Save takes both).
   const [pendingEdit, setPendingEdit] = useState<{ categories: AxisCategory[]; exceptions: PairException[]; edits: string[]; worked: AxisWorked; scoring: Scoring; settings: Record<Scoring, AxisSettings>; balance: Record<string, number> } | null>(null);
   const changesFromShipped = useMemo(() => [...listChanges(AXIS_LIST.categories, list.categories), ...exceptionChanges(AXIS_LIST.exceptions, list.exceptions, list.categories)], [list]);
+  // The list and the saved settings against what ships (2026-12-05): what an export would change for every user.
+  const fromShipped = useMemo(() => shippedDifferences(list, tuning), [list, tuning]);
+  const [shippedCopied, setShippedCopied] = useState<string | null>(null);
   // The editor shows what is applied until something is changed; the edits ([editing]) count once saved and applied.
   const applied = useMemo<AxisEditing>(() => ({ draft: draftOf(inUse), weights: draftWeights(settings), exceptions: list.exceptions }), [inUse, settings, list.exceptions]);
   const axisLead = (s: AxisSettings) => (c: AxisCategory) => s[c.axis].margin;
@@ -1281,6 +1306,10 @@ export function AxesPage() {
     setEditProblems([]);
     setEditing(edits);
     void saveEdits(edits);
+  };
+  const copyFromShipped = () => {
+    const text = fromShipped.length === 0 ? 'The developer page has what ships.' : ['How the developer page differs from what ships (dev-clutter.html):', ...fromShipped.map((l) => `- ${l}`)].join('\n');
+    navigator.clipboard.writeText(text).then(() => setShippedCopied('Copied.'), (error: unknown) => setShippedCopied(`Couldn't copy (${String(error)}).`));
   };
   const copyChanges = () => {
     const text = changesFromShipped.length === 0 ? 'No changes from the shipped list.' : ['Changes to the subjects and settings (dev-clutter.html):', ...changesFromShipped.map((l) => `- ${l}`)].join('\n');
@@ -1574,7 +1603,17 @@ export function AxesPage() {
     if (request.exportList) {
       await writeFile(out, 'list.json', JSON.stringify(list, null, 2));
       await writeFile(out, 'tuning.json', JSON.stringify(tuning, null, 2));
-      notes.push('Wrote the list in use (list.json) and its tuning (tuning.json).');
+      // Its descriptions' fingerprints, shipped as static-app/category-fingerprints.json for the Categories tab
+      // (2026-12-04), so users never load the text model for categories.
+      const texts = list.categories.flatMap((c) => c.descriptions);
+      await describeWords(deps, texts, (t) => setLab((l) => ({ ...l, message: `${request.id}: ${t}` })));
+      await writeFile(out, 'fingerprints.json', JSON.stringify(packFingerprints(new Map(texts.map((t) => [t, described.get(t)!])))));
+      notes.push('Wrote the list in use (list.json), its tuning (tuning.json) and its descriptions’ fingerprints (fingerprints.json).');
+      // What shipping them would change for every user (2026-12-05): read before anything ships, so nothing
+      // changes unseen (lab ship01 nearly merged the two checks into one that nobody had chosen).
+      const differences = shippedDifferences(list, tuning);
+      await writeFile(out, 'differences.txt', differences.length === 0 ? 'The same as what ships.\n' : `${differences.join('\n')}\n`);
+      notes.push(differences.length === 0 ? 'The list and settings are what ships already (differences.txt).' : `They differ from what ships in ${differences.length} ways (differences.txt): ship only those the user chose.`);
     }
     if (request.zoom) {
       const keys = await drawnKeys(request.zoom.from);
@@ -2098,6 +2137,7 @@ export function AxesPage() {
         {loaded.notes.map((note) => <p key={note} className="warn small">{note}</p>)}
         {saveProblem && <p className="warn small">{saveProblem}</p>}
         {momentsProblem && <p className="warn small">{momentsProblem}</p>}
+        <ShippedView lines={fromShipped} copied={shippedCopied} onCopy={copyFromShipped} />
         <AxisListView
           list={{ categories: [...inUse], exceptions: list.exceptions }} changes={changesFromShipped} copied={copied} open={listOpen} onToggle={setListOpen} onCopy={copyChanges} canReset={worked !== null && progress === null && editing === null} onReset={resetToShipped}>
           <AxisEditor editing={editing ?? applied} edited={editing !== null} onChange={setEditing} settings={settings} scoring={scoring} problems={editProblems} working={editWorking} canSave={worked !== null && progress === null} onSave={() => void saveEdits()} onDiscard={() => { setEditing(null); setEditProblems([]); }} />

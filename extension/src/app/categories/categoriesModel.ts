@@ -1,0 +1,1493 @@
+// The Categories tab (docs/categories-tab.md): the list of categories, each category's or tag's review page, set
+// aside, the confirm with its Undo, and each fold's "Trashed from here" with Restore. The state machine lives here,
+// and view() works out every text the screen shows; the screen (review/Categories.tsx) only draws it.
+
+import { count, n } from '../shared/format';
+import { emitUsage } from '../shared/usageClient';
+import type { UsageEvent } from '../shared/usage';
+import { PhotoSize, type SizeMemory } from '../shared/photoSize';
+import { ViewRotations } from '../shared/viewRotation';
+import { Thumbnails } from '../shared/thumbnails';
+import { previewProblem } from '../shared/googleProblems';
+import type { ProtectionChoices } from '../shared/preferences';
+import { ACTION_FAILED } from '../duplicates/reviewModel';
+import { SCAN_OUT_OF_DATE_SWEEP, TILE_SIZES, type SearchBlocked } from '../search/searchModel';
+import type { Choice, NewChoice } from './choices';
+import { setAsideByPlace } from './choices';
+import { HARD_TO_SAY, type Place } from './places';
+import type { Face } from '../ai/faces';
+
+/** How a category is offered: clutter is pre-selected; keep and neutral are not; a tag is like clutter; Hard to say is apart. */
+export type PlaceKind = 'clutter' | 'keep' | 'neutral' | 'tag' | 'hard';
+
+/** A category or tag the tab can show, in the shipped list's order (Hard to say last). */
+export interface PlaceInfo {
+  id: string;
+  label: string;
+  about: string;
+  kind: PlaceKind;
+}
+
+export type ProtectionReason = 'FAVOURITE' | 'IN_ALBUM' | 'ARCHIVED';
+export type PhotoStatus = 'trashable' | 'protected' | 'unknown';
+
+/** What the tab knows about one analysed photo of the latest library scan. */
+export interface CategoriesPhoto {
+  mediaKey: string;
+  dedupKey: string;
+  takenAtMs: number;
+  takenOffsetMs: number | null;
+  thumbUrl: string | null;
+  vector: Float32Array;
+  /** The faces the analysis found in it (none: looked at, no face). */
+  faces: readonly Face[];
+  /** As the protection settings now say: may be trashed, protected, or of unknown status (never trashed). */
+  status: PhotoStatus;
+  /** Why it is protected now. */
+  protectedBy: ProtectionReason[];
+  /** For a photo that may be trashed: what would protect it with every protection on (album protection is off…). */
+  unprotected: ProtectionReason[];
+  /** In the trash queue already. */
+  approved: boolean;
+}
+
+export interface CategoriesLibrary {
+  blocked: SearchBlocked | null;
+  /** More than a day old: categories show, but nothing is trashed until it is checked again. */
+  scanOutOfDate: boolean;
+  /** The analysed photos, with a fingerprint and their faces looked for (videos and photos not analysed yet are not sorted). */
+  photos: Map<string, CategoriesPhoto>;
+  /** Every photo in the library scan, analysed or not. */
+  photosInLibrary: number;
+  protection: ProtectionChoices;
+}
+
+/** One trashing from a category or a tag, as "Trashed from here" lists it. */
+export interface Batch {
+  decisionId: number;
+  place: string;
+  /** The category's name when it was trashed from. */
+  label: string;
+  photos: number;
+  atMs: number;
+  undone: boolean;
+  /** Photos waiting to be restored, and restored (read back from Google Photos' trash). */
+  restoring: number;
+  restored: number;
+}
+
+export interface CategoryTrashResult {
+  queued: string[];
+  leftOut: string[];
+  /** The batch's decision, for its Undo; null when nothing was queued. */
+  decisionId: number | null;
+}
+
+export interface CategoriesDeps {
+  /** Every category and tag the tab can show, in order, Hard to say last. */
+  places: PlaceInfo[];
+  /** The shipped list's version, kept with each choice. */
+  listVersion: string;
+  loadLibrary(): Promise<CategoriesLibrary>;
+  /** Each photo's category and tags ([sortLibrary]); [say] tells what it is doing. */
+  sort(photos: CategoriesPhoto[], say: (text: string) => void): Promise<Place[]>;
+  choices(): Promise<Choice[]>;
+  recordChoices(choices: NewChoice[]): Promise<void>;
+  /** Checks each photo again against a fresh scan and queues those still trashable, as one batch of [place]; throws with the reason if it can't. */
+  trash(place: PlaceInfo, mediaKeys: string[]): Promise<CategoryTrashResult>;
+  /** Undoes a batch: cancels what wasn't sent, restores what was; false when it was undone already. */
+  undoBatch(decisionId: number): Promise<boolean>;
+  batches(): Promise<Batch[]>;
+  /** A description's fingerprint, for the Like box; the first call gets the AI model ready. */
+  embedQuery(text: string, onProgress: (fraction: number) => void): Promise<Float32Array>;
+  preview(thumbUrl: string, sizePx: number): Promise<string>;
+  sizeMemory: SizeMemory;
+  now(): number;
+}
+
+export type Tone = 'positive' | 'caution' | 'negative' | 'neutral';
+
+export interface Notice {
+  text: string;
+  tone: Tone;
+  sequence: number;
+  visibleMs: number;
+}
+
+/** Categories with fewer photos than this go under "A few more". */
+export const FEW = 20;
+/** How many of a fold's surest and least sure photos it shows. */
+export const SUREST_SHOWN = 8;
+export const LEAST_SURE_SHOWN = 10;
+/** How long Google Photos keeps trashed photos, and so how long a batch can be restored. */
+export const TRASH_DAYS = 60;
+const DAY_MS = 86_400_000;
+const VIEWER_PX = 1024;
+
+export type Sort = 'best' | 'least' | 'newest' | 'oldest' | 'like';
+export const SORTS: { id: Exclude<Sort, 'like'>; label: string }[] = [
+  { id: 'best', label: 'Best' }, { id: 'least', label: 'Least sure' }, { id: 'newest', label: 'Newest' }, { id: 'oldest', label: 'Oldest' },
+];
+
+export interface PreviewTile {
+  mediaKey: string;
+  imageUrl: string | null;
+  error: string | null;
+  setAside: boolean;
+  status: PhotoStatus;
+  title: string;
+}
+
+export interface BatchView {
+  decisionId: number;
+  text: string;
+  canRestore: boolean;
+}
+
+export interface FoldView {
+  id: string;
+  name: string;
+  about: string;
+  countText: string;
+  open: boolean;
+  focused: boolean;
+  /** Only a category or tag has a review page; "A few more" holds folds instead. */
+  canReview: boolean;
+  surest: PreviewTile[];
+  leastSure: PreviewTile[];
+  history: BatchView[];
+  /** "A few more": its smaller categories, folds of their own. */
+  folds: FoldView[];
+}
+
+export interface SectionView {
+  key: 'clutter' | 'other';
+  title: string;
+  intro: string;
+  folds: FoldView[];
+}
+
+export interface ChipView {
+  id: string;
+  text: string;
+}
+
+export interface ConfirmView {
+  lines: string[];
+  /** The least sure photos were never on screen: [Show them] and [Trash anyway] instead of Trash. */
+  leastSureUnseen: boolean;
+  buttonText: string;
+}
+
+export interface ReviewTile {
+  mediaKey: string;
+  imageUrl: string | null;
+  error: string | null;
+  selected: boolean;
+  setAside: boolean;
+  status: PhotoStatus;
+  /** The photo the keys act on (an outline of its own, apart from the selection). */
+  current: boolean;
+  caption: string;
+  badges: string[];
+  /** Said on hover: why it is protected, or what clicking does. */
+  title: string;
+  link: string;
+}
+
+export interface ReviewPageView {
+  id: string;
+  title: string;
+  about: string;
+  /** For keep and neutral categories: these are not suggestions. */
+  kindNote: string | null;
+  barText: string;
+  sort: Sort;
+  likeText: string;
+  likeStatus: string | null;
+  likeBusy: boolean;
+  count: number;
+  focusIndex: number;
+  focusPulse: number;
+  setAsideText: string | null;
+  showingSetAside: boolean;
+  confirm: ConfirmView | null;
+  /** After trashing: what was moved, with Undo while it can be undone. */
+  trashed: { text: string; canUndo: boolean } | null;
+  canSelectAll: boolean;
+}
+
+/** A tab in the second row. [id] null: "All categories", which has no ×. */
+export interface PageTabView {
+  id: string | null;
+  text: string;
+  selected: boolean;
+  closable: boolean;
+  /** Which opening of a page this tab is, counted up: a page closed and opened again is a new tab (0: All categories). */
+  opening: number;
+}
+
+export interface ViewerView {
+  mediaKey: string;
+  imageUrl: string | null;
+  loading: boolean;
+  statusText: string | null;
+  detailText: string | null;
+  infoText: string;
+  selectionText: string;
+  toggleText: string;
+  tone: Tone;
+  link: string;
+  rotationDeg: number;
+  sideways: boolean;
+  rotationText: string | null;
+}
+
+export interface CategoriesView {
+  /** What the tab is doing (sorting the photos); null when it is done. */
+  workingText: string | null;
+  failureText: string | null;
+  blockedText: string | null;
+  /** "Sorted 12,000 of 50,000 photos…", while the analysis isn't done. */
+  coverageText: string | null;
+  sections: SectionView[];
+  chips: ChipView[];
+  chipsText: string | null;
+  /** Nothing to show yet: no photo has been sorted. */
+  emptyText: string | null;
+  /** The second row of tabs: "All categories", then each category page open; none until one is. */
+  pageTabs: PageTabView[];
+  /** The [PageTabView.opening] of the tab showing: 0 on the list. */
+  shownOpening: number;
+  /** The category page showing; null on the list. */
+  page: ReviewPageView | null;
+  tilePx: number;
+  canShrink: boolean;
+  canGrow: boolean;
+  /** A protected photo was clicked: why, and how to change it. */
+  protectedNote: { text: string; settings: boolean } | null;
+  notice: Notice | null;
+  viewer: ViewerView | null;
+  /** Changes with every publish, so the grid draws its tiles again ([tileAt]). */
+  version: number;
+}
+
+const BLOCKED_TEXT: Record<SearchBlocked, string> = {
+  NOT_SCANNED: 'The library has not been scanned yet. Start a scan on the Scan tab; the categories follow once its photos are analysed.',
+  SCAN_UNFINISHED: 'The library scan is unfinished. Finish it on the Scan tab; the categories follow.',
+};
+
+const REASON_WORDS: Record<ProtectionReason, { why: string; short: string; setting: string; photo: string; photos: string }> = {
+  FAVOURITE: { why: 'it’s a favourite', short: 'favourite', setting: 'favourite protection', photo: 'favourite', photos: 'favourites' },
+  IN_ALBUM: { why: 'it’s in an album', short: 'in an album', setting: 'album protection', photo: 'photo in an album', photos: 'photos in albums' },
+  ARCHIVED: { why: 'it’s archived', short: 'archived', setting: 'archive protection', photo: 'archived photo', photos: 'archived photos' },
+};
+
+/** "Protected: in an album, favourite". */
+const protectedTitle = (photo: CategoriesPhoto) => `Protected: ${photo.protectedBy.map((r) => REASON_WORDS[r].short).join(', ')}`;
+
+function photoDay(ms: number): string {
+  if ([0, 315_532_800_000].some((d) => Math.abs(ms - d) <= 14 * 3_600_000)) return 'Date unknown';
+  return new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+const shortDay = (ms: number) => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+
+/** A photo in a category or tag, with how sure it is there. */
+interface Entry {
+  mediaKey: string;
+  sureness: number;
+  closest: string;
+}
+
+/** A category's or tag's photos (not in the trash queue), surest first, and its counts. */
+interface Group {
+  info: PlaceInfo;
+  entries: Entry[];
+  /** Not set aside. */
+  shown: number;
+  protectedShown: number;
+  setAside: number;
+}
+
+/** A review page while it is open. */
+interface Page {
+  info: PlaceInfo;
+  /** Clutter and tags: every trashable photo selected, un-ticking sets it aside. */
+  preselected: boolean;
+  /** Its photos as they were when it opened (surest first): set-aside ones only when [showSetAside]. */
+  base: Entry[];
+  /** [base] in the chosen order, without those trashed since. */
+  order: Entry[];
+  showSetAside: boolean;
+  /** Set aside before the page opened. */
+  setAsideEarlier: number;
+  sort: Sort;
+  likeText: string;
+  likeVector: Float32Array | null;
+  likeLoading: boolean;
+  likePercent: number | null;
+  /** Keep, neutral and Hard to say: what the user selected. */
+  selected: Set<string>;
+  focus: number;
+  /** The least sure trashable photos (smallest leads), and those of them that have been on screen. */
+  leastSure: Set<string>;
+  seen: Set<string>;
+  confirming: ConfirmView | null;
+  trashed: { decisionId: number | null; text: string; undone: boolean } | null;
+  // For the usage event when the page is left: its size as it opened, and where in the Best order each photo set
+  // aside on this visit sat when it was (trashings since move the rest).
+  openedSize: number;
+  setAsideHere: Map<string, 'top' | 'middle' | 'least_sure'>;
+  trashedAny: boolean;
+  question: 'not_asked' | 'show_them' | 'trash_anyway' | 'cancelled';
+  /** Its [PageTabView.opening]. */
+  opening: number;
+}
+
+interface Viewer {
+  keys: string[];
+  index: number;
+  /** The fold's preview, or the review page. */
+  where: 'preview' | 'review';
+  /** The category or tag it was opened from. */
+  place: string;
+}
+
+export class CategoriesModel {
+  private readonly listeners = new Set<() => void>();
+  private readonly decisionListeners = new Set<() => void>();
+  private current: CategoriesView;
+  private version = 0;
+
+  private library: CategoriesLibrary | null = null;
+  private places = new Map<string, Place>();
+  /** The photo keys the categories were last worked out for: they are worked out again when these change. */
+  private sortedFor: string | null = null;
+  private setAside = new Map<string, Set<string>>();
+  private batchList: Batch[] = [];
+  private groups = new Map<string, Group>();
+  private started = false;
+  private loadingText: string | null = null;
+  private failure: string | null = null;
+  private reloadWanted = false;
+  private loadingNow = false;
+  private batchesLoading = false;
+  private batchesWanted = false;
+
+  private readonly openFolds = new Set<string>();
+  private listFocus = 0;
+  /** The category pages open in the second row of tabs, in the order they were opened. */
+  private pages: Page[] = [];
+  /** How many pages were opened, for [PageTabView.opening]. */
+  private openings = 0;
+  /** The one showing; null: the list ("All categories"). */
+  private activeId: string | null = null;
+  private viewer: Viewer | null = null;
+  private columns = 1;
+  private focusPulse = 0;
+  private protectedNote: { text: string; settings: boolean } | null = null;
+  private notice: Notice | null = null;
+  private sequence = 0;
+
+  private readonly size: PhotoSize;
+  private readonly thumbs: Thumbnails;
+  private readonly large = new Map<string, string | null>();
+  private readonly rotations = new ViewRotations();
+  private readonly infoById: Map<string, PlaceInfo>;
+
+  constructor(private readonly deps: CategoriesDeps) {
+    this.size = new PhotoSize(TILE_SIZES, 1, deps.sizeMemory);
+    this.thumbs = new Thumbnails(deps.preview, 'Categories', () => this.publish());
+    this.infoById = new Map(deps.places.map((p) => [p.id, p]));
+    this.current = this.view();
+  }
+
+  /** The category page showing, which the keys and buttons act on; null on the list. */
+  private get page(): Page | null {
+    return this.pages.find((p) => p.info.id === this.activeId) ?? null;
+  }
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  getView = (): CategoriesView => this.current;
+
+  /** [listener] hears when the tab changed the saved decisions (a trashing, an undo, a restore), so the other tabs follow. */
+  onDecisionsChanged(listener: () => void): () => void {
+    this.decisionListeners.add(listener);
+    return () => this.decisionListeners.delete(listener);
+  }
+
+  private decisionsChanged(): void {
+    for (const l of this.decisionListeners) l();
+  }
+
+  private publish(): void {
+    this.version++;
+    this.current = this.view();
+    for (const l of this.listeners) l();
+  }
+
+  private say(text: string, tone: Tone): void {
+    this.notice = { text, tone, sequence: ++this.sequence, visibleMs: Math.min(4_000 + 70 * text.length, 15_000) };
+  }
+
+  private sayAndPublish(text: string, tone: Tone): void {
+    this.say(text, tone);
+    this.publish();
+  }
+
+  // --- loading ---
+
+  /** The tab was opened: the library is read and its photos sorted into categories, once. */
+  start(): void {
+    if (this.started) return;
+    this.started = true;
+    void this.reload();
+  }
+
+  /**
+   * The library, the analysis or the decisions changed (a scan, photos analysed, a trashing or restore in another
+   * tab): read them again. The categories are worked out again only when the analysed photos changed; an open review
+   * page keeps its photos, without those trashed since.
+   */
+  libraryChanged(): void {
+    if (!this.started) return;
+    void this.reload();
+  }
+
+  /**
+   * The trash queue moved on (photos sent to the trash, restored): only the trashings in "Trashed from here" are read
+   * again, one read at a time however often it is called.
+   */
+  queueChanged(): void {
+    if (!this.started) return;
+    if (this.batchesLoading) {
+      this.batchesWanted = true;
+      return;
+    }
+    this.batchesLoading = true;
+    void (async () => {
+      try {
+        do {
+          this.batchesWanted = false;
+          this.batchList = await this.deps.batches();
+        } while (this.batchesWanted);
+        this.publish();
+      } catch (error) {
+        console.error('Photo Cleaner: the Categories tab could not read its trashings again', error);
+      } finally {
+        this.batchesLoading = false;
+      }
+    })();
+  }
+
+  private async reload(): Promise<void> {
+    if (this.loadingNow) {
+      this.reloadWanted = true;
+      return;
+    }
+    this.loadingNow = true;
+    try {
+      do {
+        this.reloadWanted = false;
+        await this.loadOnce();
+      } while (this.reloadWanted);
+    } finally {
+      this.loadingNow = false;
+    }
+  }
+
+  private async loadOnce(): Promise<void> {
+    try {
+      const [library, choices, batches] = await Promise.all([this.deps.loadLibrary(), this.deps.choices(), this.deps.batches()]);
+      this.library = library;
+      this.setAside = setAsideByPlace(choices);
+      this.batchList = batches;
+      if (!library.blocked) {
+        const keys = [...library.photos.keys()].sort().join('\n');
+        if (keys !== this.sortedFor) {
+          this.loadingText = 'Sorting your photos into categories…';
+          this.publish();
+          const places = await this.deps.sort([...library.photos.values()], (text) => {
+            this.loadingText = text;
+            this.publish();
+          });
+          this.places = new Map(places.map((p) => [p.mediaKey, p]));
+          this.sortedFor = keys;
+        }
+      }
+      this.failure = null;
+      this.regroup();
+      this.dropTrashedFromPage();
+    } catch (error) {
+      console.error('Photo Cleaner: the categories could not be worked out', error);
+      emitUsage({ name: 'feature_failed', params: { feature: 'categories', reason: 'unknown' } });
+      this.failure = `The categories could not be worked out: ${error instanceof Error ? error.message : String(error)}`;
+    } finally {
+      this.loadingText = null;
+      this.publish();
+    }
+  }
+
+  /** Every category's and tag's photos from the places, without those in the trash queue, surest first. */
+  private regroup(): void {
+    const entries = new Map<string, Entry[]>(this.deps.places.map((p) => [p.id, []]));
+    const photos = this.library?.photos;
+    for (const place of this.places.values()) {
+      const photo = photos?.get(place.mediaKey);
+      if (!photo || photo.approved) continue;
+      for (const m of [place.category, ...place.tags]) entries.get(m.id)?.push({ mediaKey: place.mediaKey, sureness: m.sureness, closest: m.closest });
+    }
+    this.groups = new Map();
+    for (const info of this.deps.places) {
+      const list = entries.get(info.id)!.sort((a, b) => b.sureness - a.sureness || (a.mediaKey < b.mediaKey ? -1 : 1));
+      const aside = this.setAside.get(info.id) ?? new Set<string>();
+      const shown = list.filter((e) => !aside.has(e.mediaKey));
+      this.groups.set(info.id, {
+        info,
+        entries: list,
+        shown: shown.length,
+        protectedShown: shown.filter((e) => photos?.get(e.mediaKey)?.status !== 'trashable').length,
+        setAside: list.length - shown.length,
+      });
+    }
+  }
+
+  // --- the list page ---
+
+  /** The folds the arrows step through, in order: each section's, "A few more" and, while it is open, its own. */
+  private foldOrder(): string[] {
+    return this.sectionFolds().flatMap((s) => s.flatMap((id) => (id.startsWith('few:') && this.openFolds.has(id) ? [id, ...this.fewOf(id)] : [id])));
+  }
+
+  /** Each section's fold ids: categories shown, largest first; the small ones under "A few more"; Hard to say last. */
+  private sectionFolds(): string[][] {
+    return (['clutter', 'other'] as const).map((section) => {
+      const big = this.listed(section).filter((g) => g.shown >= FEW || g.info.kind === 'hard');
+      const few = this.listed(section).filter((g) => g.shown < FEW && g.info.kind !== 'hard');
+      const ordered = big.filter((g) => g.info.kind !== 'hard').map((g) => g.info.id);
+      if (few.length > 0) ordered.push(`few:${section}`);
+      if (big.some((g) => g.info.kind === 'hard')) ordered.push(HARD_TO_SAY);
+      return ordered;
+    });
+  }
+
+  /** A section's categories that have photos (or set-aside ones), largest first. */
+  private listed(section: 'clutter' | 'other'): Group[] {
+    const kinds: PlaceKind[] = section === 'clutter' ? ['clutter'] : ['keep', 'neutral', 'hard'];
+    return [...this.groups.values()].filter((g) => kinds.includes(g.info.kind) && g.entries.length > 0).sort((a, b) => b.shown - a.shown);
+  }
+
+  private fewOf(fewId: string): string[] {
+    const section = fewId === 'few:clutter' ? 'clutter' : 'other';
+    return this.listed(section).filter((g) => g.shown < FEW && g.info.kind !== 'hard').map((g) => g.info.id);
+  }
+
+  /** ↑ and ↓: the next fold. */
+  listMove(delta: 1 | -1): void {
+    const order = this.foldOrder();
+    if (order.length === 0) return;
+    this.listFocus = Math.min(Math.max(this.listFocus + delta, 0), order.length - 1);
+    this.publish();
+  }
+
+  /** Enter and →: opens the focused fold. */
+  listOpen(): void {
+    const id = this.foldOrder()[this.listFocus];
+    if (id) this.setFold(id, true);
+  }
+
+  /** ←: closes the focused fold, or the "A few more" it is in. */
+  listClose(): void {
+    const order = this.foldOrder();
+    const id = order[this.listFocus];
+    if (!id) return;
+    if (this.openFolds.has(id)) return this.setFold(id, false);
+    const few = order.slice(0, this.listFocus).reverse().find((f) => f.startsWith('few:'));
+    if (few && this.fewOf(few).includes(id)) {
+      this.listFocus = order.indexOf(few);
+      this.setFold(few, false);
+    }
+  }
+
+  /** R: the focused fold's review page. */
+  listReview(): void {
+    const id = this.foldOrder()[this.listFocus];
+    if (id && !id.startsWith('few:')) this.openReview(id);
+  }
+
+  /** A click on a fold's heading opens or closes it, and focuses it. */
+  toggleFold(id: string): void {
+    const at = this.foldOrder().indexOf(id);
+    if (at >= 0) this.listFocus = at;
+    this.setFold(id, !this.openFolds.has(id));
+  }
+
+  private setFold(id: string, open: boolean): void {
+    if (open) this.openFolds.add(id);
+    else this.openFolds.delete(id);
+    const at = this.foldOrder().indexOf(id);
+    if (at >= 0) this.listFocus = at;
+    if (open && !id.startsWith('few:')) {
+      for (const key of this.previewKeys(id)) this.thumbs.want(key, this.library?.photos.get(key)?.thumbUrl ?? null, this.size.current.previewPx);
+    }
+    this.publish();
+  }
+
+  /** A fold's preview: its surest photos, then its least sure, set-aside ones left out. */
+  private preview(id: string): { surest: Entry[]; leastSure: Entry[] } {
+    const group = this.groups.get(id);
+    if (!group) return { surest: [], leastSure: [] };
+    const aside = this.setAside.get(id) ?? new Set<string>();
+    const shown = group.entries.filter((e) => !aside.has(e.mediaKey));
+    const surest = shown.slice(0, SUREST_SHOWN);
+    return { surest, leastSure: shown.slice(SUREST_SHOWN).slice(-LEAST_SURE_SHOWN).reverse() };
+  }
+
+  private previewKeys(id: string): string[] {
+    const { surest, leastSure } = this.preview(id);
+    return [...surest, ...leastSure].map((e) => e.mediaKey);
+  }
+
+  /** A click on a fold's preview photo: it opens large, and the arrows step through the preview. */
+  openPreview(id: string, mediaKey: string): void {
+    const keys = this.previewKeys(id);
+    const index = keys.indexOf(mediaKey);
+    if (index < 0) return;
+    this.viewer = { keys, index, where: 'preview', place: id };
+    this.loadLarge();
+    this.publish();
+  }
+
+  // --- a review page ---
+
+  /**
+   * Review (or a chip): the category's or tag's photos, every one of them, in a tab of its own in the second row; one
+   * already open comes to the front as it was left.
+   */
+  openReview(id: string): void {
+    if (this.pages.some((p) => p.info.id === id)) return this.showPage(id);
+    const group = this.groups.get(id);
+    if (!group) return;
+    const aside = this.setAside.get(id) ?? new Set<string>();
+    const preselected = group.info.kind === 'clutter' || group.info.kind === 'tag';
+    const page: Page = {
+      info: group.info,
+      preselected,
+      base: [],
+      order: [],
+      showSetAside: false,
+      setAsideEarlier: aside.size === 0 ? 0 : group.entries.filter((e) => aside.has(e.mediaKey)).length,
+      sort: 'best',
+      likeText: '',
+      likeVector: null,
+      likeLoading: false,
+      likePercent: null,
+      selected: new Set(),
+      focus: 0,
+      leastSure: new Set(),
+      seen: new Set(),
+      confirming: null,
+      trashed: null,
+      openedSize: 0,
+      setAsideHere: new Map(),
+      trashedAny: false,
+      question: 'not_asked',
+      opening: ++this.openings,
+    };
+    this.fillPage(page);
+    page.openedSize = page.base.length;
+    this.pages.push(page);
+    this.showPage(id);
+  }
+
+  /** A click on a tab in the second row ([PageTabView.id]: null for "All categories"). */
+  showTab(id: string | null): void {
+    if (id === null) this.showList();
+    else this.showPage(id);
+  }
+
+  /** A tab in the second row: that category's page, as it was left. */
+  showPage(id: string): void {
+    if (!this.pages.some((p) => p.info.id === id)) return;
+    this.leaving();
+    this.activeId = id;
+    this.focusPulse++;
+    this.publish();
+  }
+
+  /** Esc on a page: cancels the question if one is asked, or else shows the list. */
+  back(): void {
+    if (this.page?.confirming) return this.cancel();
+    this.showList();
+  }
+
+  /** "All categories": the list again, with its counts as they are now; the pages stay open. */
+  showList(): void {
+    const page = this.page;
+    this.leaving();
+    this.activeId = null;
+    this.regroup();
+    const at = page ? this.foldOrder().indexOf(page.info.id) : -1;
+    if (at >= 0) this.listFocus = at;
+    this.publish();
+  }
+
+  /** A tab's ×: the page closes (what it set aside stays set aside), and the list or the tab before it shows. */
+  closePage(id: string): void {
+    const at = this.pages.findIndex((p) => p.info.id === id);
+    if (at < 0) return;
+    const [page] = this.pages.splice(at, 1);
+    this.emitReviewed(page!);
+    if (this.activeId !== id) return this.publish();
+    this.activeId = null;
+    const before = this.pages[at - 1];
+    if (before) return this.showPage(before.info.id);
+    this.showList();
+  }
+
+  /** What one tab leaves behind when another shows: its question, the viewer, the note, the thumbnails still waiting. */
+  private leaving(): void {
+    if (this.page?.confirming) this.cancel();
+    this.viewer = null;
+    this.protectedNote = null;
+    this.thumbs.dropWaiting();
+  }
+
+  /** The page's photos from its group, as the page opened (or as "Show" set-aside ones asks). */
+  private fillPage(page: Page): void {
+    const group = this.groups.get(page.info.id)!;
+    const aside = this.setAside.get(page.info.id) ?? new Set<string>();
+    page.base = page.showSetAside ? [...group.entries] : group.entries.filter((e) => !aside.has(e.mediaKey));
+    const trashable = page.base.filter((e) => this.trashable(e.mediaKey));
+    page.leastSure = page.preselected ? new Set(trashable.slice(-LEAST_SURE_SHOWN).map((e) => e.mediaKey)) : new Set();
+    page.seen = new Set([...page.seen].filter((k) => page.leastSure.has(k)));
+    this.applyOrder(page);
+  }
+
+  private applyOrder(page: Page): void {
+    const photo = (e: Entry) => this.library!.photos.get(e.mediaKey)!;
+    const base = page.base.filter((e) => this.library?.photos.has(e.mediaKey));
+    if (page.sort === 'best') page.order = base;
+    else if (page.sort === 'least') page.order = [...base].reverse();
+    else if (page.sort === 'newest') page.order = [...base].sort((a, b) => photo(b).takenAtMs - photo(a).takenAtMs);
+    else if (page.sort === 'oldest') page.order = [...base].sort((a, b) => photo(a).takenAtMs - photo(b).takenAtMs);
+    else {
+      const like = page.likeVector!;
+      const score = new Map(base.map((e) => [e.mediaKey, dot(photo(e).vector, like)]));
+      page.order = [...base].sort((a, b) => score.get(b.mediaKey)! - score.get(a.mediaKey)!);
+    }
+    page.focus = Math.min(page.focus, Math.max(0, page.order.length - 1));
+  }
+
+  private emitReviewed(page: Page): void {
+    const size = page.openedSize;
+    const bucket = (x: number, edges: [number, string][], last: string) => edges.find(([edge]) => x < edge)?.[1] ?? last;
+    const where = new Set(page.setAsideHere.values());
+    const event = {
+      name: 'category_reviewed',
+      params: {
+        category: page.info.id,
+        verdict: page.info.kind === 'hard' ? 'neutral' : page.info.kind,
+        size_bucket: bucket(size, [[20, '1_19'], [100, '20_99'], [1000, '100_999']], '1000_plus'),
+        set_aside: bucket(page.setAsideHere.size, [[1, 'none'], [2, '1'], [10, '2_9']], '10_plus'),
+        set_aside_place: where.size === 0 ? 'none' : where.size > 1 ? 'mixed' : [...where][0],
+        trashed: page.trashedAny ? 'some' : 'none',
+        least_sure_question: page.question,
+      },
+    } as UsageEvent;
+    emitUsage(event);
+  }
+
+  setSort(sort: Exclude<Sort, 'like'>): void {
+    const page = this.page;
+    if (!page || page.sort === sort) return;
+    page.sort = sort;
+    page.focus = 0;
+    this.applyOrder(page);
+    this.focusPulse++;
+    this.publish();
+  }
+
+  setLikeText(text: string): void {
+    if (!this.page) return;
+    this.page.likeText = text;
+    this.publish();
+  }
+
+  /** The Like box: the photos most like the description first. A sort, not a filter: nothing is hidden. */
+  sortLike(): void {
+    const page = this.page;
+    if (!page || page.likeLoading) return;
+    const text = page.likeText.trim();
+    if (text === '') return this.setSort('best');
+    page.likeLoading = true;
+    this.publish();
+    void this.deps.embedQuery(text, (fraction) => {
+      page.likePercent = fraction < 1 ? Math.floor(fraction * 100) : null;
+      this.publish();
+    }).then(
+      (vector) => {
+        page.likeVector = vector;
+        page.sort = 'like';
+        page.focus = 0;
+        this.applyOrder(page);
+        this.focusPulse++;
+      },
+      (error: unknown) => {
+        console.error('Photo Cleaner: the Like box could not describe its text', error);
+        this.say('Sorting by description failed: the AI model could not be loaded.', 'negative');
+      },
+    ).finally(() => {
+      page.likeLoading = false;
+      page.likePercent = null;
+      this.publish();
+    });
+  }
+
+  /** "Show" next to the photos set aside before: they join the page, dimmed, so they can be put back. */
+  showSetAside(): void {
+    const page = this.page;
+    if (!page || page.showSetAside) return;
+    page.showSetAside = true;
+    this.fillPage(page);
+    this.publish();
+  }
+
+  /** The grid's photos per row, so ↑ and ↓ move by a whole row. */
+  columnsMeasured = (columns: number): void => {
+    this.columns = Math.max(1, columns);
+  };
+
+  /** The grid draws photos [first] to [last]: their thumbnails are fetched, and the least sure among them count as seen. */
+  rangeShown = (first: number, last: number): void => {
+    const page = this.page;
+    if (!page) return;
+    this.thumbs.dropWaiting();
+    let seenMore = false;
+    for (let i = Math.max(0, first); i <= last && i < page.order.length; i++) {
+      const key = page.order[i]!.mediaKey;
+      this.thumbs.want(key, this.library?.photos.get(key)?.thumbUrl ?? null, this.size.current.previewPx);
+      if (page.leastSure.has(key) && !page.seen.has(key)) {
+        page.seen.add(key);
+        seenMore = true;
+      }
+    }
+    if (seenMore && page.confirming) {
+      page.confirming = this.confirmView(page);
+      this.publish();
+    }
+  };
+
+  private trashable(key: string): boolean {
+    const photo = this.library?.photos.get(key);
+    return photo !== undefined && photo.status === 'trashable' && !photo.approved;
+  }
+
+  private isSetAside(place: string, key: string): boolean {
+    return this.setAside.get(place)?.has(key) ?? false;
+  }
+
+  private isSelected(page: Page, key: string): boolean {
+    if (!this.trashable(key) || this.isSetAside(page.info.id, key)) return false;
+    return page.preselected || page.selected.has(key);
+  }
+
+  /** The photos D would trash, in the page's order. */
+  private selectedKeys(page: Page): string[] {
+    return page.order.filter((e) => this.isSelected(page, e.mediaKey)).map((e) => e.mediaKey);
+  }
+
+  /** A click on a photo: clutter un-ticks it (sets it aside) or puts it back; elsewhere it selects. Protected ones say why. */
+  tileClicked(index: number): void {
+    const page = this.page;
+    const entry = page?.order[index];
+    if (!page || !entry) return;
+    page.focus = index;
+    page.confirming = null;
+    this.toggleAt(page, entry.mediaKey, 'review');
+  }
+
+  /** Space: as a click on the outlined photo. */
+  toggleFocused(): void {
+    const page = this.page;
+    if (!page) return;
+    if (!this.hasPhotos(page)) return;
+    this.tileClicked(page.focus);
+  }
+
+  private toggleAt(page: Page, key: string, where: 'review' | 'preview'): void {
+    if (!this.trashable(key)) {
+      this.explainProtected(key);
+      return this.publish();
+    }
+    this.protectedNote = null;
+    if (page.preselected || this.isSetAside(page.info.id, key)) return this.flipSetAside(page.info.id, key, where);
+    if (page.selected.has(key)) page.selected.delete(key);
+    else page.selected.add(key);
+    this.publish();
+  }
+
+  private explainProtected(key: string): void {
+    const photo = this.library?.photos.get(key);
+    if (photo?.status === 'protected' && photo.protectedBy.length > 0) {
+      const reason = REASON_WORDS[photo.protectedBy[0]!];
+      this.protectedNote = { text: `This photo is protected because ${reason.why}. To trash it, turn off ${reason.setting} in Settings.`, settings: true };
+    } else if (photo?.approved) {
+      this.protectedNote = { text: 'This photo is in the trash queue already.', settings: false };
+    } else {
+      this.protectedNote = { text: 'Photo Cleaner can’t tell whether this photo is protected (the library scan doesn’t say), so it is never trashed. Checking for new photos on the Scan tab may settle it.', settings: false };
+    }
+  }
+
+  /** H: sets the outlined photo aside, or puts it back (protected photos too). */
+  setAsideFocused(): void {
+    const page = this.page;
+    if (!page || !this.hasPhotos(page)) return;
+    page.confirming = null;
+    this.flipSetAside(page.info.id, page.order[page.focus]!.mediaKey, 'review');
+  }
+
+  private hasPhotos(page: Page): boolean {
+    if (page.order.length > 0) return true;
+    this.sayAndPublish('No photos here.', 'caution');
+    return false;
+  }
+
+  /**
+   * Where [key] sits in [place]'s Best order: its surest tenth, its least sure tenth, or between. Null when it has
+   * left the category since (queued for the trash in another tab while the viewer showed it).
+   */
+  private bestPlace(place: string, key: string): 'top' | 'middle' | 'least_sure' | null {
+    const entries = this.groups.get(place)?.entries ?? [];
+    const at = entries.findIndex((e) => e.mediaKey === key);
+    if (at < 0) return null;
+    return at < entries.length * 0.1 ? 'top' : at >= entries.length * 0.9 ? 'least_sure' : 'middle';
+  }
+
+  /** Sets [key] aside in [place], or puts it back: remembered (the choices store), and shown at once. */
+  private flipSetAside(place: string, key: string, where: 'review' | 'preview'): void {
+    const aside = this.setAside.get(place) ?? new Set<string>();
+    this.setAside.set(place, aside);
+    const kind = aside.has(key) ? 'putBack' : 'setAside';
+    if (kind === 'setAside') aside.add(key);
+    else aside.delete(key);
+    // Its page, if open (set aside from a fold's preview while the page waits in its tab, too).
+    const page = this.pages.find((p) => p.info.id === place);
+    if (page) {
+      if (kind === 'setAside') {
+        const at = this.bestPlace(place, key);
+        if (at) page.setAsideHere.set(key, at);
+        page.selected.delete(key);
+      } else page.setAsideHere.delete(key);
+      if (page.confirming) page.confirming = this.confirmView(page);
+    }
+    this.publish();
+    const choice: NewChoice = { mediaKey: key, kind, atMs: this.deps.now(), context: { place, list: this.deps.listVersion, where } };
+    this.deps.recordChoices([choice]).catch((error: unknown) => {
+      console.error('Photo Cleaner: a choice could not be saved', error);
+      if (kind === 'setAside') aside.delete(key);
+      else aside.add(key);
+      this.sayAndPublish('That could not be saved, so nothing changed. Try again.', 'negative');
+    });
+  }
+
+  /** A: on keep and neutral pages, every trashable photo, or none when all are; clutter has every one selected already. */
+  selectAll(): void {
+    const page = this.page;
+    if (!page || !this.hasPhotos(page)) return;
+    page.confirming = null;
+    if (page.preselected) {
+      const aside = page.order.filter((e) => this.isSetAside(page.info.id, e.mediaKey)).length;
+      return this.sayAndPublish(aside === 0 ? 'Every photo that can be trashed is selected.' : `Every photo that can be trashed is selected, except the ${n(aside)} set aside. Click one to put it back.`, 'neutral');
+    }
+    const candidates = page.order.filter((e) => this.trashable(e.mediaKey) && !this.isSetAside(page.info.id, e.mediaKey)).map((e) => e.mediaKey);
+    const all = candidates.length > 0 && candidates.every((k) => page.selected.has(k));
+    page.selected.clear();
+    if (!all) for (const k of candidates) page.selected.add(k);
+    this.publish();
+  }
+
+  /** Arrows: the outline moves within the row and the column. */
+  focusMove(dx: number, dy: number): void {
+    const page = this.page;
+    if (!page || !this.hasPhotos(page)) return;
+    const column = page.focus % this.columns;
+    const target = page.focus + dx + dy * this.columns;
+    if (column + dx >= 0 && column + dx < this.columns && target >= 0 && target < page.order.length) page.focus = target;
+    this.focusPulse++;
+    this.publish();
+  }
+
+  /** Home and End: the first or the last photo (the least sure, in the Best order). */
+  focusEdge(edge: 'first' | 'last'): void {
+    const page = this.page;
+    if (!page || !this.hasPhotos(page)) return;
+    page.focus = edge === 'first' ? 0 : page.order.length - 1;
+    this.focusPulse++;
+    this.publish();
+  }
+
+  // --- trashing ---
+
+  /** D: asks to confirm trashing the selected photos. */
+  approve(): void {
+    const page = this.page;
+    if (!page) return;
+    if (this.selectedKeys(page).length === 0) return this.sayAndPublish('Select photos to trash first.', 'caution');
+    if (this.library?.scanOutOfDate) {
+      emitUsage({ name: 'feature_blocked', params: { feature: 'categories', reason: 'stale_scan' } });
+      return this.sayAndPublish(SCAN_OUT_OF_DATE_SWEEP, 'caution');
+    }
+    if (page.confirming) return this.sayAndPublish('Press Enter to trash them, or Esc to cancel.', 'caution');
+    page.confirming = this.confirmView(page);
+    this.viewer = null;
+    emitUsage({ name: 'trash_confirmation', params: { action: 'shown' } });
+    this.publish();
+  }
+
+  private confirmView(page: Page): ConfirmView {
+    const keys = this.selectedKeys(page);
+    const unseen = page.preselected && [...page.leastSure].some((k) => keys.includes(k) && !page.seen.has(k));
+    const lines = [`Trash ${count(keys.length, 'photo', 'photos')} from ${page.info.label}? They stay in Google Photos’ trash for ${TRASH_DAYS} days, and you can restore them from here.`];
+    if (unseen) lines.push('You haven’t looked at the least sure ones yet.');
+    if (page.info.kind === 'keep') lines.push('Most people keep photos like these: check them before you trash them.');
+    if (page.info.kind === 'neutral' || page.info.kind === 'hard') lines.push('These aren’t suggestions: most people don’t trash photos like these.');
+    for (const reason of ['IN_ALBUM', 'FAVOURITE', 'ARCHIVED'] as const) {
+      const with_ = keys.filter((k) => this.library!.photos.get(k)!.unprotected.includes(reason)).length;
+      if (with_ > 0) lines.push(`Includes ${count(with_, REASON_WORDS[reason].photo, REASON_WORDS[reason].photos)} (${REASON_WORDS[reason].setting} is off).`);
+    }
+    return { lines, leastSureUnseen: unseen, buttonText: unseen ? 'Trash anyway' : 'Trash' };
+  }
+
+  /** Enter: confirms while asking; otherwise views the outlined photo large. */
+  enter(): void {
+    const page = this.page;
+    if (!page) return;
+    if (page.confirming) return void this.confirm(page);
+    if (!this.hasPhotos(page)) return;
+    this.openViewer(page.focus);
+  }
+
+  /** Esc while asking: no trashing. */
+  cancel(): void {
+    const page = this.page;
+    if (!page?.confirming) return;
+    if (page.confirming.leastSureUnseen) page.question = 'cancelled';
+    page.confirming = null;
+    emitUsage({ name: 'trash_confirmation', params: { action: 'cancelled' } });
+    this.publish();
+  }
+
+  /** [Show them]: the least sure photos, at the end of the Best order. */
+  showLeastSure(): void {
+    const page = this.page;
+    if (!page) return;
+    page.question = 'show_them';
+    page.confirming = null;
+    if (page.sort !== 'best') {
+      page.sort = 'best';
+      this.applyOrder(page);
+    }
+    page.focus = Math.max(0, page.order.length - 1);
+    this.focusPulse++;
+    this.publish();
+  }
+
+  private async confirm(page: Page): Promise<void> {
+    const keys = this.selectedKeys(page);
+    if (page.confirming?.leastSureUnseen) page.question = 'trash_anyway';
+    page.confirming = null;
+    this.publish();
+    let result: CategoryTrashResult;
+    try {
+      result = await this.deps.trash(page.info, keys);
+    } catch (error) {
+      return this.sayAndPublish(error instanceof Error ? error.message : 'Trashing failed.', 'negative');
+    }
+    const { queued, leftOut } = result;
+    if (queued.length === 0) emitUsage({ name: 'feature_blocked', params: { feature: 'categories', reason: 'protection' } });
+    for (const key of queued) {
+      const photo = this.library?.photos.get(key);
+      if (photo) photo.approved = true;
+    }
+    if (queued.length > 0) {
+      page.trashedAny = true;
+      this.decisionsChanged();
+    }
+    const gone = new Set(queued);
+    const focusKey = page.order.slice(page.focus).find((e) => !gone.has(e.mediaKey))?.mediaKey;
+    page.base = page.base.filter((e) => !gone.has(e.mediaKey));
+    this.applyOrder(page);
+    page.focus = Math.max(0, focusKey ? page.order.findIndex((e) => e.mediaKey === focusKey) : page.order.length - 1);
+    page.selected = new Set([...page.selected].filter((k) => !gone.has(k)));
+    page.trashed = { decisionId: result.decisionId, text: trashedText(page.info.label, queued.length, leftOut.length), undone: false };
+    this.focusPulse++;
+    // Left out: changed since the page opened (protected now, or queued elsewhere); read again.
+    if (leftOut.length > 0 || queued.length > 0) void this.reload();
+    this.publish();
+  }
+
+  /** Undo, after trashing: cancels what wasn't sent, restores what was. */
+  undoTrash(): void {
+    const page = this.page;
+    const id = page?.trashed?.decisionId;
+    if (!page?.trashed || id === null || id === undefined || page.trashed.undone) return;
+    const trashed = page.trashed;
+    void this.undoBatch(id).then((undone) => {
+      if (!undone) return;
+      trashed.undone = true;
+      trashed.text = 'Undone: photos not yet sent stay, and any already trashed are being restored. They show here again once restored.';
+      this.publish();
+    });
+  }
+
+  /** Restore, in a fold's "Trashed from here": the whole batch comes back. */
+  restore(decisionId: number): void {
+    void this.undoBatch(decisionId).then((undone) => {
+      if (undone) this.sayAndPublish('Restoring: photos not yet sent are cancelled, and those in Google Photos’ trash come back. They show in their categories again once restored.', 'positive');
+    });
+  }
+
+  private async undoBatch(decisionId: number): Promise<boolean> {
+    try {
+      const undone = await this.deps.undoBatch(decisionId);
+      if (!undone) {
+        this.sayAndPublish('That trashing was undone already.', 'caution');
+        return false;
+      }
+      this.decisionsChanged();
+      void this.reload();
+      return true;
+    } catch (error) {
+      console.error('Photo Cleaner: undoing a trashing failed', error);
+      this.sayAndPublish(ACTION_FAILED, 'negative');
+      return false;
+    }
+  }
+
+  /** After a reload, every open page loses the photos queued for the trash since (from any page or tab). */
+  private dropTrashedFromPage(): void {
+    for (const page of this.pages) {
+      const focusKey = page.order[page.focus]?.mediaKey;
+      page.base = page.base.filter((e) => !this.library?.photos.get(e.mediaKey)?.approved);
+      this.applyOrder(page);
+      const at = focusKey ? page.order.findIndex((e) => e.mediaKey === focusKey) : -1;
+      if (at >= 0) page.focus = at;
+      if (page.trashed && !page.trashed.undone && page.trashed.decisionId !== null) {
+        const batch = this.batchList.find((b) => b.decisionId === page.trashed!.decisionId);
+        if (batch?.undone) page.trashed.undone = true;
+      }
+    }
+  }
+
+  // --- size, the viewer and thumbnails ---
+
+  /** − and +: the photos one size smaller or larger. */
+  resize(delta: 1 | -1): void {
+    if (!this.size.change(delta)) return this.sayAndPublish(delta > 0 ? 'The photos are at their largest.' : 'The photos are at their smallest.', 'caution');
+    this.focusPulse++;
+    this.publish();
+  }
+
+  openViewer(index: number): void {
+    const page = this.page;
+    if (!page || index < 0 || index >= page.order.length) return;
+    page.focus = index;
+    this.viewer = { keys: page.order.map((e) => e.mediaKey), index, where: 'review', place: page.info.id };
+    this.loadLarge();
+    this.publish();
+  }
+
+  viewerStep(delta: number): void {
+    if (!this.viewer) return;
+    this.viewer.index = Math.min(Math.max(this.viewer.index + delta, 0), this.viewer.keys.length - 1);
+    this.loadLarge();
+    this.publish();
+  }
+
+  viewerClose(): void {
+    const viewer = this.viewer;
+    if (!viewer) return;
+    if (viewer.where === 'review' && this.page) {
+      const at = this.page.order.findIndex((e) => e.mediaKey === viewer.keys[viewer.index]);
+      if (at >= 0) this.page.focus = at;
+      this.focusPulse++;
+    }
+    this.viewer = null;
+    this.publish();
+  }
+
+  /** Space in the viewer: as a click on the photo (on a page); in a fold's preview, sets it aside. */
+  viewerToggle(): void {
+    const viewer = this.viewer;
+    if (!viewer) return;
+    const key = viewer.keys[viewer.index]!;
+    if (viewer.where === 'review' && this.page) return this.toggleAt(this.page, key, 'review');
+    this.flipSetAside(viewer.place, key, 'preview');
+  }
+
+  /** H in the viewer: sets the photo aside, or puts it back. */
+  viewerSetAside(): void {
+    const viewer = this.viewer;
+    if (!viewer) return;
+    this.flipSetAside(viewer.place, viewer.keys[viewer.index]!, viewer.where);
+  }
+
+  viewerRotate(delta: 1 | -1): void {
+    const viewer = this.viewer;
+    if (!viewer) return;
+    this.rotations.turn(viewer.keys[viewer.index]!, delta);
+    this.publish();
+  }
+
+  private loadLarge(): void {
+    const viewer = this.viewer!;
+    for (const offset of [0, 1, -1, 2]) {
+      const key = viewer.keys[viewer.index + offset];
+      const photo = key === undefined ? undefined : this.library?.photos.get(key);
+      if (!photo?.thumbUrl || this.large.has(photo.mediaKey)) continue;
+      this.large.set(photo.mediaKey, null);
+      void this.deps.preview(photo.thumbUrl, VIEWER_PX).then(
+        (url) => this.large.set(photo.mediaKey, url),
+        (error: unknown) => {
+          previewProblem('Categories viewer', error);
+          this.large.set(photo.mediaKey, 'failed');
+        },
+      ).finally(() => this.publish());
+    }
+  }
+
+  /** The "Open Settings" note after a protected photo was clicked goes away. */
+  dismissProtectedNote(): void {
+    if (!this.protectedNote) return;
+    this.protectedNote = null;
+    this.publish();
+  }
+
+  // --- what the screen shows ---
+
+  /** The review page's photo at [index], drawn only while it is near the screen. */
+  tileAt(index: number): ReviewTile {
+    const page = this.page!;
+    const entry = page.order[index]!;
+    const key = entry.mediaKey;
+    const photo = this.library!.photos.get(key)!;
+    const place = this.places.get(key);
+    const setAside = this.isSetAside(page.info.id, key);
+    const onTag = page.info.kind === 'tag';
+    return {
+      mediaKey: key,
+      imageUrl: this.thumbs.url(key),
+      error: this.thumbs.error(key),
+      selected: this.isSelected(page, key),
+      setAside,
+      status: photo.approved ? 'unknown' : photo.status,
+      current: index === page.focus,
+      caption: onTag && place ? `${photoDay(photo.takenAtMs)} · ${this.infoById.get(place.category.id)?.label ?? ''}` : photoDay(photo.takenAtMs),
+      badges: onTag || !place ? [] : place.tags.map((t) => this.infoById.get(t.id)?.label ?? t.id),
+      title: this.tileTitle(photo, setAside, page.preselected),
+      link: `https://photos.google.com/photo/${key}`,
+    };
+  }
+
+  private tileTitle(photo: CategoriesPhoto, setAside: boolean, preselected: boolean): string {
+    if (photo.status === 'protected') return protectedTitle(photo);
+    if (photo.status === 'unknown' || photo.approved) return 'Never trashed: its status is unknown';
+    if (setAside) return 'Set aside: not offered here. Click to put it back';
+    return preselected ? 'Click to set it aside (not offered here)' : 'Click to select it for the trash';
+  }
+
+  private previewTile(id: string, e: Entry): PreviewTile {
+    const photo = this.library!.photos.get(e.mediaKey)!;
+    const setAside = this.isSetAside(id, e.mediaKey);
+    return {
+      mediaKey: e.mediaKey,
+      imageUrl: this.thumbs.url(e.mediaKey),
+      error: this.thumbs.error(e.mediaKey),
+      setAside,
+      status: photo.status,
+      title: photo.status === 'protected' ? protectedTitle(photo) : `${photoDay(photo.takenAtMs)} · closest match: “${e.closest}”`,
+    };
+  }
+
+  private foldView(id: string, focusedId: string | undefined): FoldView {
+    const open = this.openFolds.has(id);
+    if (id.startsWith('few:')) {
+      const folds = this.fewOf(id).map((f) => this.foldView(f, focusedId));
+      const photos = folds.reduce((sum, f) => sum + this.groups.get(f.id)!.shown, 0);
+      return {
+        id, name: 'A few more', about: `Categories with fewer than ${FEW} photos.`, countText: `${count(folds.length, 'category', 'categories')} · ${count(photos, 'photo', 'photos')}`,
+        open, focused: id === focusedId, canReview: false, surest: [], leastSure: [], history: [], folds: open ? folds : [],
+      };
+    }
+    const group = this.groups.get(id)!;
+    const parts = [count(group.shown, 'photo', 'photos')];
+    if (group.protectedShown > 0) parts.push(`${n(group.protectedShown)} protected`);
+    if (group.setAside > 0) parts.push(`${n(group.setAside)} set aside`);
+    const { surest, leastSure } = open ? this.preview(id) : { surest: [], leastSure: [] };
+    const nowMs = this.deps.now();
+    return {
+      id,
+      name: group.info.label,
+      about: group.info.about,
+      countText: parts.join(' · '),
+      open,
+      focused: id === focusedId,
+      canReview: true,
+      surest: surest.map((e) => this.previewTile(id, e)),
+      leastSure: leastSure.map((e) => this.previewTile(id, e)),
+      history: open ? this.historyOf(id, nowMs) : [],
+      folds: [],
+    };
+  }
+
+  private historyOf(id: string, nowMs: number): BatchView[] {
+    return this.batchList.filter((b) => b.place === id).map((b) => {
+      const until = b.atMs + TRASH_DAYS * DAY_MS;
+      const head = `${count(b.photos, 'photo', 'photos')} · ${shortDay(b.atMs)}`;
+      if (b.undone) {
+        const state = b.restoring > 0 ? `restoring, ${n(b.restored)} restored so far` : `${n(b.restored)} restored`;
+        return { decisionId: b.decisionId, text: `${head} · undone: ${state}`, canRestore: false };
+      }
+      const canRestore = nowMs < until;
+      return { decisionId: b.decisionId, text: canRestore ? `${head} · restore until ${shortDay(until)}` : `${head} · Google Photos has emptied its trash`, canRestore };
+    });
+  }
+
+  view(): CategoriesView {
+    const library = this.library;
+    const ready = library !== null && !library.blocked && this.sortedFor !== null;
+    const order = ready ? this.foldOrder() : [];
+    const focusedId = order[Math.min(this.listFocus, order.length - 1)];
+    const [clutterFolds, otherFolds] = ready ? this.sectionFolds() : [[], []];
+    const sections: SectionView[] = [];
+    if (clutterFolds!.length > 0) {
+      sections.push({
+        key: 'clutter',
+        title: 'Probably clutter',
+        intro: 'Photos like these are rarely worth keeping. Trashing them tidies your library and can free up storage. Best matches first: open Review, scroll down to the end and check the least sure ones before you trash.',
+        folds: clutterFolds!.map((id) => this.foldView(id, focusedId)),
+      });
+    }
+    if (otherFolds!.length > 0) {
+      sections.push({
+        key: 'other',
+        title: 'You also have a lot of these',
+        intro: 'Not suggestions, just what’s in your library. Trash from them only if you want to.',
+        folds: otherFolds!.map((id) => this.foldView(id, focusedId)),
+      });
+    }
+    const chips = ready ? [...this.groups.values()].filter((g) => g.info.kind === 'tag' && g.shown > 0).map((g) => ({ id: g.info.id, text: `${g.info.label} · ${n(g.shown)}` })) : [];
+    const analysed = library?.photos.size ?? 0;
+    return {
+      workingText: this.loadingText ?? (!this.started || (library === null && this.failure === null) ? 'Reading your library…' : null),
+      failureText: this.failure,
+      blockedText: library?.blocked ? BLOCKED_TEXT[library.blocked] : null,
+      coverageText: ready && analysed < library!.photosInLibrary
+        ? `Sorted ${n(analysed)} of ${n(library!.photosInLibrary)} photos. The rest aren’t analysed yet: Check for new photos on the Scan tab analyses them, and categories grow as they are.`
+        : null,
+      sections,
+      chips,
+      chipsText: chips.length > 0 ? 'Tagged across all categories:' : null,
+      emptyText: ready && sections.length === 0 && chips.length === 0 ? 'No photo has been analysed yet. Check for new photos on the Scan tab analyses them; then your photos are sorted into categories here.' : null,
+      pageTabs: this.pages.length === 0 ? [] : [
+        { id: null, text: 'All categories', selected: this.activeId === null, closable: false, opening: 0 },
+        ...this.pages.map((p) => ({ id: p.info.id, text: p.info.label, selected: p.info.id === this.activeId, closable: true, opening: p.opening })),
+      ],
+      shownOpening: this.page?.opening ?? 0,
+      page: this.pageView(),
+      tilePx: this.size.current.tilePx,
+      canShrink: this.size.canShrink,
+      canGrow: this.size.canGrow,
+      protectedNote: this.protectedNote,
+      notice: this.notice,
+      viewer: this.viewerView(),
+      version: this.version,
+    };
+  }
+
+  private pageView(): ReviewPageView | null {
+    const page = this.page;
+    if (!page) return null;
+    const selected = this.selectedKeys(page).length;
+    const protectedCount = page.order.filter((e) => this.library!.photos.get(e.mediaKey)!.status !== 'trashable').length;
+    const asideNow = page.order.filter((e) => this.isSetAside(page.info.id, e.mediaKey)).length;
+    const bar = [count(page.order.length, 'photo', 'photos'), `${n(selected)} selected`];
+    if (protectedCount > 0) bar.push(`${n(protectedCount)} protected`);
+    if (asideNow > 0) bar.push(`${n(asideNow)} set aside`);
+    const kind = page.info.kind;
+    return {
+      id: page.info.id,
+      title: page.info.label,
+      about: page.info.about,
+      kindNote: kind === 'keep' ? 'Most people keep photos like these. Nothing is selected: click the ones to trash.'
+        : kind === 'neutral' || kind === 'hard' ? 'Not suggestions, just what’s in your library. Nothing is selected: click the ones to trash.'
+          : null,
+      barText: bar.join(' · '),
+      sort: page.sort,
+      likeText: page.likeText,
+      likeStatus: page.likeLoading
+        ? page.likePercent !== null ? `Downloading the AI model (once): ${page.likePercent}%` : 'Getting the AI model ready (about 10–20 s the first time)…'
+        : page.sort === 'like' ? `Most like “${page.likeText.trim()}” first; nothing is hidden.` : null,
+      likeBusy: page.likeLoading,
+      count: page.order.length,
+      focusIndex: page.focus,
+      focusPulse: this.focusPulse,
+      setAsideText: page.setAsideEarlier > 0 && !page.showSetAside ? `${count(page.setAsideEarlier, 'photo', 'photos')} set aside earlier` : null,
+      showingSetAside: page.showSetAside,
+      confirm: page.confirming,
+      trashed: page.trashed ? { text: page.trashed.text, canUndo: !page.trashed.undone && page.trashed.decisionId !== null } : null,
+      canSelectAll: !page.preselected,
+    };
+  }
+
+  private viewerView(): ViewerView | null {
+    const viewer = this.viewer;
+    if (!viewer) return null;
+    const key = viewer.keys[viewer.index]!;
+    const photo = this.library?.photos.get(key);
+    if (!photo) return null;
+    const large = this.large.get(key);
+    const failed = large === 'failed';
+    const place = this.places.get(key);
+    const membership = place ? [place.category, ...place.tags].find((m) => m.id === viewer.place) : undefined;
+    const setAside = this.isSetAside(viewer.place, key);
+    const page = viewer.where === 'review' ? this.page : null;
+    const selected = page ? this.isSelected(page, key) : false;
+    const selectionText = photo.status !== 'trashable' || photo.approved ? this.tileTitle(photo, false, false)
+      : setAside ? 'Set aside: not offered here'
+        : page ? (selected ? 'Selected for the trash' : 'Not selected') : 'Offered here';
+    return {
+      mediaKey: key,
+      imageUrl: (large && !failed ? large : null) ?? this.thumbs.url(key),
+      loading: large === null || large === undefined,
+      statusText: failed ? 'The large preview could not be loaded; showing the thumbnail.' : large ? null : 'Loading the large preview…',
+      detailText: membership ? `Closest match: “${membership.closest}”` : null,
+      infoText: `${viewer.index + 1} of ${n(viewer.keys.length)} · ${photoDay(photo.takenAtMs)}`,
+      selectionText,
+      toggleText: viewer.where === 'review' && page && !page.preselected && !setAside ? 'Toggle selection' : setAside ? 'Put back' : 'Set aside',
+      tone: selected ? 'negative' : 'neutral',
+      link: `https://photos.google.com/photo/${key}`,
+      ...this.rotations.of(key),
+    };
+  }
+}
+
+/** What a trashing did, in words. */
+function trashedText(label: string, queued: number, leftOut: number): string {
+  const why = leftOut === 1 ? 'it is protected now, gone from the library or already in the trash queue' : 'they are protected now, gone from the library or already in the trash queue';
+  if (queued === 0) return `Nothing was moved to the trash: ${count(leftOut, 'photo', 'photos')} changed since the page opened; ${why}.`;
+  const moved = `Moved ${count(queued, 'photo', 'photos')} from ${label} to the trash. You can restore them from the Categories list for ${TRASH_DAYS} days.`;
+  return leftOut === 0 ? moved : `${moved} ${count(leftOut, 'photo was', 'photos were')} left out: ${why}.`;
+}
+
+function dot(a: Float32Array, b: Float32Array): number {
+  let sum = 0;
+  for (let i = 0; i < a.length; i++) sum += a[i]! * b[i]!;
+  return sum;
+}

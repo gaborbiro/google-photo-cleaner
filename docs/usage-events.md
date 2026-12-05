@@ -97,7 +97,7 @@ fixed milestone labels or coarse ranges; only protocol identity/session/timestam
 | `surface_open_requested` | User invokes opening the panel/review tab; fixed `source_surface`, `target_surface` = panel/review. Record intent before the launch outcome, without delaying the launch. |
 | `surface_open_result` | Chrome launch APIs complete or reject; `source_surface`, `target_surface`, `result` = accepted/failed, fixed `reason` on failure. Accepted does not mean visible or rendered. |
 | `surface_ready` | Destination confirms first usable render while visible; `surface`, `entry_kind` = requested/direct, fixed `connection_state`. Once per local launch attempt, including reused review tabs; independent of account/scan readiness. |
-| `surface_view` | Popup/panel/review Scan/Duplicates/Search/Settings actually becomes visible; `surface`, fixed `connection_state`. No hidden mounts or rerender counts. |
+| `surface_view` | Popup/panel/review Scan/Duplicates/Categories/Search/Settings actually becomes visible; `surface`, fixed `connection_state`. No hidden mounts or rerender counts. |
 | `scan_requested` | Start/restart request successfully saved; `entry_surface`, `attempt_kind` = initial/refresh. |
 | `scan_started` / `scan_finished` | Engine begins/completes library read; `duration_bucket` on completion. Resume is distinct. |
 | `analysis_started` | Engine starts analysis; `work_kind` = new_work/no_work. |
@@ -108,12 +108,13 @@ fixed milestone labels or coarse ranges; only protocol identity/session/timestam
 | `review_progress` | Saved actions in this local review visit reach 1/10/50; `milestone`, `decision` = approve/keep/later. |
 | `search_submitted` / `search_results` | Accepted search action/latest result; `search_kind` = text/like/examples; result `state` = usable/empty/blocked and `duration_bucket`. No query text or example identifiers. |
 | `search_selected` | First nonempty selection for this accepted search. No per-photo events. |
-| `trash_confirmation` | Search's existing confirmation opens/is cancelled; `action` = shown/cancelled. No new confirmation added to Duplicates for analytics. |
-| `trash_approved` | Approval transaction actually queues photos; `source` = duplicates/search. A sweep recheck that queues nothing is a blocked outcome instead. |
+| `trash_confirmation` | Search's and the Categories tab's confirmation opens/is cancelled; `action` = shown/cancelled. No new confirmation added to Duplicates for analytics. |
+| `trash_approved` | Approval transaction actually queues photos; `source` = duplicates/search/categories. A sweep or category recheck that queues nothing is a blocked outcome instead. |
 | `trash_result` | Newly committed outcome; `source`, `result` = confirmed/failed/uncertain/blocked/cancelled/restored. Aggregate by decision/outcome, not photo or queue poll. |
 | `job_paused` / `job_resumed` | Saved transition; `job_stage`, fixed `reason`, `actor` = user/automatic. Separately label bounded rate-limit/gentle-mode waiting transitions. |
 | `feature_blocked` / `feature_failed` | Cannot proceed; fixed `feature`, `stage`, `reason`, optionally a fixed Google operation enum. Never raw errors or stacks. |
-| `undo_used` | Undo successfully saved; original decision's `source`. Restoration is a separate outcome. |
+| `undo_used` | Undo (or a Categories batch's Restore) successfully saved; original decision's `source`. Restoration is a separate outcome. |
+| `category_reviewed` | A Categories review page's tab is closed (docs/categories-tab.md, "Feedback to the developer"); `category` = one of our own category ids (shared/usage.ts' CATEGORY_IDS, never a user's words), `verdict` = clutter/keep/neutral/tag (Hard to say counts as neutral), `size_bucket` of the page as it opened, `set_aside` count bucket, `set_aside_place` = where those sat in the Best order when set aside (top/middle/least_sure tenth, mixed, none), `trashed` = none/some, `least_sure_question` = not_asked/show_them/trash_anyway/cancelled. |
 
 Common fields: `schema_version`, `extension_version`, consenting-install random `client_id`, and a
 centrally managed `session_id` where appropriate. Include `setup_state` on journey-entry events.

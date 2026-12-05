@@ -101,6 +101,35 @@ describe('review decisions and the trash queue', () => {
     expect((await trash.inTrash('account-a', [fakeDedupKey(2)])).get(fakeDedupKey(2))).toBe(false);
   });
 
+  it("one batch undone by its id, not only the newest (the Categories tab's Undo and Restore)", async () => {
+    const { review, trash, deps } = await setup();
+    const first = await review.recordDecision('account-a', 'category:receipts:1', 'APPROVED', [item(1)], members(1), NOW);
+    await processTrashQueue(deps);
+    await review.recordDecision('account-a', 'category:receipts:2', 'APPROVED', [item(2)], members(2), NOW);
+    await review.recordDecision('account-a', 'g9', 'KEPT', [], members(3, 4), NOW);
+    expect(await review.undoDecision('account-b', first, NOW)).toBeNull(); // another account's batch
+    expect(await review.undoDecision('account-a', first, NOW)).toMatchObject({ id: first, groupId: 'category:receipts:1' });
+    expect(await review.undoDecision('account-a', first, NOW)).toBeNull(); // undone already
+    expect((await review.activeDecisions('account-a')).map((d) => d.groupId)).toEqual(['g9', 'category:receipts:2']);
+    expect(await processTrashQueue(deps)).toMatchObject({ counts: { RESTORED: 1, COMPLETED: 1 } });
+    expect(await trash.inTrash('account-a', [fakeDedupKey(1), fakeDedupKey(2)])).toEqual(new Map([[fakeDedupKey(1), false], [fakeDedupKey(2), true]]));
+  });
+
+  it("lists one source's batches, undone ones too, newest first, with where each photo is", async () => {
+    const { review, deps } = await setup();
+    const first = await review.recordDecision('account-a', 'category:receipts:1', 'APPROVED', [item(1), item(2)], members(1, 2), NOW);
+    await processTrashQueue(deps);
+    const second = await review.recordDecision('account-a', 'category:screenshots:2', 'APPROVED', [item(3)], members(3), NOW);
+    await review.recordDecision('account-a', 'sweep:3', 'APPROVED', [item(4)], members(4), NOW);
+    await review.undoDecision('account-a', first, NOW);
+    const batches = await review.batches('account-a', 'category:');
+    expect(batches.map((b) => [b.decision.id, b.decision.undoneAtMs !== null, b.states])).toEqual([
+      [second, false, { QUEUED: 1 }],
+      [first, true, { RESTORE_REQUESTED: 2 }],
+    ]);
+    expect(await review.batches('account-b', 'category:')).toEqual([]);
+  });
+
   it('a page closed mid-send is reconciled: nothing is sent twice', async () => {
     const { review, trash, deps } = await setup();
     await review.recordDecision('account-a', 'g1', 'APPROVED', [item(1), item(2)], members(0, 1, 2), NOW);

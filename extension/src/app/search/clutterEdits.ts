@@ -4,7 +4,7 @@
 // the edits as text, to make them permanent in clutterAxes.ts.
 
 import { withWeight, type Scoring } from './clutter';
-import { checkOf, checkTitle, DEFAULT_CHECK, kindOf, removedWithWords, type Axis, type AxisCategory, type AxisList, type AxisSettings, type AxisTuning, type PairException, type Verdict } from './clutterAxes';
+import { AXIS_LIST, checkOf, checkTitle, DEFAULT_CHECK, kindOf, removedWithWords, STARTING_AXIS_TUNING, type Axis, type AxisCategory, type AxisList, type AxisSettings, type AxisTuning, type PairException, type Verdict } from './clutterAxes';
 import { faceVoteLine } from './clutterFaces';
 
 /** A description being edited: its words, and what they were in the list the draft started from (null when added here). */
@@ -389,6 +389,29 @@ export function tuningEdits(before: AxisTuning, after: AxisTuning, labelOf: (id:
   return lines;
 }
 
+/**
+ * How the page's [list] and [tuning] differ from what ships ([shipped], [shippedTuning]), one line each: the
+ * categories, their descriptions and order, the exceptions, the Settings card's fields (the face vote, trips, pooling…)
+ * and each scoring's weights and leads. None: the page has exactly what ships. It is what exporting the page's list
+ * would change for every user (docs/clutter-lab.md, exportList), so it is read before anything ships.
+ */
+export function shippedDifferences(list: AxisList, tuning: AxisTuning, shipped: AxisList = AXIS_LIST, shippedTuning: AxisTuning = STARTING_AXIS_TUNING): string[] {
+  const labelOf = (id: string) => list.categories.find((c) => c.id === id)?.label ?? shipped.categories.find((c) => c.id === id)?.label ?? id;
+  const both = (from: readonly AxisCategory[], other: readonly AxisCategory[]) => from.map((c) => c.id).filter((id) => other.some((c) => c.id === id));
+  const order = both(list.categories, shipped.categories).join('\n') === both(shipped.categories, list.categories).join('\n') ? [] : ['The categories are in another order'];
+  const weights = (['raw', 'evened'] as const).flatMap((scoring) => {
+    const [was, now] = [shippedTuning.settings[scoring], tuning.settings[scoring]];
+    const prefix = scoring === 'raw' ? 'Raw scores: ' : 'Evened out: ';
+    return weightEdits(was, now, list.categories, (c) => now[c.axis].margin).map((line) => prefix + line);
+  });
+  return [
+    ...listChanges(shipped.categories, list.categories),
+    ...order,
+    ...exceptionChanges(shipped.exceptions, list.exceptions, list.categories),
+    ...tuningEdits(shippedTuning, tuning, labelOf),
+    ...weights,
+  ];
+}
 /**
  * [current] with the Settings card's fields of [draft]: its scoring, and per scoring the axes' minimum
  * scores and leads, pooling and its votes, trips and their rules, the face vote. Weights and categories' own minimum leads

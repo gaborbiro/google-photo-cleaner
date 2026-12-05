@@ -1,5 +1,6 @@
 // The review tab: the workbench. Scan shows the selected account's library scan, its full protection
-// report and the analysis; Duplicates reviews the duplicate groups; Search finds photos by
+// report and the analysis; Duplicates reviews the duplicate groups; Categories sorts the library into
+// kinds of photo (clutter first) to review and trash a kind at a time; Search finds photos by
 // description or example and sweeps them to the trash queue. Settings, apart at the far end, holds
 // what applies to all of them: the protection choices, usage statistics, diagnostics, the version
 // and erasing.
@@ -15,9 +16,14 @@ import { DuplicatesReview } from '../duplicates/reviewModel';
 import { reviewDeps } from '../duplicates/session';
 import { SearchModel } from '../search/searchModel';
 import { searchDeps } from '../search/session';
+import { CategoriesModel } from '../categories/categoriesModel';
+import { categoriesDeps } from '../categories/session';
+import { onJobsChanged } from '../shared/store';
+import { Categories } from './Categories';
 import { Duplicates, useTrashQueueStatus } from './Duplicates';
 import { Search } from './Search';
 import { Settings } from './Settings';
+import { ScrollFrame, useOneScroll } from '../ui/scrollFrames';
 import { usePinnedHeight } from '../ui/Workbench';
 import { UsageCard, useUsageSurface } from '../ui/UsageCard';
 import { EmbeddingStats, embeddingStatsDeps } from './embeddingStats';
@@ -79,10 +85,11 @@ function Review() {
   useUsageSurface(tab, 'review');
   // A tab, once opened, stays alive while hidden: its groups, selections and place are kept.
   const [opened, setOpened] = useState<ReadonlySet<Tab>>(() => new Set([tab]));
-  const scrollOf = useRef(new Map<Tab, number>());
+  // Each tab scrolls in a frame of its own, kept as left; the page scrolls only to hide the header (scrollFrames.tsx).
+  const header = useRef<HTMLElement>(null);
+  useOneScroll(header);
   const open = (next: Tab) => {
     if (next === tab) return;
-    scrollOf.current.set(tab, window.scrollY);
     setTab(next);
     setOpened((o) => new Set(o).add(next));
     remember(next);
@@ -101,11 +108,6 @@ function Review() {
     window.addEventListener('hashchange', follow);
     return () => window.removeEventListener('hashchange', follow);
   });
-  // Each tab comes back where it was left.
-  // (A block, not an expression: newer Chrome returns a Promise from scrollTo, which React would take for a cleanup.)
-  useLayoutEffect(() => {
-    window.scrollTo({ top: scrollOf.current.get(tab) ?? 0 });
-  }, [tab]);
   // The Scan tab shows its status, as on the desktop: "1 · Scan (done)"; the browser tab its progress.
   const scan = selected !== null && job !== undefined && analysis !== undefined ? scanView(job, analysis, Date.now(), 'tab') : null;
   const pageTitle = scan ? documentTitle(scan) : 'Photo Cleaner';
@@ -117,6 +119,7 @@ function Review() {
   // The workbenches, once per account; both show decisions handled by the background trash queue.
   const duplicates = useMemo(() => (selected === null ? null : new DuplicatesReview(reviewDeps(selected))), [selected]);
   const search = useMemo(() => (selected === null ? null : new SearchModel(searchDeps(selected))), [selected]);
+  const categories = useMemo(() => (selected === null ? null : new CategoriesModel(categoriesDeps(selected))), [selected]);
   const stats = useMemo(() => (selected === null ? null : new EmbeddingStats(embeddingStatsDeps(selected))), [selected]);
   useEffect(() => {
     if (stats === null) return;
@@ -136,18 +139,37 @@ function Review() {
   }, [stats]);
   useTrashQueueStatus(selected, duplicates);
   useEffect(() => {
-    if (refreshKey !== null) search?.libraryChanged();
-  }, [search, refreshKey]);
-  // Both record decisions in the same trash queue: what one decides, the other shows.
+    if (refreshKey !== null) {
+      search?.libraryChanged();
+      categories?.libraryChanged();
+    }
+  }, [search, categories, refreshKey]);
+  // All three record decisions in the same trash queue: what one decides, the others show.
   useEffect(() => {
-    if (duplicates === null || search === null) return;
-    const fromSearch = search.onDecisionsChanged(() => duplicates.decisionsChangedElsewhere());
-    const fromDuplicates = duplicates.onDecisionsChanged(() => search.libraryChanged());
+    if (duplicates === null || search === null || categories === null) return;
+    const fromSearch = search.onDecisionsChanged(() => {
+      duplicates.decisionsChangedElsewhere();
+      categories.libraryChanged();
+    });
+    const fromDuplicates = duplicates.onDecisionsChanged(() => {
+      search.libraryChanged();
+      categories.libraryChanged();
+    });
+    const fromCategories = categories.onDecisionsChanged(() => {
+      duplicates.decisionsChangedElsewhere();
+      search.libraryChanged();
+    });
     return () => {
       fromSearch();
       fromDuplicates();
+      fromCategories();
     };
-  }, [duplicates, search]);
+  }, [duplicates, search, categories]);
+  // The Categories tab's "Trashed from here" follows the trash queue (photos sent, restored).
+  useEffect(() => {
+    if (categories === null) return;
+    return onJobsChanged(() => categories.queueChanged());
+  }, [categories]);
   // The pinned action bars sit right under the tabs, however tall they wrap.
   const tabs = useRef<HTMLElement>(null);
   usePinnedHeight(tabs, '--tabs-h');
@@ -158,7 +180,7 @@ function Review() {
   };
   return (
     <main className="review" onContextMenuCapture={() => stats?.clearTarget()}>
-      <header className="collapsing page-header">
+      <header className="collapsing page-header" ref={header}>
         <div className="surface-header">
           <div>
             <h1>Photo Cleaner</h1>
@@ -189,40 +211,43 @@ function Review() {
         />
       )}
       {selected === null ? (
-        <div className="scan-tab" hidden={tab === 'settings'}>
+        <ScrollFrame className="scan-tab" active={tab !== 'settings'}>
           <p className="muted">No account yet: open Google Photos and start a scan from the panel.</p>
           <UsageCard place="question" />
-        </div>
+        </ScrollFrame>
       ) : (
         <>
           {opened.has('duplicates') && duplicates && stats && (
             <Duplicates review={duplicates} stats={stats} active={tab === 'duplicates'} refreshKey={refreshKey} protectionText={page.protectionText} openScan={() => open('scan')} openSettings={openSettings} onSearchLike={searchLike} />
           )}
+          {opened.has('categories') && categories && (
+            <Categories model={categories} active={tab === 'categories'} protectionText={page.protectionText} openScan={() => open('scan')} openSettings={openSettings} />
+          )}
           {opened.has('search') && search && stats && <Search model={search} stats={stats} active={tab === 'search'} protectionText={page.protectionText} openScan={() => open('scan')} openSettings={openSettings} />}
           {opened.has('scan') && (
-            <div className="scan-tab" hidden={tab !== 'scan'}>
+            <ScrollFrame className="scan-tab" active={tab === 'scan'}>
               <UsageCard place="question" />
               {job !== undefined && analysis !== undefined && <ScanCard account={selected} scan={job} analysis={analysis} report={report} surface="tab" />}
               <ProtectionLine text={page.protectionText} openSettings={openSettings} />
-            </div>
+              {page.otherAccounts.length > 0 && (
+                <section className="card other-accounts">
+                  <h2>Other accounts on this computer</h2>
+                  <table>
+                    <thead><tr><th>Account</th><th>Scan</th></tr></thead>
+                    <tbody>
+                      {page.otherAccounts.map((row) => (
+                        <tr key={row.account}>
+                          <td className="mono"><a href={row.href}>{row.label}</a></td>
+                          <td>{row.scanTitle}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </section>
+              )}
+            </ScrollFrame>
           )}
         </>
-      )}
-      {tab === 'scan' && page.otherAccounts.length > 0 && (
-        <section className="card other-accounts">
-          <h2>Other accounts on this computer</h2>
-          <table>
-            <thead><tr><th>Account</th><th>Scan</th></tr></thead>
-            <tbody>
-              {page.otherAccounts.map((row) => (
-                <tr key={row.account}>
-                  <td className="mono"><a href={row.href}>{row.label}</a></td>
-                  <td>{row.scanTitle}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
       )}
       {stats && <EmbeddingStatsDialog stats={stats} />}
     </main>

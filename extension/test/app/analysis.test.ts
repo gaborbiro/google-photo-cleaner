@@ -4,10 +4,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as usage from '../../src/app/shared/usageClient';
 import { IDBFactory } from 'fake-indexeddb';
-import { MODEL_FAILED_TEXT, NETWORK_PATIENCE_MS, OFFLINE_TEXT, runAnalysis, type AnalysisProgress, type Embedder } from '../../src/app/ai/analysis';
+import { MODEL_FAILED_TEXT, NETWORK_PATIENCE_MS, OFFLINE_TEXT, runAnalysis, type AnalysisProgress, type Embedder, type FaceFinder } from '../../src/app/ai/analysis';
+import { FACE_INPUT, FACE_MODEL, type Face } from '../../src/app/ai/faces';
 import { PlainError } from '../../src/app/shared/errors';
 import { IndexedDbAnalysisStore } from '../../src/app/ai/analysisStore';
-import { modelKey, type Detail } from '../../src/app/ai/model';
+import { modelKey, PREVIEW_SIZE_PX, type Detail } from '../../src/app/ai/model';
 import type { RgbaImage } from '../../src/app/ai/quality';
 import { IndexedDbInventoryStore } from '../../src/app/scan/inventoryStore';
 import { SourceError } from '../../src/app/scan/source';
@@ -35,6 +36,18 @@ class FakeEmbedder implements Embedder {
   }
 }
 
+const FACE: Face = { x: 0.3, y: 0.2, w: 0.4, h: 0.5, score: 0.98, cut: 0, marks: [0.42, 0.4, 0.58, 0.4, 0.5, 0.5, 0.44, 0.6, 0.56, 0.6] };
+
+/** A fake face model: a face in every even-numbered photo, none in the others. */
+class FakeFaces implements FaceFinder {
+  readonly calls: number[] = [];
+  async find(image: RgbaImage) {
+    const index = image.data[0]!;
+    this.calls.push(index);
+    return index % 2 === 0 ? [FACE] : [];
+  }
+}
+
 const decode = async (p: { bytes: Uint8Array }): Promise<RgbaImage> => ({ data: Uint8ClampedArray.from([p.bytes[0]!, 100, 100, 255]), width: 1, height: 1 });
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -51,7 +64,7 @@ async function analyse(
   env: Awaited<ReturnType<typeof setup>>,
   embedder: Embedder,
   clock: { now: number },
-  opts: { shouldStop?: () => Promise<boolean>; waiting?: string | null; account?: string; decode?: typeof decode; newPhotosThisJob?: number | null; stats?: AnalysisStats } = {},
+  opts: { shouldStop?: () => Promise<boolean>; waiting?: string | null; account?: string; decode?: typeof decode; newPhotosThisJob?: number | null; stats?: AnalysisStats; faces?: FaceFinder } = {},
 ) {
   const progress: AnalysisProgress[] = [];
   const outcome = await runAnalysis({
@@ -60,6 +73,7 @@ async function analyse(
     inventory: env.inventory,
     store: env.store,
     embedder,
+    faces: opts.faces ?? new FakeFaces(),
     decode: opts.decode ?? decode,
     now: () => clock.now,
     sleep: async () => {},
@@ -99,7 +113,7 @@ describe('AI analysis', () => {
     const clock = { now: 0 };
     const outcome = await runAnalysis({
       account: 'account-a', source: new FakePhotos([]), inventory: new IndexedDbInventoryStore(factory), store: new IndexedDbAnalysisStore(factory),
-      embedder: new FakeEmbedder(clock, 100), decode, shouldStop: async () => false, pace: async () => {}, onProgress: async () => {},
+      embedder: new FakeEmbedder(clock, 100), faces: new FakeFaces(), decode, shouldStop: async () => false, pace: async () => {}, onProgress: async () => {},
     });
     expect(outcome.kind).toBe('not-started');
   });
@@ -124,6 +138,52 @@ describe('AI analysis', () => {
     expect(await env.store.embedding(modelKey(140), 'account-a', saved[0]!.mediaKey)).toEqual(saved[0]);
     expect(await env.store.embedding(modelKey(140), 'account-b', saved[0]!.mediaKey)).toBeNull();
     expect(await env.store.photoInfo('account-a')).toHaveLength(10);
+  });
+
+  it('looks for faces in every photo once, in its 640 px preview as the developer page does, and saves them', async () => {
+    const env = await setup();
+    const clock = { now: 1_000 };
+    const faces = new FakeFaces();
+    const { outcome, progress } = await analyse(env, new FakeEmbedder(clock, 100), clock, { faces });
+    expect(outcome).toEqual({ kind: 'completed' });
+    expect(faces.calls.sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(env.source.previewSizes.filter((s) => s === FACE_INPUT)).toHaveLength(10);
+    expect(env.source.previewSizes.every((s) => s === FACE_INPUT || s === PREVIEW_SIZE_PX)).toBe(true);
+    const saved = new Map((await env.store.faces(FACE_MODEL, 'account-a')).map((f) => [f.mediaKey, f.faces]));
+    expect(saved.size).toBe(10);
+    expect([...saved.values()].filter((f) => f.length > 0)).toHaveLength(5);
+    expect(await env.store.faces(FACE_MODEL, 'account-b')).toEqual([]);
+    expect(progress.at(-1)).toMatchObject({ photos: 10, analysed: 10 });
+    // Nothing left: the next run neither fetches nor looks again.
+    const before = env.source.previewSizes.length;
+    await analyse(env, new FakeEmbedder(clock, 100), clock, { faces });
+    expect(env.source.previewSizes).toHaveLength(before);
+    expect(faces.calls).toHaveLength(10);
+  });
+
+  it('a library analysed before faces were looked for gets its faces only: no fingerprint again, no AI model', async () => {
+    const env = await setup();
+    const clock = { now: 1_000 };
+    await analyse(env, new FakeEmbedder(clock, 100), clock);
+    const before = (await env.store.embeddings(modelKey(140), 'account-a')).map((e) => e.createdAtMs);
+    // As before faces were looked for: the faces kept under another face model don't count.
+    const keys = await env.store.facedKeys(FACE_MODEL, 'account-a');
+    for (const mediaKey of keys) await env.store.saveFaces({ account: 'account-a', model: 'an older face model', mediaKey, faces: [] });
+    const fresh = await setup();
+    for (const e of await env.store.embeddings(modelKey(140), 'account-a')) await fresh.store.saveEmbedding(e);
+    await fresh.store.saveSettings((await env.store.settings('account-a'))!);
+    const embedder = new FakeEmbedder(clock, 100);
+    embedder.loadError = new Error('the model is not needed for faces');
+    const faces = new FakeFaces();
+    const { outcome, progress } = await analyse(fresh, embedder, clock, { faces });
+    expect(outcome).toEqual({ kind: 'completed' });
+    expect(embedder.calls).toEqual([]);
+    expect(fresh.source.previewSizes.every((s) => s === FACE_INPUT)).toBe(true);
+    expect(faces.calls.sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect((await fresh.store.embeddings(modelKey(140), 'account-a')).map((e) => e.createdAtMs)).toEqual(before);
+    // Photos with a fingerprint but no faces yet are still to analyse, and counted so.
+    expect(progress.find((p) => p.stage === 'analysing')).toMatchObject({ analysed: 0, newPhotos: 10 });
+    expect(progress.at(-1)).toMatchObject({ analysed: 10, newAnalysed: 10 });
   });
 
   it('a slow computer gets detail 70, and the speed check is not reused at the wrong detail', async () => {
@@ -209,12 +269,13 @@ describe('AI analysis', () => {
   it('after a laptop sleeps, expired preview links are read again once instead of pausing', async () => {
     const env = await setup(Array.from({ length: 60 }, (_, i) => fakeItem(i)));
     env.source.libraryPageSize = 100;
-    // Previews 12 to 36 are refused (links expired while asleep); the page read again gives working ones.
+    // The 25 previews after the speed check's (11 photos, each for its fingerprint and its faces) are refused (links
+    // expired while asleep); the page read again gives working ones.
     let previews = 0;
     let pages = 0;
     env.source.failure = (op) => {
       if (op === 'library') pages++;
-      return op === 'preview' && ++previews > 11 && previews <= 36 ? new SourceError('PREVIEW_UNAVAILABLE', 'HTTP 403 fetching preview', 403) : null;
+      return op === 'preview' && ++previews > 22 && previews <= 47 ? new SourceError('PREVIEW_UNAVAILABLE', 'HTTP 403 fetching preview', 403) : null;
     };
     const clock = { now: 0 };
     const quiet = await analyse(env, new FakeEmbedder(clock, 100), clock);

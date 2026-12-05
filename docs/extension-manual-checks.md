@@ -66,8 +66,8 @@ and copy the console (right-click the page → Inspect → Console).
    account. Switch back and resume.
 5. Step 1 says **Complete** and its **Protection details** can be opened immediately, while step 2
    runs automatically. The first time, the AI model downloads (a bar), then the speed check, then
-   "Analysing new photos", immediately followed by detail (140 or 70), then progress, photos per
-   second and time left, all in step 2.
+   "Analysing photos", immediately followed by detail (140 or 70), then progress ("Analysed: 1,200 of
+   17,368 photos"), photos per second and time left, all in step 2.
    **Full speed** keeps the earlier choice and changes the pace. Check the two sections in the
    narrow popup and panel as well as the review tab; their labels and counts stay readable.
 6. When it's done: "1 · Scan (done)", "Scan complete", the tab icon goes back to the normal one,
@@ -77,6 +77,10 @@ and copy the console (right-click the page → Inspect → Console).
    and dark mode and at the panel's narrow width; fold it again to get back to the short summary.
 7. **Check for new photos**: it reads the photo list again but only analyses photos that are new;
    with none new it finishes quickly.
+   The first time after updating to 0.5.336 or later, it looks for faces in every photo already
+   analysed ("Analysed: 0 of 17,368 photos" climbing faster than a first analysis; no model download,
+   no speed check). The faces load the face model from the extension's own files (`face/`): no
+   error in the background page's console, and the next check finds nothing to do.
    With the analysis paused and the photo list more than a day old (pause it, then set the
    computer's clock a day ahead, or wait), the button says **Check for new photos** instead of
    Resume, and step 1's warning says the analysis carries on afterwards, with the same button
@@ -167,6 +171,36 @@ From here on, approving moves photos to Google Photos' trash: use photos you don
    grid without an error. **H** does nothing while typing in the search field or while another tab
    is active; **Delete** and **Backspace** never hide or trash results.
 
+## 5a. Categories
+
+1. Open **Categories** after an analysis. The first visit (until the shipped fingerprints file exists) says it is
+   getting the categories ready, then sorting; the list then shows **Probably clutter** (largest first, small ones
+   under **A few more**), the tag chips, and **You also have a lot of these** with **Hard to say** last. With part of
+   the library still being analysed (faces included) it says how many are sorted and points to **Check for new
+   photos**. Once the faces are in, compare People (and a few other categories) with the developer page on the
+   same library and the shipped settings: a category's photos plus its protected or unknown on the page make the tab's count, less any set aside or already in the trash queue.
+2. **↑ ↓** move between folds (held, they slide), **Enter** / **→** open one, **←** closes it. An open fold shows its
+   surest photos and its least sure; clicking one opens it large. **R** opens the review page in a second row
+   of tabs (**All categories**, then each page open). Open two categories, select or set aside on one, switch: each
+   comes back as left. Each tab, here and in the main tabs, scrolls in its own frame (its scrollbar at the window's
+   edge): scroll one page to the bottom, open another, come back: still at the bottom, whatever the header did.
+   Scrolling down over the photos hides the header first, then the photos move; scrolling up brings the photos to
+   their top first, then the header, each as one smooth scroll with no stop in between (mouse wheel and touchpad). **R** opens a new tab at its top (the tab drops in with a purple glow, the page
+   slides in). Check that a photo outlined at the left edge isn't cut off, the bars stay pinned at the top of the
+   frame, and arrow keys bring the outlined photo into view in the frame. The second row slides out
+   from under the main tabs with the first category, and back under them when the last one closes. The
+   page's bar and the outlined photo stay clear of both rows of tabs while scrolling. **×** closes a page.
+3. On a large category (thousands of photos), scroll the review page from top to bottom and back: it stays
+   smooth, thumbnails arrive as rows come near, and the scrollbar spans every photo. **End** jumps to the least
+   sure; the outline never hides under the pinned bar. **−** / **+** change the size and keep the outline in view.
+4. A clutter page has every trashable photo selected; a click sets one aside (dimmed) and puts it back; protected
+   photos are grey with a lock and a click says why, with **Open Settings**. Leave and come back: the photo is still
+   set aside, counted in the fold, and **Show** brings it back to the page.
+5. A keep or neutral page selects nothing; clicks and **A** select.
+6. **D** before scrolling to the end says you haven't looked at the least sure ones: **Show them** jumps there.
+7. While a Categories page is open, trash from Search or Duplicates in the same review tab: the photos leave the
+   Categories page and its fold at once. Trash from Categories: Duplicates' groups and Search's results lose them.
+
 ## 5b. Real trashing (Google Photos changes: start small)
 
 Use photos you don't mind losing, a few at first. Everything trashed stays in Google Photos' trash
@@ -186,7 +220,11 @@ for 30 days.
 7. Approve a few groups quickly, then quit Chrome at once (close every window). Open Chrome and
    Google Photos again, without opening the review tab: the photos still waiting reach Google
    Photos' trash, each once. Open the review tab: its queue line has the confirmed count.
-8. A photo saved from someone else (partner sharing, or from a shared album you've left), in no
+8. Categories: trash 2–3 photos from a category (**D**, **Enter**): they appear in Google Photos' trash. **Undo**
+   brings them back. Trash again, go back to the list and open the fold: **Trashed from here** lists the batch with
+   its date; **Restore** brings it back to the library (reload Google Photos), and the line then counts them
+   restored, read back from the trash.
+9. A photo saved from someone else (partner sharing, or from a shared album you've left), in no
    album: it is offered like your own. Trash it: it appears in Google Photos' trash; **Z** brings it
    back to the library. The person who shared it still has their copy (ask them, or check that the
    shared album or partner's library still shows it).

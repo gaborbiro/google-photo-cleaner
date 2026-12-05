@@ -220,7 +220,8 @@ folder `lab/<id>/` already has a `result.json` is done and is not run again.
 - `open` (optional): `{ "from": "<a draw's id>", "number": 2 }` opens that photo in Google Photos in a new tab, for
   the user to find it there. A draw is a blind one, the agent's, or a run's label sheets, kept as `<id>-labels`
   (which `relabel` takes too). The key goes only to the browser, never to a file.
-- `faces` (optional, default 0, at most 500): a trial of the face model (YuNet, MIT, in `static-app/face/`): that many
+- `faces` (optional, default 0, at most 500): a trial of the face model (YuNet, MIT, in `static-app/face/`, run by
+  `ai/faceModel.ts`, which the analysis uses too since 2026-12-05): that many
   photos at random, the faces it finds drawn in green on `faces-NN.png`, largest face first, each captioned with
   how many faces and the largest one's share of the photo, then `nofaces-01.png`, some it found none in.
   `faces.json` gives each number's boxes and scores, no keys; `open` takes `<id>-faces`. Nothing is kept or used.
@@ -247,8 +248,26 @@ folder `lab/<id>/` already has a `result.json` is done and is not run again.
 - The result also scores the change against the agent's labels (`agent`: all and random) and against both
   labellers together (`both`, the user's answer where both labelled a photo, and `edgeBoth`).
 - `exportList` (optional, default false): writes the list in use (`list.json`, as `AXIS_LIST`) and its tuning
-  (`tuning.json`, as `STARTING_AXIS_TUNING`), to make what the page has the shipped list. Descriptions and
-  numbers only.
+  (`tuning.json`, as `STARTING_AXIS_TUNING`), to make what the page has the shipped list, and its descriptions'
+  fingerprints (`fingerprints.json`: copy it to `extension/static-app/category-fingerprints.json`, so the
+  Categories tab needn't load the text model; `categories/fingerprints.ts`). Descriptions and numbers only.
+  It also writes `differences.txt`: every way the page's list and settings differ from what ships, as the page's
+  **Differs from what ships** fold lists them (`shippedDifferences` in `search/clutterEdits.ts`).
+
+## Shipping the page's work
+
+What users get is only what is in the code; the page's edits stay in its browser. To ship them:
+
+1. A request with `exportList: true` (it changes nothing on the page).
+2. Read `differences.txt` with the user, line by line. Ship only what they chose: a line nobody remembers
+   choosing (on 2026-12-05 the two checks had become one, "Form") is asked about, not shipped.
+3. Copy into the code: `list.json` into `AXIS_LIST` and `tuning.json` into `STARTING_AXIS_SETTINGS`
+   (`search/clutterAxes.ts`), each change with a comment saying why; `fingerprints.json` to
+   `extension/static-app/category-fingerprints.json`. A new category needs its line for users
+   (`categories/about.ts`) and its name in `CATEGORY_IDS` (`shared/usage.ts`); a removed one goes into
+   `GONE_CATEGORIES`. The tests refuse a shipped description without a fingerprint, and a category without its line.
+4. Tests whose counts or expectations change on purpose are updated, saying so; then the version, the checks, the build.
+5. Once the page reloads with the new build, its **Differs from what ships** fold lists only what wasn't shipped.
 
 ## The result, in `lab/<id>/`
 

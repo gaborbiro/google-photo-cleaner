@@ -16,5 +16,6 @@ export const DB_NAME = 'photo-cleaner';
  * 6: fingerprints per account (moved from `embeddings`, which was keyed by photo key alone); review summaries.
  * 7: the simulated trash's store removed (photos always go to Google Photos' trash).
  * 8: the problem log, for diagnosing failures after they happened. 9: optional usage consent and local milestone receipts.
+ * 10: users' choices about photos (setting one aside in the Categories tab). 11: the faces found in each photo.
  */
-export const DB_VERSION = 9;
+export const DB_VERSION = 11;

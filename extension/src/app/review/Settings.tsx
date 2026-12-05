@@ -8,6 +8,7 @@ import type { FeedbackView } from '../shared/feedback';
 import type { AnalysisJob, ScanJob } from '../shared/job';
 import type { ProtectionChoices } from '../shared/preferences';
 import { DiagnosticsCard, EraseCard, ProtectionCard } from '../ui/JobCard';
+import { ScrollFrame } from '../ui/scrollFrames';
 import { UsageCard } from '../ui/UsageCard';
 
 /**
@@ -25,7 +26,7 @@ export function Settings({ account, choices, scan, analysis, report, feedback, v
   active: boolean;
 }) {
   return (
-    <div className="scan-tab settings-tab" hidden={!active}>
+    <ScrollFrame className="scan-tab settings-tab" active={active}>
       {account !== null && choices !== undefined && <ProtectionCard account={account} choices={choices} />}
       <h2 className="settings-heading">Help and feedback</h2>
       <section className="card utility feedback-card">
@@ -39,6 +40,6 @@ export function Settings({ account, choices, scan, analysis, report, feedback, v
       <UsageCard />
       <EraseCard />
       <p className="version mono" title="Photo Cleaner's version">{versionLabel}</p>
-    </div>
+    </ScrollFrame>
   );
 }

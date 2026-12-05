@@ -29,6 +29,16 @@ export const STORES = {
   reviewSummaries: 'reviewSummaries',
   /** What went wrong lately, for diagnosing it (see problemLog.ts): the newest 50, none older than 30 days. */
   problems: 'problems',
+  /**
+   * What users choose about photos (categories/choices.ts): one record per choice, never changed, the latest per
+   * photo and place counting. Setting a photo aside in the Categories tab, first (2026-12-04).
+   */
+  choices: 'choices',
+  /**
+   * The faces the face model found in each analysed photo (ai/faceModel.ts), per account and face model: boxes and
+   * certainties only, no images. They vote for People in the Categories tab (2026-12-05).
+   */
+  faces: 'faces',
 } as const;
 
 export function request<T>(req: IDBRequest<T>): Promise<T> {
@@ -120,6 +130,8 @@ function upgrade(open: IDBOpenDBRequest): void {
     create(STORES.reviewSummaries, { keyPath: 'account' });
     create(STORES.problems, { keyPath: 'id', autoIncrement: true });
     create(STORES.usage, { keyPath: 'id' });
+    create(STORES.choices, { keyPath: 'id', autoIncrement: true })?.createIndex('account', 'account');
+    create(STORES.faces, { keyPath: ['account', 'model', 'mediaKey'] });
   };
 }
 

@@ -16,6 +16,7 @@ import { UsageSender } from '../../src/app/shared/usageSender';
 import { eraseAllData } from '../../src/app/shared/erase';
 import { IndexedDbAnalysisStore } from '../../src/app/ai/analysisStore';
 import { modelKey } from '../../src/app/ai/model';
+import { FACE_MODEL } from '../../src/app/ai/faces';
 import { IndexedDbReviewStore } from '../../src/app/duplicates/reviewStore';
 import { IndexedDbInventoryStore } from '../../src/app/scan/inventoryStore';
 import { endJob, jobId, NO_PROGRESS, reportProgress, startAnalysisJob, startScanJob } from '../../src/app/shared/job';
@@ -31,6 +32,29 @@ const roots = vi.hoisted(() => [] as Root[]);
 vi.mock('react-dom/client', async (original) => {
   const real = await original<typeof import('react-dom/client')>();
   return { ...real, createRoot: (...args: Parameters<typeof real.createRoot>) => { const root = real.createRoot(...args); roots.push(root); return root; } };
+});
+
+/**
+ * The Categories tab's list: a small one for the two-number photos of [scannedAndAnalysed], each description a
+ * direction (photos 0–2 near Receipts, 3 near Food, 4 and 5 near People), with its fingerprints shipped.
+ */
+vi.mock('../../src/app/categories/shipped', async () => {
+  const { kindOf, PLAIN_AXIS_SETTINGS } = await import('../../src/app/search/clutterAxes');
+  const at = (degrees: number) => Float32Array.from([Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)]);
+  const parts = [
+    ['receipts', 'Receipts', 'subject', 'clutter', 'a receipt', 0],
+    ['food', 'Food', 'subject', 'neutral', 'a meal', 60],
+    ['people', 'People', 'subject', 'keep', 'a selfie', 120],
+    ['shops', 'Shops', 'setting', 'neutral', 'a supermarket aisle', 90],
+    ['carparks', 'Car parks', 'setting', 'clutter', 'a car park', 270],
+  ] as const;
+  return {
+    SHIPPED: {
+      list: { categories: parts.map(([id, label, axis, verdict, description]) => ({ id, label, kind: kindOf(verdict), axis, verdict, descriptions: [description] })), exceptions: [] },
+      settings: PLAIN_AXIS_SETTINGS.raw,
+      fingerprints: async () => new Map(parts.map(([, , , , description, degrees]) => [description, at(degrees)])),
+    },
+  };
 });
 
 /** The Google Photos tab: the panel's, and the one signed in. */
@@ -102,6 +126,9 @@ function pretendLayout() {
   });
   Element.prototype.animate = () => ({ cancel() {}, finished: Promise.resolve() }) as unknown as Animation;
   Element.prototype.scrollIntoView = () => {};
+  // Each tab scrolls in a frame of its own (scrollFrames.tsx); jsdom has no element scrolling.
+  Element.prototype.scrollTo = () => {};
+  Element.prototype.scrollBy = () => {};
   // Newer Chrome returns a Promise here; an effect that passed it on to React blanked the review tab.
   window.scrollTo = (() => Promise.resolve()) as unknown as typeof window.scrollTo;
 }
@@ -116,6 +143,7 @@ async function scannedAndAnalysed(factory: IDBFactory, notAnalysed = 0) {
     const vector = Float32Array.from([Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)]);
     const quality = { sharpness: 100 + i, brightness: 128, clippedDark: 0, clippedBright: 0, width: 256, height: 256 };
     await analysis.saveEmbedding({ modelKey: modelKey(140), mediaKey: `lib-${i}`, account: 'account-a', vector, quality, createdAtMs: NOW });
+    await analysis.saveFaces({ account: 'account-a', model: FACE_MODEL, mediaKey: `lib-${i}`, faces: [] });
   }
   const jobs = new IndexedDbJobStore(factory);
   const scanned = reportProgress(startScanJob('account-a', NOW), { ...NO_PROGRESS, phase: null, libraryEntries: 6 }, NOW);
@@ -1179,5 +1207,235 @@ describe('clicks and keys reach what they should', () => {
     await click(root, 'Confirm to erase');
     await vi.waitFor(() => expect(requests('app-erase-all')).toHaveLength(2));
     await shows(root, 'Erasing…'); // the background page then makes every page start over
+  });
+});
+
+// --- the Categories tab ---
+
+const categoryTiles = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('.categories:not([hidden]) .category-tile')];
+const folds = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('.categories:not([hidden]) .fold')];
+const pageTabs = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('.categories:not([hidden]) .page-tab')].map((t) => [...t.querySelectorAll('button')].map((b) => b.textContent).join(' '));
+const fold = (root: HTMLElement, name: string) => folds(root).find((f) => f.querySelector(':scope > .fold-head strong')?.textContent === name);
+
+/** The review tab on Categories, its list drawn: everything is small, so under "A few more". */
+async function categoriesShown() {
+  await scannedAndAnalysed(indexedDB);
+  const root = await open('review', '?account=account-a');
+  await click(root, 'Categories');
+  await shows(root, 'Probably clutter', 'You also have a lot of these', 'A few more');
+  return root;
+}
+
+describe('the Categories tab', () => {
+  it('the list: arrows and Enter open "A few more" and a category, with its surest photos; R opens its review page, Esc comes back', async () => {
+    const root = await categoriesShown();
+    expect(root.querySelector('.categories:not([hidden]) .protection-line')?.textContent).toBe('Never trashed: favourites, photos in an album and archived photos. Change');
+    press('Enter'); // the first fold: the clutter's "A few more"
+    await vi.waitFor(() => expect(fold(root, 'Receipts')).toBeDefined());
+    expect(fold(root, 'Receipts')!.querySelector('.fold-head')!.textContent).toContain('3 photos · 1 protected');
+    press('ArrowDown');
+    await vi.waitFor(() => expect(fold(root, 'Receipts')!.classList.contains('focused')).toBe(true));
+    press('ArrowRight');
+    await vi.waitFor(() => expect(fold(root, 'Receipts')!.querySelectorAll('.fold-photo')).toHaveLength(3));
+    await vi.waitFor(() => expect(fold(root, 'Receipts')!.querySelectorAll('.fold-photo img')).toHaveLength(3));
+    expect(fold(root, 'Receipts')!.querySelectorAll('.fold-photo.protected')).toHaveLength(1); // the favourite
+    press('r');
+    await shows(root, 'Esc · All categories', '3 photos · 2 selected · 1 protected');
+    await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(3));
+    expect(pageTabs(root)).toEqual(['All categories', 'Receipts ×']);
+    press('Escape');
+    await vi.waitFor(() => expect(fold(root, 'Receipts')?.classList.contains('focused')).toBe(true));
+    expect(categoryTiles(root)).toHaveLength(0);
+    expect(pageTabs(root)).toEqual(['All categories', 'Receipts ×']); // the page stays open in its tab
+  });
+
+  it('the second row of tabs: each category page opened stays a tab; a click shows it as left, × closes it', async () => {
+    const root = await categoriesShown();
+    const played = vi.spyOn(Element.prototype, 'animate');
+    // A new tab arrives with a movement, once; the page under the tabs plays one at every switch.
+    const tabsPlayed = () => played.mock.contexts.filter((el) => (el as Element).classList.contains('page-tab')).map((el) => (el as Element).textContent);
+    const pagesPlayed = () => played.mock.contexts.filter((el) => (el as Element).classList.contains('category-content')).length;
+    // The second row slides in when the first category opens, not again for the next.
+    const rowPlayed = () => played.mock.contexts.filter((el) => (el as Element).classList.contains('page-tabs')).length;
+    expect(root.querySelector<HTMLElement>('.page-tabs')!.hidden).toBe(true);
+    await click(root, '▸A few more');
+    await click(root, '▸Receipts');
+    await click(root, 'R · Review');
+    await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(3));
+    expect(tabsPlayed()).toEqual(['Receipts×']);
+    expect(pagesPlayed()).toBe(1);
+    expect(rowPlayed()).toBe(1);
+    categoryTiles(root)[2]!.querySelector<HTMLElement>('.search-tile-image')!.click(); // set aside on this page
+    await shows(root, '3 photos · 1 selected · 1 protected · 1 set aside');
+    await click(root.querySelector<HTMLElement>('.page-tabs')!, 'All categories');
+    await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(0));
+    folds(root).filter((f) => f.querySelector(':scope > .fold-head strong')?.textContent === 'A few more')[1]!.querySelector<HTMLElement>('.fold-head')!.click();
+    await click(root, '▸People');
+    await click(fold(root, 'People')!, 'R · Review');
+    await vi.waitFor(() => expect(pageTabs(root)).toEqual(['All categories', 'Receipts ×', 'People ×']));
+    await shows(root, '2 photos · 0 selected');
+    await click(root.querySelector<HTMLElement>('.page-tabs')!, 'Receipts');
+    await shows(root, '3 photos · 1 selected · 1 protected · 1 set aside'); // as it was left
+    expect(tabsPlayed()).toEqual(['Receipts×', 'People×']);
+    expect(pagesPlayed()).toBe(4); // Receipts, the list, People, Receipts again
+    expect(rowPlayed()).toBe(1);
+    root.querySelector<HTMLElement>('[aria-label="Close Receipts"]')!.click();
+    await vi.waitFor(() => expect(pageTabs(root)).toEqual(['All categories', 'People ×']));
+    await shows(root, 'Probably clutter'); // the tab before it: the list
+    await click(root.querySelector<HTMLElement>('.page-tabs')!, 'People');
+    await shows(root, '2 photos · 0 selected');
+    root.querySelector<HTMLElement>('[aria-label="Close People"]')!.click();
+    await vi.waitFor(() => expect(root.querySelector<HTMLElement>('.page-tabs')!.hidden).toBe(true));
+    await shows(root, 'Probably clutter');
+    played.mockRestore();
+  });
+
+  it('every tab and every category page scrolls in a frame of its own, and comes back as far down as it was left', async () => {
+    // jsdom doesn't scroll: here a frame keeps the place it is given.
+    const tops = new WeakMap<Element, number>();
+    const native = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop');
+    Object.defineProperty(Element.prototype, 'scrollTop', {
+      configurable: true,
+      get(this: Element) { return tops.get(this) ?? 0; },
+      set(this: Element, px: number) { tops.set(this, px); },
+    });
+    try {
+      const root = await categoriesShown();
+      const shown = () => {
+        const frames = root.querySelectorAll<HTMLElement>('.scroll-frame:not([hidden])');
+        expect(frames).toHaveLength(1); // one frame on screen at a time
+        return frames[0]!;
+      };
+      const scrollTo = (px: number) => {
+        const frame = shown();
+        frame.scrollTop = px;
+        frame.dispatchEvent(new Event('scroll'));
+      };
+      const mainTab = (label: string) => [...root.querySelectorAll<HTMLElement>('nav.tabs button')].find((b) => b.textContent!.includes(label))!.click();
+      const pageTabs = () => root.querySelector<HTMLElement>('.page-tabs')!;
+      await click(root, '▸A few more');
+      await click(root, '▸Receipts');
+      await click(root, 'R · Review');
+      await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(3));
+      expect(shown().scrollTop).toBe(0); // a page opened for the first time: at its top
+      scrollTo(900);
+      await click(pageTabs(), 'All categories');
+      await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(0));
+      expect(shown().scrollTop).toBe(0);
+      scrollTo(300);
+      await click(pageTabs(), 'Receipts');
+      await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(3));
+      expect(shown().scrollTop).toBe(900);
+      await click(pageTabs(), 'All categories');
+      await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(0));
+      expect(shown().scrollTop).toBe(300);
+      // The main tabs keep theirs the same way.
+      mainTab('Scan');
+      await vi.waitFor(() => expect(shown().classList.contains('scan-tab')).toBe(true));
+      expect(shown().scrollTop).toBe(0);
+      scrollTo(200);
+      mainTab('Categories');
+      await vi.waitFor(() => expect(shown().classList.contains('category-content')).toBe(true));
+      expect(shown().scrollTop).toBe(300);
+      mainTab('Scan');
+      await vi.waitFor(() => expect(shown().scrollTop).toBe(200));
+    } finally {
+      if (native) Object.defineProperty(Element.prototype, 'scrollTop', native);
+      else delete (Element.prototype as { scrollTop?: number }).scrollTop;
+    }
+  });
+
+  it('a clutter page: a protected photo says why; a click sets one aside; D asks, Enter trashes; Undo; the other tabs follow', async () => {
+    const root = await categoriesShown();
+    await click(root, '▸A few more');
+    await click(root, '▸Receipts');
+    await click(root, 'R · Review');
+    await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(3));
+    const tiles = categoryTiles(root);
+    expect(tiles.map((t) => t.className)).toEqual(['category-tile protected current', 'category-tile selected', 'category-tile selected']);
+
+    tiles[0]!.querySelector<HTMLElement>('.search-tile-image')!.click();
+    await shows(root, 'This photo is protected because it’s a favourite. To trash it, turn off favourite protection in Settings.');
+    await click(root, 'OK');
+    categoryTiles(root)[2]!.querySelector<HTMLElement>('.search-tile-image')!.click();
+    await vi.waitFor(() => expect(categoryTiles(root)[2]!.className).toBe('category-tile set-aside current'));
+    await shows(root, '3 photos · 1 selected · 1 protected · 1 set aside');
+    categoryTiles(root)[2]!.querySelector<HTMLElement>('.search-tile-image')!.click(); // put back
+    await shows(root, '3 photos · 2 selected · 1 protected');
+
+    press('d');
+    await shows(root, 'Trash 2 photos from Receipts? They stay in Google Photos’ trash for 60 days');
+    press('Escape');
+    await vi.waitFor(() => expect(root.textContent).not.toContain('Trash 2 photos'));
+    expect(await decisions()).toEqual([]);
+    press('d');
+    await shows(root, 'Enter · Trash');
+    press('Enter');
+    await vi.waitFor(async () => expect(await decisions()).toMatchObject([{ kind: 'APPROVED', groupId: expect.stringMatching(/^category:receipts:/), items: [{ mediaKey: 'lib-1' }, { mediaKey: 'lib-2' }] }]));
+    expect(requests('app-wake-engine')).toHaveLength(1); // the background page sends them
+    await shows(root, 'Moved 2 photos from Receipts to the trash.');
+    await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(1));
+
+    // Duplicates: the burst's photos are in the trash queue, so its group is gone.
+    await click(root, '2 · Duplicates');
+    await vi.waitFor(() => expect(dupTiles(root)).toHaveLength(0), { timeout: 3_000 });
+    await click(root, 'Categories');
+    await click(root, 'Undo');
+    await vi.waitFor(async () => expect(await decisions()).toEqual([]));
+    await shows(root, 'Undone:');
+    // The other tabs follow the undo too.
+    await click(root, '2 · Duplicates');
+    await vi.waitFor(() => expect(labels(root)).toEqual(['KEEP · protected (favourite)', 'TRASH', 'TRASH']), { timeout: 3_000 });
+  });
+
+  it('a trashing shows under the category as "Trashed from here", where Restore brings it back', async () => {
+    const root = await categoriesShown();
+    await click(root, '▸A few more');
+    await click(root, '▸Receipts');
+    await click(root, 'R · Review');
+    await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(3));
+    press('d');
+    press('Enter');
+    await shows(root, 'Moved 2 photos from Receipts to the trash.');
+    press('Escape');
+    await vi.waitFor(() => expect(fold(root, 'Receipts')?.querySelector('.fold-history')).toBeTruthy());
+    expect(fold(root, 'Receipts')!.querySelector('.fold-history')!.textContent).toMatch(/Trashed from here2 photos · .+ · restore until .+Restore/);
+    expect(fold(root, 'Receipts')!.querySelector('.fold-head')!.textContent).toContain('1 photo · 1 protected');
+    await click(fold(root, 'Receipts')!, 'Restore');
+    await shows(root, 'Restoring:');
+    await vi.waitFor(async () => expect(await decisions()).toEqual([]));
+    await vi.waitFor(() => expect(fold(root, 'Receipts')!.querySelector('.fold-history')!.textContent).toContain('undone'));
+    await vi.waitFor(() => expect(fold(root, 'Receipts')!.querySelector('.fold-head')!.textContent).toContain('3 photos · 1 protected'));
+  });
+
+  it('a keep page: nothing selected; Space and A select; arrows and Home/End move the outline; Enter views large, Esc closes', async () => {
+    const root = await categoriesShown();
+    // The second section's "A few more".
+    folds(root).filter((f) => f.querySelector(':scope > .fold-head strong')?.textContent === 'A few more')[1]!.querySelector<HTMLElement>('.fold-head')!.click();
+    await click(root, '▸People');
+    await click(root, 'R · Review');
+    await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(2));
+    await shows(root, 'Most people keep photos like these. Nothing is selected: click the ones to trash.', '2 photos · 0 selected');
+    press(' ');
+    await shows(root, '2 photos · 1 selected');
+    press('ArrowRight');
+    await vi.waitFor(() => expect(categoryTiles(root)[1]!.classList.contains('current')).toBe(true));
+    press('Home');
+    await vi.waitFor(() => expect(categoryTiles(root)[0]!.classList.contains('current')).toBe(true));
+    press('a');
+    await shows(root, '2 photos · 2 selected');
+    press('a');
+    await shows(root, '2 photos · 0 selected');
+    press('End');
+    await vi.waitFor(() => expect(categoryTiles(root)[1]!.classList.contains('current')).toBe(true));
+    press('Enter');
+    await vi.waitFor(() => expect(root.querySelector('.viewer')).toBeTruthy());
+    expect(root.querySelector('.viewer-info')!.textContent).toContain('Not selected');
+    press('Escape');
+    await vi.waitFor(() => expect(root.querySelector('.viewer')).toBeNull());
+    press('-');
+    press('+');
+    press('d');
+    await shows(root, 'Select photos to trash first.');
   });
 });

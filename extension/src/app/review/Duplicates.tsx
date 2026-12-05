@@ -7,6 +7,7 @@ import { DuplicatesReview, type DuplicatesView, type TileView } from '../duplica
 import { trashQueueStatus } from '../duplicates/session';
 import { onJobsChanged } from '../shared/store';
 import { ProtectionLine } from '../ui/JobCard';
+import { frameOf, ScrollFrame } from '../ui/scrollFrames';
 import { SizeButtons, tileSizeStyle, Toast, useFocusFeedback, usePinnedHeight, useWorkbenchKeys, Viewer } from '../ui/Workbench';
 import type { EmbeddingStats } from './embeddingStats';
 
@@ -22,7 +23,7 @@ function useTopRowInView(groupId: string | null, bar: RefObject<HTMLElement | nu
   useLayoutEffect(() => {
     if (groupId === null || !bar.current || !card.current) return;
     const hiddenBy = bar.current.getBoundingClientRect().bottom + GAP_PX - card.current.getBoundingClientRect().top;
-    if (hiddenBy > 0) window.scrollBy({ top: -hiddenBy });
+    if (hiddenBy > 0) frameOf(card.current).scrollBy({ top: -hiddenBy });
   }, [groupId, bar, card]);
 }
 
@@ -154,7 +155,7 @@ export function DuplicatesScreen({ review, stats, active, protectionText, openSc
   }, [review, view.group !== null]);
 
   return (
-    <div className="duplicates" hidden={!active} style={tileSizeStyle(view.tilePx)} onClick={(e) => {
+    <ScrollFrame className="duplicates" active={active} style={tileSizeStyle(view.tilePx)} onClick={(e) => {
       const target = e.target as HTMLElement;
       if (!target.closest('.tile-image, button, a, input, select, textarea')) review.clearOutline();
     }}>
@@ -195,6 +196,6 @@ export function DuplicatesScreen({ review, stats, active, protectionText, openSc
         <Viewer viewer={view.viewer} onContextPhoto={(mediaKey) => stats.pointAt(mediaKey)} onPrevious={() => review.viewerStep(-1)} onNext={() => review.viewerStep(1)} onToggle={() => review.viewerToggle()} onRotate={(d) => review.viewerRotate(d)} onClose={() => review.viewerClose()} />
       )}
       <Toast notice={view.notice} />
-    </div>
+    </ScrollFrame>
   );
 }

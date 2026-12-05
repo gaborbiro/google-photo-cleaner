@@ -148,8 +148,12 @@ export class FakePhotos implements PhotosSource {
   }
 
   /** A preview's bytes carry the photo's index, so the fake model can tell photos apart. */
-  async preview(thumbUrl: string, _sizePx: number) {
+  /** The size of each preview asked for, in order. */
+  readonly previewSizes: number[] = [];
+
+  async preview(thumbUrl: string, sizePx: number) {
     this.before('preview');
+    this.previewSizes.push(sizePx);
     const index = Number(thumbUrl.split('thumb-')[1]);
     if (this.unavailablePreviews.has(index)) throw new SourceError('PREVIEW_UNAVAILABLE', 'HTTP 404 fetching preview', 404);
     return { contentType: 'image/jpeg', bytes: new Uint8Array([index, 7]) };

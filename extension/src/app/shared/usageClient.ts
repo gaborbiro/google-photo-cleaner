@@ -40,4 +40,6 @@ export function emitUsage(event: UsageEvent, receipt?: string, engagementMs?: nu
   } catch { /* Optional statistics must never interrupt the product. */ }
 }
 
-export function decisionSource(groupId: string): 'search' | 'duplicates' { return groupId.startsWith('sweep:') ? 'search' : 'duplicates'; }
+export function decisionSource(groupId: string): 'search' | 'duplicates' | 'categories' {
+  return groupId.startsWith('sweep:') ? 'search' : groupId.startsWith('category:') ? 'categories' : 'duplicates';
+}

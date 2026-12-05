@@ -442,12 +442,16 @@ export interface CaptionPart {
   strong?: boolean;
 }
 
-/** One line per category for the page. */
+/**
+ * One line per category for the page, led by its photos as the Categories tab counts them (2026-12-05): the trashable
+ * and the protected or unknown together; those already in the trash queue, which the tab leaves out, apart.
+ */
 export function countLine(c: CategoryCount): string {
   const extras = [
+    c.protectedOrUnknown > 0 ? `${c.trashable.length} trashable` : null,
     c.protectedOrUnknown > 0 ? `${c.protectedOrUnknown} protected or unknown` : null,
     c.approved > 0 ? `${c.approved} already in the trash queue` : null,
     c.closeCalls > 0 ? `${c.closeCalls} close calls not counted` : null,
   ].filter((x) => x !== null);
-  return `${c.category.label} · ${c.trashable.length}${extras.length > 0 ? ` (${extras.join(', ')})` : ''}`;
+  return `${c.category.label} · ${c.trashable.length + c.protectedOrUnknown}${extras.length > 0 ? ` (${extras.join(', ')})` : ''}`;
 }

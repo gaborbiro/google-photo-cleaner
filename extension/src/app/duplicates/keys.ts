@@ -120,6 +120,39 @@ export function searchKey(press: KeyPress): KeyResult<SearchAction> {
   return { kind: 'act', action };
 }
 
+export type CategoryListAction = 'up' | 'down' | 'open' | 'close' | 'review';
+
+const CATEGORY_LIST_KEYS: Record<string, CategoryListAction> = { ArrowUp: 'up', ArrowDown: 'down', Enter: 'open', ArrowRight: 'open', ArrowLeft: 'close', r: 'review' };
+
+/** The Categories list: arrows move between folds, Enter or → opens one, ← closes it, R opens its Review. Held arrows slide. */
+export function categoryListKey(press: KeyPress): KeyResult<CategoryListAction> {
+  if (!usable(press)) return { kind: 'ignore' };
+  const action = CATEGORY_LIST_KEYS[press.key.length === 1 ? press.key.toLowerCase() : press.key];
+  if (!action) return { kind: 'ignore' };
+  if (press.repeat) return { kind: 'swallow' };
+  return { kind: 'act', action };
+}
+
+export type CategoryReviewAction = 'approve' | 'setAside' | 'selectAll' | 'toggle' | 'enter' | 'back' | 'first' | 'last' | 'left' | 'right' | 'up' | 'down' | 'smaller' | 'larger';
+
+const CATEGORY_REVIEW_KEYS: Record<string, CategoryReviewAction> = {
+  d: 'approve', h: 'setAside', a: 'selectAll', ' ': 'toggle', Enter: 'enter', Escape: 'back', Home: 'first', End: 'last',
+  ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', ...SIZE_KEYS,
+};
+
+/**
+ * A category's review page: D trash, H set aside, A select all, Space toggles the outlined photo, Enter views it
+ * large (or confirms), Esc cancels or goes back to the list, Home and End jump to the first and last photo. No Z:
+ * every action is a visible toggle or a confirmed trashing.
+ */
+export function categoryReviewKey(press: KeyPress): KeyResult<CategoryReviewAction> {
+  if (!usable(press)) return { kind: 'ignore' };
+  const action = CATEGORY_REVIEW_KEYS[press.key.length === 1 ? press.key.toLowerCase() : press.key];
+  if (!action) return { kind: 'ignore' };
+  if (press.repeat) return { kind: 'swallow' };
+  return { kind: 'act', action };
+}
+
 /** The viewer takes every key while open, so nothing behind it acts. */
 export function viewerKey(press: KeyPress): KeyResult<ViewerAction> {
   if (!usable(press)) return { kind: 'ignore' };

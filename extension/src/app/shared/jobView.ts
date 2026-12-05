@@ -137,7 +137,7 @@ function scanSummary(scan: ScanJob | null, analysis: AnalysisJob | null, nowMs: 
   if (scan === null) return { ...NONE, title: 'Not scanned yet', action: 'start', actionLabel: 'Scan library', target: 'library-scan', tabStatus: 'needed' };
   if (scan.status !== 'finished') return readingView(scan, analysis?.fullSpeed ?? false, nowMs);
   const summary: ScanSummary = analysis === null
-    ? { ...NONE, title: 'Photos not analysed yet', stage: 'Stage 2 of 2 · Analysing new photos', action: 'start', actionLabel: 'Analyse photos', target: 'analysis', tabStatus: 'needed', protectionKnown: true, fullSpeed: false }
+    ? { ...NONE, title: 'Photos not analysed yet', stage: 'Stage 2 of 2 · Analysing photos', action: 'start', actionLabel: 'Analyse photos', target: 'analysis', tabStatus: 'needed', protectionKnown: true, fullSpeed: false }
     : analysingView(scan, analysis, nowMs, surface);
   // Resuming the analysis on an old photo list would never let anything be trashed: read it again first.
   return staleMidAnalysis(scan, analysis, nowMs)
@@ -221,7 +221,7 @@ function analysingView(scan: ScanJob, job: AnalysisJob, nowMs: number, surface: 
   const lines: string[] = [];
   if (p.stage === 'model') lines.push(`Downloading the AI model (once): ${p.modelPercent ?? 0}% of about ${Math.round(MODEL_DOWNLOAD_BYTES / 1e7) * 10} MB`);
   if (p.newPhotos) {
-    lines.push(`New photos: ${n(p.newAnalysed)} of ${n(p.newPhotos)} analysed` + (p.failed > 0 ? ` · ${n(p.failed)} could not be fetched (tried again next time)` : ''));
+    lines.push(`Analysed: ${n(p.newAnalysed)} of ${n(p.newPhotos)} photos` + (p.failed > 0 ? ` · ${n(p.failed)} could not be fetched (tried again next time)` : ''));
   }
   if (job.status === 'running' && p.photosPerSecond !== null) {
     lines.push(`${p.photosPerSecond.toFixed(1)} photos/s over the last minute` + (p.etaSeconds !== null ? ` · about ${duration(p.etaSeconds)} left` : ''));
@@ -257,7 +257,7 @@ function analysingView(scan: ScanJob, job: AnalysisJob, nowMs: number, surface: 
   }
 }
 
-const ANALYSIS_PHASES = { model: 'Getting the AI model ready (once)', 'speed-check': 'Checking this computer’s speed', analysing: 'Analysing new photos' };
+const ANALYSIS_PHASES = { model: 'Getting the AI model ready (once)', 'speed-check': 'Checking this computer’s speed', analysing: 'Analysing photos' };
 const STEP_STATUS = { pending: 'Not started', running: 'In progress', stalled: 'Not responding', paused: 'Paused', failed: 'Stopped', complete: 'Complete', stale: 'Needs a refresh' };
 
 /** A running stage whose background page stopped responding: say so, and offer to start a new one. */
@@ -439,7 +439,7 @@ export function reviewPageView(input: {
     accountName: selected === null ? null : accountLabel(selected, emailOf(selected)),
     versionLabel: versionLabel(version, localBuild),
     feedback: feedbackView(version),
-    tabLabels: { scan: shown ? scanTabTitle(shown) : '1 · Scan', duplicates: '2 · Duplicates', search: 'Search', settings: 'Settings' },
+    tabLabels: { scan: shown ? scanTabTitle(shown) : '1 · Scan', duplicates: '2 · Duplicates', categories: 'Categories', search: 'Search', settings: 'Settings' },
     protectionText: selected === null || choices === undefined ? null : protectionText(choices),
     otherAccounts: jobs
       .filter((j): j is ScanJob => j.kind === 'library-scan' && j.account !== selected)

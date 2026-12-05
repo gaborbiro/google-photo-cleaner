@@ -5,6 +5,7 @@ import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { searchKey, searchViewerKey } from '../duplicates/keys';
 import { SORTS, type ExampleView, type SearchModel, type SearchTile } from '../search/searchModel';
 import { ProtectionLine } from '../ui/JobCard';
+import { ScrollFrame } from '../ui/scrollFrames';
 import { SizeButtons, tileSizeStyle, Toast, useFocusFeedback, usePinnedHeight, useWorkbenchKeys, Viewer } from '../ui/Workbench';
 import type { EmbeddingStats } from './embeddingStats';
 
@@ -97,7 +98,7 @@ export function Search({ model, stats, active, protectionText, openScan, openSet
   }, [model, view.more, view.less]);
 
   return (
-    <div className="search" hidden={!active} style={tileSizeStyle(view.tilePx)} onClick={(e) => {
+    <ScrollFrame className="search" active={active} style={tileSizeStyle(view.tilePx)} onClick={(e) => {
       const target = e.target as HTMLElement;
       if (!target.closest('.search-tile-image, button, a, input, select, textarea')) model.clearSelection();
     }}>
@@ -167,6 +168,6 @@ export function Search({ model, stats, active, protectionText, openScan, openSet
         <Viewer viewer={view.viewer} onContextPhoto={(mediaKey) => stats.pointAt(mediaKey)} onPrevious={() => model.viewerStep(-1)} onNext={() => model.viewerStep(1)} onToggle={() => model.viewerToggle()} onRotate={(d) => model.viewerRotate(d)} onClose={() => model.viewerClose()} />
       )}
       <Toast notice={view.notice} />
-    </div>
+    </ScrollFrame>
   );
 }

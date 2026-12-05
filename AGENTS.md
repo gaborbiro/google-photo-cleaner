@@ -44,8 +44,8 @@ page and confirm the new fixes or improvements are loaded.
 
 | Path | What |
 |---|---|
-| `extension/src/app/` | The extension. `background/` service worker, `engine/` hidden background page (scans and AI), `content/` + `page/` scripts in photos.google.com, `popup/`, `panel/` (Chrome's side panel beside Google Photos), `review/` (the review tab: Scan, Duplicates, Search, Settings) |
-| `extension/src/app/{scan,ai,duplicates,search,shared}` | The logic: models and stores. Screens only draw what these work out |
+| `extension/src/app/` | The extension. `background/` service worker, `engine/` hidden background page (scans and AI), `content/` + `page/` scripts in photos.google.com, `popup/`, `panel/` (Chrome's side panel beside Google Photos), `review/` (the review tab: Scan, Duplicates, Categories, Search, Settings) |
+| `extension/src/app/{scan,ai,duplicates,categories,search,shared}` | The logic: models and stores. Screens only draw what these work out |
 | `extension/test/` | The extension's tests (vitest, fake-indexeddb, fakes in `test/app/fakes.ts`) |
 | `extension/local-icons/` | The red icons of a local build (`npm run build`), so it can be told from the store version (`scripts/localBuild.mjs`) |
 | `extension/generated/` | Built from Kotlin by `npm run kotlin`. Git-ignored. Never edit |
@@ -103,7 +103,7 @@ tested in `commonTest`, and compiled for the extension. Don't reimplement them i
   upgrade or after the data was erased.
 
 **No logic in screens.** React components only draw. Texts, counts and states come from the models
-(`shared/jobView.ts`, `duplicates/reviewModel.ts`, `search/searchModel.ts`), which are tested.
+(`shared/jobView.ts`, `duplicates/reviewModel.ts`, `categories/categoriesModel.ts`, `search/searchModel.ts`), which are tested.
 
 **React effects must not return anything but a cleanup function.** Write `useEffect(() => { … })` with
 a block body. For example, newer Chrome returns a Promise from `window.scrollTo`, and an effect that

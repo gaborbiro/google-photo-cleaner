@@ -29,6 +29,8 @@ Thumbs.db
 /audit-vitest-baseline.json
 *.safetensors
 *.onnx
+# Except the face model the analysis runs (232 KB, MIT: extension/static-app/face/LICENSE-yunet.txt): every build needs it.
+!/extension/static-app/face/face_detection_yunet_2023mar.onnx
 .env
 
 # The clutter developer page's lab folder (docs/clutter-lab.md): contact sheets and scores of the library's photos.

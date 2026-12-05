@@ -1,7 +1,20 @@
 # The Categories tab: kinds of clutter for users
 
-Design agreed with the user on 2026-12-03/04, nothing built yet. It replaces the "chips in Search" plan in
+Design agreed with the user on 2026-12-03/04. It replaces the "chips in Search" plan in
 [cleanup-roadmap.md](cleanup-roadmap.md) (milestone 1, "In the product").
+
+**Status (2026-12-04): step 1 built**, on branch `claude/categories-tab-f713d90` (`extension/src/app/categories/`,
+`review/Categories.tsx`, `ui/VirtualGrid.tsx`), except:
+
+- Search still draws its own grid; only the Categories tab uses the virtualised one.
+- The categories are worked out on each visit to the tab (and again only when the analysed photos change), not
+  saved between visits.
+- A batch's history says how many were restored, not yet how many were no longer in Google's trash.
+
+**2026-12-05: the developer page's work shipped** (lab ship01, `exportList`): its list (Rooms and moving, the reworded
+and added descriptions) and settings, the face vote included, are the shipped ones, and
+`static-app/category-fingerprints.json` holds their descriptions' fingerprints. The page's list had all four forms in
+one check, "Form", which nothing recorded choosing; the user kept the two shipped checks (Screenshots, Quality).
 
 ## What it is for
 
@@ -72,7 +85,16 @@ open review page. Trashing works as usual.
 
 ## A category's review page
 
-One page per category or tag, inside the tab; Esc or Back returns to the list. It is Search's workbench (focus,
+One page per category or tag, inside the tab. Each page opened gets a tab of its own in a second row under the
+main tabs (the user, 2026-12-05): **All categories** first, then the open pages, each with a ×. A page keeps its
+selection, order and place while another shows; Esc (or All categories) returns to the list and leaves the page
+open; × closes it and shows the tab before it. Every tab of the review tab, and each tab of this second row, scrolls in a frame of its own and comes back as far
+down as it was left, whatever the others and the header did (the user, 2026-12-05; `ui/scrollFrames.tsx`). The page
+itself scrolls only as far as the header: scrolling down over a frame hides the header first, then moves the frame;
+scrolling up moves the frame to its top first, then the header comes back, as one gliding scroll without a stop
+between them (the wheel over a frame is handled by the page, not the browser). A new tab
+drops in and glows in the accent colour, and its page slides in, so the opening is seen; the row itself slides out
+from under the main tabs with the first page and back under them with the last. It is Search's workbench (focus,
 viewer, tile sizes, trash queue) on the category's photos:
 
 - **Every photo, nothing folded**, in a **virtualised grid**: only rows near the screen exist on the page,
@@ -177,7 +199,11 @@ One generic store for what users choose about photos, not a table per feature (o
 - The shipped list carries its descriptions' fingerprints, exported by the developer page with the list, so
   users never load the text model for categories. Matching every analysed photo against them takes seconds.
 - Results are saved and worked out again only when the analysis changes or an update ships a new list.
-- Shipped settings as in `STARTING_AXIS_SETTINGS` (trips, pooling, leads); the face vote stays off.
+- Shipped settings as in `STARTING_AXIS_SETTINGS` (trips, pooling, leads), the face vote on since 2026-12-05 (the
+  user: ship what the developer page was tuned with). The analysis looks for faces in every photo with the
+  developer page's face model and preview size (`ai/faceModel.ts`, 640 px), and keeps them (the `faces` store, boxes
+  and certainties only); a photo is sorted once its fingerprint and its faces are in. A library analysed before then
+  gets its faces at the next **Check for new photos**, without fingerprinting anything again.
 
 ## Built in this order
 
@@ -193,5 +219,5 @@ One generic store for what users choose about photos, not a table per feature (o
    Search sweeps ("Search: *parking tickets* · 40") and Duplicates (grouped per day), each with Restore.
 4. **Report this photo** and the lab's import.
 
-Manual checks for `docs/extension-manual-checks.md` once built: the virtualised grid's feel on a large library,
-restore read back from Google's trash, and the tabs updating each other.
+Manual checks: `docs/extension-manual-checks.md` section 5a (the virtualised grid's feel on a large library, the
+tabs updating each other) and 5b item 8 (restore read back from Google's trash).

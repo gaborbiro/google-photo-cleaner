@@ -71,6 +71,20 @@ function reducedMotion(): boolean {
   return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 }
 
+/** A movement to play once on an element. */
+export interface Motion {
+  keyframes: Keyframe[];
+  timing: KeyframeAnimationOptions;
+}
+
+/**
+ * [element] plays [motion] once, unless the system asks for less motion. Played from script rather than CSS, so
+ * it plays when something arrives and not again each time its tab is shown.
+ */
+export function enter(element: HTMLElement | null, motion: Motion): void {
+  if (element && !reducedMotion()) element.animate(motion.keyframes, motion.timing);
+}
+
 /**
  * A tile's response to focus: the photo the keys act on ([current]) is scrolled into view (A, which
  * outlines every photo, scrolls nothing), and every focus action bounces the outlined photos.
@@ -121,6 +135,8 @@ export interface ViewerProps {
     mediaKey: string; imageUrl: string | null; loading: boolean; statusText: string | null; infoText: string; selectionText: string; tone: string; link: string;
     rotationDeg: number; sideways: boolean; rotationText: string | null;
     toggleText?: string;
+    /** More about the photo (the Categories tab: its closest match); none when null. */
+    detailText?: string | null;
   };
   onPrevious: () => void;
   onNext: () => void;
@@ -143,6 +159,7 @@ export function Viewer({ viewer, onPrevious, onNext, onToggle, onRotate, onClose
       <div className="viewer-info">
         <span className="mono">{viewer.infoText}</span>
         <strong className={`tone-text-${viewer.tone}`}>{viewer.selectionText}</strong>
+        {viewer.detailText && <span>{viewer.detailText}</span>}
         {viewer.statusText && <span className="muted">{viewer.statusText}</span>}
         {viewer.rotationText && <span className="muted">{viewer.rotationText}</span>}
       </div>

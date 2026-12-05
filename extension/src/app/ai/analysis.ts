@@ -1,7 +1,8 @@
 // The AI analysis of one account's library. Reads the library again page by page (newest first, so preview links are
 // fresh and recent photos are ready first), and for every photo not analysed yet fetches its
-// 512 px preview, measures its quality, fingerprints it and saves both. Photos already analysed
-// are skipped, so running again resumes. The first run starts with a speed check that chooses
+// 512 px preview, measures its quality, fingerprints it and saves both, and looks for faces in its 640 px preview
+// (ai/faceModel.ts, as the developer page does) and saves those. Photos already analysed are skipped, so running
+// again resumes; photos analysed before faces were looked for (2026-12-05) get their faces only. The first run starts with a speed check that chooses
 // the detail for this library.
 
 import type { IndexedDbInventoryStore } from '../scan/inventoryStore';
@@ -15,6 +16,7 @@ import type { IndexedDbAnalysisStore } from './analysisStore';
 import { chooseDetail, FALLBACK_DETAIL, modelKey, PREFERRED_DETAIL, PREVIEW_SIZE_PX, SPEED_CHECK_PHOTOS, type Detail } from './model';
 import { measureQuality, type RgbaImage } from './quality';
 import { SpeedMeter, type PhotoTiming } from './speed';
+import { FACE_INPUT, FACE_MODEL, type Face } from './faces';
 
 export interface Embedder {
   /** Downloads (first time) and prepares the model; [onProgress] gets 0–1. */
@@ -23,16 +25,21 @@ export interface Embedder {
   embed(image: RgbaImage, detail: Detail): Promise<Float32Array>;
 }
 
+/** Looks for faces in a decoded preview ([FACE_INPUT] px); the analysis's own is ai/faceModel.ts. */
+export interface FaceFinder {
+  find(image: RgbaImage): Promise<Face[]>;
+}
+
 export interface AnalysisProgress {
   stage: 'model' | 'speed-check' | 'analysing' | null;
   /** While the model downloads, 0–100. */
   modelPercent: number | null;
-  /** Photos in the library scan, and how many of them have a fingerprint. */
+  /** Photos in the library scan, and how many of them are analysed (a fingerprint, and faces looked for). */
   photos: number;
   analysed: number;
-  /** Photos without a fingerprint when this run started (all of them the first time); null until known. */
+  /** Photos not analysed when this run started (all of them the first time); null until known. */
   newPhotos: number | null;
-  /** Of those, fingerprinted so far this run. */
+  /** Of those, analysed so far this run. */
   newAnalysed: number;
   /** Photos whose preview couldn't be fetched or read this run; tried again next run. */
   failed: number;
@@ -72,6 +79,7 @@ export interface AnalysisDeps {
   inventory: IndexedDbInventoryStore;
   store: IndexedDbAnalysisStore;
   embedder: Embedder;
+  faces: FaceFinder;
   decode: (preview: Preview) => Promise<RgbaImage>;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
@@ -137,7 +145,10 @@ class AnalysisSession {
   private readonly sleep: (ms: number) => Promise<void>;
   private progress: AnalysisProgress = NO_ANALYSIS;
   private photoKeys = new Set<string>();
+  /** Photos with a fingerprint, with their faces looked for, and with both. */
   private analysed = new Set<string>();
+  private faced = new Set<string>();
+  private done = new Set<string>();
   private speed: SpeedMeter | null = null;
   private lastEmitMs = 0;
   private readonly stats: AnalysisStats;
@@ -168,20 +179,22 @@ class AnalysisSession {
     }
     try {
       let settings = await this.deps.store.settings(account);
+      this.faced = intersect(await this.deps.store.facedKeys(FACE_MODEL, account), this.photoKeys);
       if (settings) {
-        this.analysed = intersect(await this.deps.store.analysedKeys(settings.modelKey, this.deps.account), this.photoKeys);
-        this.usageTotal = Math.max(this.deps.newPhotosThisJob ?? 0, this.photoKeys.size - this.analysed.size);
+        await this.readAnalysed(settings.modelKey);
+        this.usageTotal = Math.max(this.deps.newPhotosThisJob ?? 0, this.photoKeys.size - this.done.size);
         // Nothing new since the last run: no model to start, no library to read again.
-        if (this.analysed.size === this.photoKeys.size) {
+        if (this.done.size === this.photoKeys.size) {
           emitUsage({ name: 'analysis_started', params: { work_kind: 'no_work' } }, `${this.usageKey}:started`);
-          this.stats.begin(this.photoKeys.size, this.analysed.size, settings.detail, settings.measuredPhotosPerSecond);
+          this.stats.begin(this.photoKeys.size, this.done.size, settings.detail, settings.measuredPhotosPerSecond);
           this.progress = { ...this.progress, detail: settings.detail, newPhotos: 0 };
           await this.emit(true);
           emitUsage({ name: 'analysis_finished', params: { result: 'no_work', duration_bucket: 'under_10s' } }, `${this.usageKey}:finished`);
           return { kind: 'completed' };
         }
         emitUsage({ name: 'analysis_started', params: { work_kind: 'new_work' } }, `${this.usageKey}:started`);
-        await this.loadModel();
+        // Faces alone (a library analysed before faces were looked for) need no AI model.
+        if (this.analysed.size < this.photoKeys.size) await this.loadModel();
       } else {
         emitUsage({ name: 'analysis_started', params: { work_kind: 'new_work' } }, `${this.usageKey}:started`);
         await this.loadModel();
@@ -189,10 +202,10 @@ class AnalysisSession {
         settings = await this.speedCheck();
         this.stats.add('speedCheckMs', this.now() - checking);
       }
-      this.analysed = intersect(await this.deps.store.analysedKeys(settings.modelKey, this.deps.account), this.photoKeys);
-      this.stats.begin(this.photoKeys.size, this.analysed.size, settings.detail, settings.measuredPhotosPerSecond);
+      await this.readAnalysed(settings.modelKey);
+      this.stats.begin(this.photoKeys.size, this.done.size, settings.detail, settings.measuredPhotosPerSecond);
       // (New photos found since the job started can make what is left larger than its total: then that counts.)
-      const left = this.photoKeys.size - this.analysed.size;
+      const left = this.photoKeys.size - this.done.size;
       const total = Math.max(this.deps.newPhotosThisJob ?? 0, left);
       this.progress = { ...this.progress, detail: settings.detail, stage: 'analysing', newPhotos: total, newAnalysed: total - left };
       this.speed = new SpeedMeter(this.now());
@@ -211,6 +224,12 @@ class AnalysisSession {
       }
       throw e;
     }
+  }
+
+  /** The photos with a fingerprint made with [modelKey], and with both that and their faces. */
+  private async readAnalysed(modelKey: string): Promise<void> {
+    this.analysed = intersect(await this.deps.store.analysedKeys(modelKey, this.deps.account), this.photoKeys);
+    this.done = intersect(this.analysed, this.faced);
   }
 
   private async loadModel(): Promise<void> {
@@ -278,18 +297,24 @@ class AnalysisSession {
     const settings = { account: this.deps.account, detail, modelKey: modelKey(detail), measuredPhotosPerSecond: rate, chosenAtMs: this.now() };
     await this.deps.store.saveSettings(settings);
     if (detail === PREFERRED_DETAIL) {
-      for (const f of fingerprints) await this.save(f.photo, f.image, f.vector, settings.modelKey);
+      for (const f of fingerprints) {
+        await this.save(f.photo, f.image, f.vector, settings.modelKey);
+        // Its faces too, so the speed check's photos are analysed in full; a preview that fails leaves them to the analysis proper.
+        if (this.faced.has(f.photo.mediaKey)) continue;
+        const faces = await this.fetchImage(f.photo, FACE_INPUT);
+        if (faces) await this.saveFaces(f.photo, await this.deps.faces.find(faces));
+      }
     }
     this.progress = { ...this.progress, speedCheckText: speedCheckText(rate, this.photoKeys.size, detail) };
     return settings;
   }
 
   /**
-   * Reads the library newest first and fingerprints every photo without one. New photos are
-   * usually the newest, so reading stops as soon as none is left to do.
+   * Reads the library newest first, fingerprints every photo without one and looks for faces in every photo not
+   * looked at yet. New photos are usually the newest, so reading stops as soon as none is left to do.
    */
   private async analyseLibrary(detail: Detail, key: string): Promise<void> {
-    const pending = new Set([...this.photoKeys].filter((k) => !this.analysed.has(k)));
+    const pending = new Set([...this.photoKeys].filter((k) => !this.done.has(k)));
     let token: string | null = null;
     let lastPhotoMs = 0;
     let lastEnd: number | null = null;
@@ -306,10 +331,10 @@ class AnalysisSession {
       let failedHere = 0;
       const photos = page.entries.filter((p) => this.photoKeys.has(p.mediaKey));
       await this.deps.store.savePhotoInfo(photos.map((p) => ({ account: this.deps.account, mediaKey: p.mediaKey, uploadedAtMs: p.uploadedAtMs, width: p.width, height: p.height })));
-      const todo = photos.filter((p) => !this.analysed.has(p.mediaKey));
+      const todo = photos.filter((p) => !this.done.has(p.mediaKey));
       // Previews download a few photos ahead while the graphics card works on the current one.
       const ahead = this.deps.prefetch ?? 4;
-      const fetches: Promise<RgbaImage | null>[] = todo.slice(0, ahead).map((p) => this.prefetch(p));
+      const fetches: Promise<Previews | null>[] = todo.slice(0, ahead).map((p) => this.prefetch(p));
       for (let i = 0; i < todo.length; i++) {
         await this.stopIfAsked();
         const paceStart = this.now();
@@ -322,9 +347,9 @@ class AnalysisSession {
         const next = todo[i + ahead];
         if (next) fetches.push(this.prefetch(next));
         const previewStart = this.now();
-        const image = await fetches[i]!;
+        const images = await fetches[i]!;
         pending.delete(todo[i]!.mediaKey);
-        if (image === null) {
+        if (images === null) {
           this.stats.previewFailed();
           this.progress = { ...this.progress, failed: this.progress.failed + 1 };
           failedHere++;
@@ -346,9 +371,11 @@ class AnalysisSession {
         reread = false;
         if (this.progress.waiting === WAITING_FOR_NETWORK_TEXT) this.progress = { ...this.progress, waiting: null };
         const aiStart = this.now();
-        const vector = await this.deps.embedder.embed(image, detail);
+        const vector = images.print ? await this.deps.embedder.embed(images.print, detail) : null;
+        const faces = images.faces ? await this.deps.faces.find(images.faces) : null;
         const saveStart = this.now();
-        await this.save(todo[i]!, image, vector, key);
+        if (images.print && vector) await this.save(todo[i]!, images.print, vector, key);
+        if (faces) await this.saveFaces(todo[i]!, faces);
         const end = this.now();
         lastPhotoMs = saveStart - aiStart;
         this.progress = { ...this.progress, newAnalysed: this.progress.newAnalysed + 1 };
@@ -365,17 +392,33 @@ class AnalysisSession {
   private async save(photo: LibraryPhoto, image: RgbaImage, vector: Float32Array, key: string): Promise<void> {
     await this.deps.store.saveEmbedding({ modelKey: key, mediaKey: photo.mediaKey, account: this.deps.account, vector, quality: measureQuality(image), createdAtMs: this.now() });
     this.analysed.add(photo.mediaKey);
+    if (this.faced.has(photo.mediaKey)) this.done.add(photo.mediaKey);
   }
 
-  /** Starts fetching ahead; a failure surfaces when the photo's turn comes, not as an unhandled error before. */
-  private prefetch(photo: LibraryPhoto): Promise<RgbaImage | null> {
-    const fetching = this.fetchImage(photo);
+  private async saveFaces(photo: LibraryPhoto, faces: Face[]): Promise<void> {
+    await this.deps.store.saveFaces({ account: this.deps.account, model: FACE_MODEL, mediaKey: photo.mediaKey, faces });
+    this.faced.add(photo.mediaKey);
+    if (this.analysed.has(photo.mediaKey)) this.done.add(photo.mediaKey);
+  }
+
+  /**
+   * Starts fetching ahead the previews [photo] still needs: for its fingerprint, for its faces, or both. A failure
+   * surfaces when the photo's turn comes, not as an unhandled error before; null when one can't be had right now.
+   */
+  private prefetch(photo: LibraryPhoto): Promise<Previews | null> {
+    const fetching = (async (): Promise<Previews | null> => {
+      const print = this.analysed.has(photo.mediaKey) ? null : await this.fetchImage(photo, PREVIEW_SIZE_PX);
+      if (print === null && !this.analysed.has(photo.mediaKey)) return null;
+      const faces = this.faced.has(photo.mediaKey) ? null : await this.fetchImage(photo, FACE_INPUT);
+      if (faces === null && !this.faced.has(photo.mediaKey)) return null;
+      return { print, faces };
+    })();
     fetching.catch(() => {});
     return fetching;
   }
 
-  /** A preview as pixels, or null when this photo's preview can't be had right now (counted as failed). */
-  private async fetchImage(photo: LibraryPhoto): Promise<RgbaImage | null> {
+  /** A preview as pixels, [sizePx] on its longer side, or null when this photo's preview can't be had right now (counted as failed). */
+  private async fetchImage(photo: LibraryPhoto, sizePx: number = PREVIEW_SIZE_PX): Promise<RgbaImage | null> {
     if (!photo.thumbUrl) return null;
     let rateLimits = 0;
     let waited = 0;
@@ -383,7 +426,7 @@ class AnalysisSession {
     for (;;) {
       let preview: Preview;
       try {
-        preview = await this.deps.source.preview(photo.thumbUrl, PREVIEW_SIZE_PX);
+        preview = await this.deps.source.preview(photo.thumbUrl, sizePx);
       } catch (e) {
         if (!(e instanceof SourceError)) throw e; // a bug, not this photo's fault: stops the run with its reason
         switch (e.kind) {
@@ -472,16 +515,16 @@ class AnalysisSession {
     this.lastEmitMs = now;
     const recent = this.speed?.recent(now) ?? null;
     const rate = recent?.photosPerSecond ?? null;
-    const remaining = this.photoKeys.size - this.analysed.size;
+    const remaining = this.photoKeys.size - this.done.size;
     this.progress = {
       ...this.progress,
-      analysed: this.analysed.size,
+      analysed: this.done.size,
       photosPerSecond: rate,
       etaSeconds: rate && remaining > 0 ? Math.round(remaining / rate) : null,
       perPhotoMs: recent?.perPhoto ?? null,
     };
     await this.deps.onProgress(this.progress);
-    const done = this.usageTotal - (this.photoKeys.size - this.analysed.size);
+    const done = this.usageTotal - (this.photoKeys.size - this.done.size);
     if (this.usageTotal > 0 && done > 0) {
       for (const [label, reached] of [['first', true], ['25', done / this.usageTotal >= .25], ['50', done / this.usageTotal >= .5], ['75', done / this.usageTotal >= .75]] as const) {
         if (reached && !this.milestones.has(label)) {
@@ -491,6 +534,12 @@ class AnalysisSession {
       }
     }
   }
+}
+
+/** The previews a photo still needs: for its fingerprint ([PREVIEW_SIZE_PX]) and for its faces ([FACE_INPUT]); null when it has that already. */
+interface Previews {
+  print: RgbaImage | null;
+  faces: RgbaImage | null;
 }
 
 function intersect(a: Set<string>, b: Set<string>): Set<string> {

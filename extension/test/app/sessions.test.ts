@@ -7,9 +7,14 @@ import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as usage from '../../src/app/shared/usageClient';
 import { modelKey } from '../../src/app/ai/model';
+import { FACE_MODEL } from '../../src/app/ai/faces';
 import { duplicateMoments, duplicatesStores, refreshReviewSummary, reviewDeps, trashQueueDeps, trashQueuePass } from '../../src/app/duplicates/session';
 import { processTrashQueue } from '../../src/app/duplicates/trash';
 import { searchDeps, searchStores } from '../../src/app/search/session';
+import type { PlaceInfo } from '../../src/app/categories/categoriesModel';
+import { IndexedDbChoicesStore } from '../../src/app/categories/choices';
+import { categoriesDeps, type CategoriesStores } from '../../src/app/categories/session';
+import { AXIS_LIST, STARTING_AXIS_SETTINGS } from '../../src/app/search/clutterAxes';
 import { ALL_PROTECTED } from '../../src/app/shared/preferences';
 import { fakeDedupKey, fakeItem, FakeGoogle, FakePhotos, NOW, scan } from './fakes';
 
@@ -34,10 +39,12 @@ async function library() {
   const degrees = [0, 2, 4, 60, 120, 180];
   for (const [i, d] of degrees.entries()) {
     await search.analysis.saveEmbedding({ modelKey: modelKey(140), mediaKey: `lib-${i}`, account: 'account-a', vector: at(d), quality, createdAtMs: NOW });
+    await search.analysis.saveFaces({ account: 'account-a', model: FACE_MODEL, mediaKey: `lib-${i}`, faces: [] });
   }
   const now = () => NOW;
   const wake = () => {};
   return {
+    factory,
     source,
     search: searchDeps('account-a', search, now, wake),
     review: reviewDeps('account-a', duplicates, now, wake),
@@ -89,6 +96,78 @@ describe('Search sweeps: checked again just before anything is queued', () => {
     await expect(dayLater.sweep(['lib-3'])).rejects.toThrow(/more than a day old/);
     expect(await stores.review.activeDecisions('account-a')).toEqual([]);
     expect(await searchDeps('account-a', stores, () => NOW).loadLibrary()).toMatchObject({ blocked: null, scanOutOfDate: false });
+  });
+});
+
+describe('the Categories tab trashes a batch: checked again just before anything is queued', () => {
+  const RECEIPTS: PlaceInfo = { id: 'receipts', label: 'Receipts and invoices', about: 'Receipts.', kind: 'clutter' };
+  /** The Categories tab on [library]'s database, with a list of two categories (sorting isn't used here). */
+  const categoriesOf = (stores: CategoriesStores, now = () => NOW, wake = () => {}) => categoriesDeps('account-a', stores, {
+    list: { categories: AXIS_LIST.categories.filter((c) => c.id === 'receipts' || c.id === 'people'), exceptions: [] },
+    settings: STARTING_AXIS_SETTINGS.raw,
+    fingerprints: async () => new Map(),
+  }, now, wake);
+  async function withCategories() {
+    const lib = await library();
+    const stores: CategoriesStores = { ...lib.stores, choices: new IndexedDbChoicesStore(lib.factory) };
+    return { ...lib, categoryStores: stores, categories: categoriesOf(stores) };
+  }
+
+  it('queues the selection as one batch of the category, named as it was then, and wakes the queue', async () => {
+    const lib = await withCategories();
+    let woken = 0;
+    const categories = categoriesOf(lib.categoryStores, () => NOW, () => woken++);
+    const result = await categories.trash(RECEIPTS, ['lib-4', 'lib-3']);
+    expect(result).toMatchObject({ queued: ['lib-4', 'lib-3'], leftOut: [], decisionId: expect.any(Number) });
+    expect(woken).toBe(1);
+    expect(await lib.stores.review.activeDecisions('account-a')).toMatchObject([
+      { groupId: `category:receipts:${NOW}`, kind: 'APPROVED', items: [{ mediaKey: 'lib-3', dedupKey: fakeDedupKey(3) }, { mediaKey: 'lib-4', dedupKey: fakeDedupKey(4) }] },
+    ]);
+    expect(await categories.batches()).toEqual([
+      { decisionId: result.decisionId, place: 'receipts', label: 'Receipts and invoices', photos: 2, atMs: NOW, undone: false, restoring: 0, restored: 0 },
+    ]);
+    expect((await categories.loadLibrary()).photos.get('lib-3')).toMatchObject({ approved: true });
+  });
+
+  it('a protected photo is never queued: favourites, and one favourited since the categories were shown', async () => {
+    const { categories, stores, source, rescan } = await withCategories();
+    expect((await categories.loadLibrary()).photos.get('lib-0')).toMatchObject({ status: 'protected', protectedBy: ['FAVOURITE'] });
+    expect((await categories.loadLibrary()).photos.get('lib-3')).toMatchObject({ status: 'trashable' });
+    source.library[3] = fakeItem(3, { isFavourite: true });
+    source.favourites = [source.library[0]!, source.library[3]!];
+    await rescan();
+    expect(await categories.trash(RECEIPTS, ['lib-0', 'lib-3', 'lib-4', 'lib-99'])).toMatchObject({ queued: ['lib-4'], leftOut: ['lib-0', 'lib-3', 'lib-99'] });
+    expect(await stores.review.activeDecisions('account-a')).toMatchObject([{ items: [{ mediaKey: 'lib-4' }], members: ['lib-4'] }]);
+    // Nothing left: nothing recorded.
+    expect(await categories.trash(RECEIPTS, ['lib-0', 'lib-4'])).toEqual({ queued: [], leftOut: ['lib-0', 'lib-4'], decisionId: null });
+    expect(await stores.review.activeDecisions('account-a')).toHaveLength(1);
+  });
+
+  it('with favourite protection off, a favourite can go, and the tab knows what protection would have kept it', async () => {
+    const { categories, stores } = await withCategories();
+    await stores.preferences.setProtection('account-a', NO_FAVOURITES);
+    expect((await categories.loadLibrary()).photos.get('lib-0')).toMatchObject({ status: 'trashable', unprotected: ['FAVOURITE'] });
+    expect(await categories.trash(RECEIPTS, ['lib-0'])).toMatchObject({ queued: ['lib-0'], leftOut: [] });
+  });
+
+  it('refuses when the scan is out of date; nothing is recorded', async () => {
+    const { categoryStores, stores } = await withCategories();
+    const dayLater = categoriesOf(categoryStores, () => NOW + 25 * 60 * 60 * 1000);
+    expect(await dayLater.loadLibrary()).toMatchObject({ blocked: null, scanOutOfDate: true });
+    await expect(dayLater.trash(RECEIPTS, ['lib-3'])).rejects.toThrow(/more than a day old/);
+    expect(await stores.review.activeDecisions('account-a')).toEqual([]);
+  });
+
+  it('undo or restore by batch: only that batch, and the queue brings its photos back', async () => {
+    const { categories, queuePass, google } = await withCategories();
+    const first = (await categories.trash(RECEIPTS, ['lib-3'])).decisionId!;
+    await queuePass();
+    await categories.trash(RECEIPTS, ['lib-4']);
+    expect(await categories.undoBatch(first)).toBe(true);
+    expect(await categories.undoBatch(first)).toBe(false);
+    await queuePass();
+    expect([...google.trash]).toEqual([fakeDedupKey(4)]);
+    expect((await categories.batches()).map((b) => [b.photos, b.undone, b.restored])).toEqual([[1, false, 0], [1, true, 1]]);
   });
 });
 

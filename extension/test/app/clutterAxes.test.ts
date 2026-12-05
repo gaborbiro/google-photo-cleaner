@@ -44,7 +44,7 @@ import {
   type ScoredAxis,
 } from '../../src/app/search/clutterAxes';
 import { STARTING_TRIP_SETTINGS } from '../../src/app/search/trips';
-import { FACE_VOTE_OFF } from '../../src/app/search/clutterFaces';
+import { FACE_VOTE_OFF, faceVoteProblem } from '../../src/app/search/clutterFaces';
 import { addAxisCategory, draftOf, draftProblems, exceptionChanges, exceptionProblems, listChanges, listOf, draftChecks, draftSections, isShipped, readAxisList, saveAxisList, setAxis, setCheck, setVerdict, verdictChoices, verdictsFor } from '../../src/app/search/clutterEdits';
 
 const v = (...xs: number[]) => Float32Array.from(xs);
@@ -157,7 +157,10 @@ describe('clutter by subject and setting', () => {
     expect(productsCount.justMissed.map((p) => p.mediaKey)).toEqual(['close']);
     expect(counts.keepers.find((c) => c.category.id === 'people')!.trashable.map((p) => p.mediaKey)).toEqual(['selfie']);
     expect(counts.keepers.find((c) => c.category.id === 'museums')!.trashable.map((p) => p.mediaKey)).toEqual(['chair in a museum']);
-    expect(counts.totals).toBe('Clutter 2 (40%) · kept 2 (40%) · neither 1 (20%)');
+    // Neither clutter nor kept: in a neutral category that counts (the close call's shop), or hard to say.
+    expect(counts.totals).toBe('Clutter 2 (40%) · kept 2 (40%) · neutral 1 (20%) · hard to say 0 (0%)');
+    const unclear = matchAxes('unclear', v(0.5, 0.3, 0.3, 0.5, 0.4, 0.49, 0.49), scored, free(scored), settings);
+    expect(countAxes([unclear], categories, [], photos, settings).totals).toBe('Clutter 0 (0%) · kept 0 (0%) · neutral 0 (0%) · hard to say 1 (100%)');
     // Pairs of the subject and setting that count, most photos first.
     expect(pairRows(matches, categories, []).map((r) => [r.subject, r.setting, r.verdict, r.count])).toEqual([
       ['Products', 'Shops', 'clutter', 2],
@@ -325,7 +328,7 @@ describe('clutter by subject and setting', () => {
     // 2026-11-26: Accidental shots a form in a Quality check against Intended photos; Architecture and interiors added.
     // 2026-11-27: Documents in a museum no longer an exception (a cuneiform tablet is an exhibit).
     // A check's categories counted by their check, not as "forms" (2026-11-30).
-    expect(axisListSummary(AXIS_LIST)).toBe('34 subjects, 14 settings and 2 checks (4 categories), 39 exceptions');
+    expect(axisListSummary(AXIS_LIST)).toBe('35 subjects, 14 settings and 2 checks (4 categories), 39 exceptions');
     // Each exception names a clutter subject and a keep setting of the list.
     const byId = new Map(AXIS_LIST.categories.map((c) => [c.id, c]));
     expect(AXIS_LIST.exceptions.every((e) => byId.get(e.subject)?.axis === 'subject' && byId.get(e.setting)?.axis === 'setting' && byId.get(e.setting)?.verdict === 'keep')).toBe(true);
@@ -334,15 +337,18 @@ describe('clutter by subject and setting', () => {
     const twice = { categories: [{ ...AXIS_LIST.categories[0]!, descriptions: ['a', 'b'] }, { ...AXIS_LIST.categories[1]!, descriptions: ['b', 'c'] }], exceptions: [] };
     expect(axisDescriptionCount(twice)).toBe(3);
     // The forms in one section per check: Screenshots, then Quality.
-    expect(axisSections(AXIS_LIST.categories).map((s) => [s.axis, s.categories.length])).toEqual([['subject', 34], ['setting', 14], ['form', 2], ['form', 2]]);
+    expect(axisSections(AXIS_LIST.categories).map((s) => [s.axis, s.categories.length])).toEqual([['subject', 35], ['setting', 14], ['form', 2], ['form', 2]]);
     const named = (id: string) => AXIS_LIST.categories.find((c) => c.id === id)!;
     // Screenshots are a form, against Not a screenshot: as a setting they won wherever no place fitted.
     expect([named('screenshots').axis, named('screenshots').verdict, named('photos').label]).toEqual(['form', 'clutter', 'Not a screenshot']);
     // Photos of screens are in the check since 2026-12-02 (lab ss2), not a subject of their own.
     expect(AXIS_LIST.categories.some((c) => c.id === 'screens')).toBe(false);
-    // Flat viewings and moving is in My stuff since 2026-12-03 (lab fv8), and gone from the settings too.
+    // Flat viewings and moving was in My stuff from 2026-12-03 (lab fv8), gone from the settings too; since 2026-12-05
+    // (the developer page's list, lab ship01) its rooms and boxes are Rooms and moving, out of My stuff again.
     expect(AXIS_LIST.categories.some((c) => c.id === 'viewings')).toBe(false);
-    expect(named('homeitems').descriptions).toEqual(expect.arrayContaining(['an empty room in a flat to rent', 'cardboard boxes packed for moving house']));
+    const moving = ['furniture in a room', 'an empty room in a flat to rent', 'cardboard boxes packed for moving house'];
+    expect(named('rooms').descriptions).toEqual(expect.arrayContaining(moving));
+    expect(named('homeitems').descriptions.filter((d) => moving.includes(d))).toEqual([]);
     expect(JSON.stringify(STARTING_AXIS_SETTINGS)).not.toContain('viewings');
     // Only the smartwatch's stayed: computer and TV screens are photos of screens, labelled by what they show.
     expect(named('screenshots').descriptions).toContain('a photo of a smartwatch screen');
@@ -492,7 +498,7 @@ describe('form: screenshots, decided on their own', () => {
     expect(counts.forms.map((c) => [c.category.id, c.trashable.map((p) => p.mediaKey)])).toEqual([['screenshots', ['chat', 'selfie shot']]]);
     expect(counts.clutter.find((c) => c.category.id === 'products')!.trashable.map((p) => p.mediaKey)).toEqual(['chat']);
     expect(counts.clutter.map((c) => c.category.id)).not.toContain('screenshots');
-    expect(counts.totals).toBe('Clutter 1 (33%) · kept 2 (67%) · neither 0 (0%) · and clutter in a check 2 (67%)');
+    expect(counts.totals).toBe('Clutter 1 (33%) · kept 2 (67%) · neutral 0 (0%) · hard to say 0 (0%) · and clutter in a check 2 (67%)');
   });
 
   it('buffs Not a screenshot to leave a photo out of Screenshots, and Stay brings it back; effects say which side', () => {
@@ -541,7 +547,7 @@ describe('checks: each a competition of its own', () => {
     // Counted in each, offered once in the totals.
     const counts = countAxes([both], list, [], new Map([['p', trashable]]), settings);
     expect(counts.forms.map((c) => [c.category.id, c.trashable.length])).toEqual([['screenshots', 1], ['accidental', 1]]);
-    expect(counts.totals).toBe('Clutter 0 (0%) · kept 1 (100%) · neither 0 (0%) · and clutter in a check 1 (100%)');
+    expect(counts.totals).toBe('Clutter 0 (0%) · kept 1 (100%) · neutral 0 (0%) · hard to say 0 (0%) · and clutter in a check 1 (100%)');
     // Its outcome lines: the checks' results apart by dots, since a result has commas of its own ("…, too close").
     expect(axisBreakdown(v(0.3, 0.3, 0.7, 0.6, 0.7, 0.6), scored, free(scored), settings, [], 2).lines).toEqual(['People keeps', 'Screenshots check: Screenshots is clutter · Poor quality check: Accidental shots is clutter']);
     // The breakdown has a side per check.
@@ -847,7 +853,9 @@ describe("the page's saved settings, one set per scoring", () => {
     const vote = { weight: 1.5, fullAt: 0.06, minCertainty: 0.9, minSize: 0.02, maxCut: 0.2, minFacing: 0.4, notAgainst: ['repairs'] };
     const saved = (raw: unknown, evened: unknown = FACE_VOTE_OFF) => JSON.stringify({ scoring: 'raw', settings: { raw: { ...STARTING_AXIS_SETTINGS.raw, faces: raw }, evened: { ...STARTING_AXIS_SETTINGS.evened, faces: evened } } });
     expect(readAxisTuning(saved(vote), list).tuning.settings.raw.faces).toEqual(vote);
-    expect(STARTING_AXIS_SETTINGS.raw.faces).toEqual(FACE_VOTE_OFF);
+    // Shipped on since 2026-12-05 (the developer page's, lab ship01): the Categories tab sorts with the faces the analysis finds.
+    expect(STARTING_AXIS_SETTINGS.raw.faces.weight).toBeGreaterThan(0);
+    expect(faceVoteProblem(STARTING_AXIS_SETTINGS.raw.faces)).toBeNull();
     expect(FACE_VOTE_OFF.weight).toBe(0);
     const before = JSON.parse(saved(vote)) as { settings: { raw: Record<string, unknown> } };
     delete before.settings.raw.faces;

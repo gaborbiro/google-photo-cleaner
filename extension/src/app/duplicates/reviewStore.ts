@@ -130,10 +130,36 @@ export class IndexedDbReviewStore {
    * restoring. Returns the decision as it was, or null when there is nothing to undo.
    */
   async undoLast(account: string, atMs: number): Promise<StoredDecision | null> {
+    return this.undo(account, atMs, (active) => active.sort((a, b) => b.id - a.id)[0]);
+  }
+
+  /**
+   * Undoes decision [decisionId], whichever it is (a batch's Undo or Restore in the Categories tab): as [undoLast]
+   * does the newest. Null when it is no longer active (undone already) or isn't [account]'s.
+   */
+  async undoDecision(account: string, decisionId: number, atMs: number): Promise<StoredDecision | null> {
+    return this.undo(account, atMs, (active) => active.find((d) => d.id === decisionId));
+  }
+
+  /** Every decision of [account] whose group id starts with [prefix], undone ones too, newest first, with its jobs' states counted. */
+  async batches(account: string, prefix: string): Promise<{ decision: StoredDecision; states: Partial<Record<TrashJobState, number>> }[]> {
+    const tx = await this.tx([STORES.decisions, STORES.trashJobs], 'readonly');
+    const decisions = (await request(tx.objectStore(STORES.decisions).index('account').getAll(account) as IDBRequest<StoredDecision[]>))
+      .filter((d) => d.groupId.startsWith(prefix))
+      .sort((a, b) => b.id - a.id);
+    const jobs = tx.objectStore(STORES.trashJobs).index('decisionId');
+    return Promise.all(decisions.map(async (decision) => {
+      const states: Partial<Record<TrashJobState, number>> = {};
+      for (const job of await request(jobs.getAll(decision.id) as IDBRequest<TrashJob[]>)) states[job.state] = (states[job.state] ?? 0) + 1;
+      return { decision, states };
+    }));
+  }
+
+  private async undo(account: string, atMs: number, pick: (active: StoredDecision[]) => StoredDecision | undefined): Promise<StoredDecision | null> {
     const tx = await this.tx([STORES.decisions, STORES.trashJobs], 'readwrite');
     const decisions = tx.objectStore(STORES.decisions);
     const all = await request(decisions.index('account').getAll(account) as IDBRequest<StoredDecision[]>);
-    const latest = all.filter((d) => d.undoneAtMs === null).sort((a, b) => b.id - a.id)[0];
+    const latest = pick(all.filter((d) => d.undoneAtMs === null));
     if (!latest) return null;
     decisions.put({ ...latest, undoneAtMs: atMs });
     const jobs = tx.objectStore(STORES.trashJobs);

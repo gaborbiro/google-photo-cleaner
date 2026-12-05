@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { apart, axisBreakdown, kindOf, PLAIN_AXIS_SETTINGS, STARTING_AXIS_TUNING, type AxisCategory, type Axis, type ScoredAxis, type Verdict } from '../../src/app/search/clutterAxes';
+import { apart, AXIS_LIST, axisBreakdown, kindOf, PLAIN_AXIS_SETTINGS, STARTING_AXIS_TUNING, type AxisCategory, type Axis, type ScoredAxis, type Verdict } from '../../src/app/search/clutterAxes';
 import {
   addAxisCategory,
   addDescription,
@@ -20,6 +20,7 @@ import {
   setVerdict,
   setNeedsFace,
   settingsForList,
+  shippedDifferences,
   tuningEdits,
   weightEdits,
   weightLabel,
@@ -258,5 +259,47 @@ describe('the Settings card, saved before it counts', () => {
     const applied = withCardSettings(meanwhile, draft);
     expect(applied.settings.raw).toEqual({ ...raw, pooling: 0.05, margins: { products: 0.005 }, descriptionWeights: { 'a price tag': 0.01 } });
     expect(tuningEdits(meanwhile, applied)).toEqual([`Raw scores: pooling 0.05 (was ${raw.pooling === 0 ? 'off' : raw.pooling})`]);
+  });
+});
+
+describe('how the page differs from what ships (before an export ships it)', () => {
+  const shipped = AXIS_LIST;
+  const tuning = STARTING_AXIS_TUNING;
+  const raw = tuning.settings.raw;
+
+  it('nothing when the page has what ships', () => {
+    expect(shippedDifferences(shipped, tuning)).toEqual([]);
+  });
+
+  it('the list: a check renamed, a description reworded, a category added, the order changed', () => {
+    const categories = shipped.categories.map((c) =>
+      c.id === 'screenshots' ? { ...c, check: 'Form' } : c.id === 'people' ? { ...c, descriptions: c.descriptions.map((d) => (d === 'a selfie' ? 'a selfie at arm’s length' : d)) } : c);
+    const added: AxisCategory = { id: 'tools', label: 'Tools', kind: 'clutter', axis: 'subject', verdict: 'clutter', descriptions: ['a spanner'] };
+    const lines = shippedDifferences({ ...shipped, categories: [categories[1]!, categories[0]!, ...categories.slice(2), added] }, tuning);
+    expect(lines).toEqual(expect.arrayContaining([
+      'Screenshots is now in the Form check',
+      'Added “a selfie at arm’s length” to People',
+      'Removed “a selfie” from People',
+      'Added subject Tools (clutter)',
+      'Added “a spanner” to Tools',
+      'The categories are in another order',
+    ]));
+  });
+
+  it('the settings: the face vote, pooling, a weight and a lead, in the scoring they are in', () => {
+    const lines = shippedDifferences(shipped, {
+      ...tuning,
+      settings: {
+        ...tuning.settings,
+        raw: { ...raw, faces: { ...raw.faces, weight: 0 }, poolKeepers: !raw.poolKeepers, categoryWeights: { ...raw.categoryWeights, rooms: 0.03 }, margins: { ...raw.margins, rooms: 0.05 } },
+        evened: { ...tuning.settings.evened, pooling: 0 },
+      },
+    });
+    expect(lines.some((l) => l.startsWith('Raw scores: face vote '))).toBe(true);
+    expect(lines.some((l) => l.startsWith('Raw scores: pooling keepers close behind '))).toBe(true);
+    expect(lines).toContain('Evened out: pooling off (was 0.3)');
+    expect(lines).toContain('Raw scores: Rooms and moving weight +0.0300 (was +0.0180)');
+    expect(lines).toContain('Raw scores: Rooms and moving minimum lead 0.05 (was 0.04)');
+    expect(lines).toHaveLength(5);
   });
 });

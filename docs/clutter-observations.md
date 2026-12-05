@@ -127,7 +127,7 @@ built yet. Newest last.
     "an audience at a talk or show", and that for backs of heads (your call, 2026-11-29), not for faces. Its other
     24 are all there, and no other keeper lost any. The face vote only adds a vote, so a face it misses leaves People
     where it was before faces came. Making People need a face was tried and dropped (lab fg, sp, tz). The shipped
-    settings have the face vote off; the page has it on.
+    settings had the face vote off and the page had it on; since 2026-12-05 it ships on (lab ship01).
 
 15. **Keepers stopping Screenshots, and Screen photos in the check (lab ss1–ss3, 2026-12-01).** Measured against
     all labels (yours and the agent's, 3,329 clutter), nothing applied:

@@ -1,8 +1,21 @@
 // Optional usage statistics. Only this closed vocabulary may leave the computer.
 import type { Job } from './job';
 
-const surfaces = ['popup', 'panel', 'review', 'scan', 'duplicates', 'search', 'settings'] as const;
-const features = ['scan', 'analysis', 'duplicates', 'search', 'trash', 'engine'] as const;
+const surfaces = ['popup', 'panel', 'review', 'scan', 'duplicates', 'categories', 'search', 'settings'] as const;
+const features = ['scan', 'analysis', 'duplicates', 'categories', 'search', 'trash', 'engine'] as const;
+const sources = ['duplicates', 'search', 'categories'] as const;
+/**
+ * The ids of the categories and tags the Categories tab shows (search/clutterAxes.ts' AXIS_LIST without its
+ * counter-forms, and Hard to say): our own words, never the user's. test/app/categories.test.ts checks they are what
+ * the tab shows, so a list change must change them too.
+ */
+export const CATEGORY_IDS = [
+  'receipts', 'documents', 'cards', 'whiteboards', 'notes', 'parking', 'signs', 'menus', 'tickets', 'products', 'homeitems', 'rooms', 'groceries', 'parcels',
+  'codes', 'readings', 'repairs', 'memes', 'people', 'children', 'celebrations', 'animals', 'journeys', 'views', 'landmarks', 'hobbies', 'memories',
+  'food', 'plants', 'vehicles', 'clothes', 'health', 'medical', 'buildings', 'custom-architecture-and-interiors', 'carparks', 'shops', 'eating',
+  'transport', 'travel', 'heritage', 'nature', 'occasions', 'adventures', 'home', 'streets', 'work', 'hospitals', 'closeup', 'screenshots',
+  'accidental', 'hard-to-say',
+] as const;
 const reasons = ['unknown', 'user', 'photos_closed', 'signed_out', 'google_changed', 'network', 'rate_limit', 'model', 'storage', 'stale_scan', 'unfinished_scan', 'not_scanned', 'protection', 'gentle', 'launch'] as const;
 const durations = ['under_10s', '10s_1m', '1m_5m', '5m_30m', '30m_2h', '2h_8h', '8h_plus', 'unknown'] as const;
 const schema = {
@@ -26,9 +39,23 @@ const schema = {
   search_results: { search_kind: ['text', 'like', 'examples'], state: ['usable', 'empty', 'blocked'], duration_bucket: durations },
   search_selected: {},
   trash_confirmation: { action: ['shown', 'cancelled'] },
-  trash_approved: { source: ['duplicates', 'search'] },
-  trash_result: { source: ['duplicates', 'search'], result: ['confirmed', 'failed', 'uncertain', 'blocked', 'cancelled', 'restored'] },
-  undo_used: { source: ['duplicates', 'search'] },
+  trash_approved: { source: sources },
+  trash_result: { source: sources, result: ['confirmed', 'failed', 'uncertain', 'blocked', 'cancelled', 'restored'] },
+  undo_used: { source: sources },
+  /**
+   * A category's or tag's review page was closed (its tab's ×; docs/categories-tab.md, "Feedback to the developer"): its size, how
+   * many were set aside on this visit and where they sat in the Best order (the top tenth, the least sure tenth, or
+   * between), whether any were trashed, and how the "least sure" question was answered.
+   */
+  category_reviewed: {
+    category: CATEGORY_IDS,
+    verdict: ['clutter', 'keep', 'neutral', 'tag'],
+    size_bucket: ['1_19', '20_99', '100_999', '1000_plus'],
+    set_aside: ['none', '1', '2_9', '10_plus'],
+    set_aside_place: ['none', 'top', 'middle', 'least_sure', 'mixed'],
+    trashed: ['none', 'some'],
+    least_sure_question: ['not_asked', 'show_them', 'trash_anyway', 'cancelled'],
+  },
   job_paused: { feature: features, reason: reasons, actor: ['user', 'automatic'] },
   job_resumed: { feature: features, actor: ['user', 'automatic'] },
   feature_failed: { feature: features, reason: reasons },

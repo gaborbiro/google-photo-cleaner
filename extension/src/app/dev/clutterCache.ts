@@ -4,7 +4,7 @@
 // (a photo added, removed or analysed again). Kept in a database of the page's own; only numbers. Since version 2
 // (2026-11-29), also the faces found in each photo (ai/faces.ts), for the face vote.
 
-import { MODEL_DTYPE, MODEL_ID, MODEL_REVISION } from '../ai/model';
+import { TEXT_MODEL } from '../categories/fingerprints';
 import { FACE_MODEL, type Face } from '../ai/faces';
 
 export const CACHE_DB = 'dev-clutter-cache';
@@ -15,8 +15,8 @@ const SAVED_AT = 'savedAt';
 const FACES = 'faces';
 /** Lists of scores kept: the page's own and an edit's or a lab request's, the oldest dropped first. */
 export const SCORES_KEPT = 3;
-/** How the description fingerprints were made: they are only used with the same model. */
-export const TEXT_MODEL = `${MODEL_ID}@${MODEL_REVISION}/${MODEL_DTYPE}`;
+/** How the description fingerprints were made (shared with the shipped ones): they are only used with the same model. */
+export { TEXT_MODEL };
 
 /** Every photo's raw score for every description, one row of [width] per photo in [photoKeys]' order, and how the descriptions overlap. */
 export interface CachedScores {

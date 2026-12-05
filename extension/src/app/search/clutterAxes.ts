@@ -151,11 +151,13 @@ export const AXIS_LIST: AxisList = {
       'a single object on a table, photographed to show someone', 'an almost empty bottle or packet around the home', 'an item laid out to be sold online',
       'a charger, cable or battery pack around the home', 'a household product photographed at home', 'a tool on a workbench', 'tools laid out for a repair',
       // No "a bookshelf full of books" (2026-11-26): it took bookshops and libraries.
-      'furniture in a room', 'kitchen appliances around the home', 'household items around the home',
-      // Flat viewings and moving, a category of its own until 2026-12-03 (lab fv8): rooms photographed to compare
-      // flats or to show the state of a place when moving, and the boxes of a move. It couldn't be told from
-      // "furniture in a room" and its edge failed; here it costs 2 of 302 random clutter photos and the edge passes.
-      'an empty room in a flat to rent', 'an empty kitchen at a flat viewing', 'cardboard boxes packed for moving house', 'an empty wardrobe or cupboard', 'a bare room with no furniture',
+      'kitchen appliances around the home', 'household items around the home',
+    ]),
+    // Rooms and moving (2026-12-05, the developer page's list, lab ship01): rooms photographed to compare flats or to
+    // show the state of a place when moving, and the boxes of a move, a category of their own again (in My stuff
+    // 2026-12-03 to 12-05, lab fv8), with "furniture in a room"; its own lead and weight in the settings.
+    subject('rooms', 'Rooms and moving', 'clutter', [
+      'furniture in a room', 'an empty room in a flat to rent', 'an empty kitchen at a flat viewing', 'cardboard boxes packed for moving house', 'an empty wardrobe or cupboard', 'a bare room with no furniture',
     ]),
     // Food to buy or use up (labels, lab r21): what's in the fridge, an ingredients list, a use-by date, groceries
     // just bought; meals stay in Food and drink, which most people keep. No wrong among 43 offered in 561 labels.
@@ -182,14 +184,14 @@ export const AXIS_LIST: AxisList = {
     // No "an audience at a talk or show" (2026-11-29, backs of heads; the user's call). Not needing a face (lab fg, sp,
     // tz: 15 keepers offered became 50–56; people seen from behind, looking down or at a laptop lost People).
     subject('people', 'People', 'keep', [
-      'a portrait of a person', 'a group of people smiling', 'a selfie', 'people at a party', 'a couple together', 'a family photo', 'friends together', 'photo of a person holding a phone',
+      'a portrait of a person', 'a group of people smiling', 'a selfie', 'people at a party', 'a couple together', 'a family photo', 'photo of friends together', 'photo of a person holding a phone',
       'a mirror selfie', 'grandparents with their grandchildren', 'people sharing a meal', 'people dancing', 'a pregnant belly',
       'a person on stairs or in a hallway', 'a person standing in a room at home', 'a person holding up a picture or poster',
       // 2026-11-23 (lab e03): people at a meal or a café went to Food and drink and Things to buy; a person on a
       // train or posing by a car went to Transport and Vehicles.
       'a person eating or drinking', 'a selfie with a drink or food', 'friends at a table in a cafe or restaurant', 'a person sitting alone at a cafe table',
       'a person sitting on a train or bus', 'a person posing next to a car',
-      'friends working together', 'a person working',
+      'photo of friends working together', 'a person working',
       // 2026-11-27 (lab tn01–tn05, against both labellers): a school reunion's classroom went to Whiteboards, a selfie
       // in front of a shop and a funny hat in a shop to Products. Not "people relaxing in a living room" or "a person
       // cooking in a kitchen": they kept 45 unlabelled rooms, mostly flat viewings.
@@ -250,18 +252,20 @@ export const AXIS_LIST: AxisList = {
     subject('buildings', 'Buildings and shop fronts', 'neutral', ['the front of a building', 'a station or airport hall', 'a shop front']),
     // Striking interiors (2026-11-26, docs/clutter-rules.md): a museum's hall, a converted warehouse, a stylish bar.
     // Not offices, coworking spaces or shopping centres. (Its id is the page's, which labels and weights name.)
-    subject('custom-architecture-and-interiors', 'Architecture and interiors', 'keep', ['a converted factory or warehouse venue', 'a striking venue', 'a cosy café interior', 'a stylish bar']),
+    subject('custom-architecture-and-interiors', 'Architecture and interiors', 'keep', ['a converted factory or warehouse venue', 'a striking venue', 'a cosy cafe interior', 'a stylish bar']),
     setting('carparks', 'Car parks', 'clutter', ['a car park', 'a multi-storey car park', 'an underground car park']),
     setting('shops', 'Shops', 'neutral', ['a supermarket aisle', 'inside a shop', 'a shopping centre', 'a street market']),
-    setting('eating', 'Restaurants, cafés and bars', 'neutral', ['a cafe', 'inside a restaurant', 'a bar or pub']),
+    setting('eating', 'Restaurants, cafes and bars', 'neutral', ['a cafe', 'inside a restaurant', 'a bar or pub']),
     // Neutral: tickets, boarding passes, timetables and warning lights are photographed here. Selfies and window views are kept by their subject.
     setting('transport', 'Transport and stations', 'neutral', ['inside a car', 'inside a train', 'inside an airplane cabin', 'an airport terminal', 'a train station platform', 'a bus stop']),
-    setting('travel', 'Holidays and hotels', 'keep', ['a hotel room', 'a holiday resort', 'a cruise ship']),
+    setting('travel', 'Holidays and hotels', 'keep', ['a hotel room', 'a holiday resort', 'a cruise ship', 'a hostel dormitory with bunk beds']),
     // The stone wall: old walls went to "a damaged wall". The cloister: a cloister corridor nearly went to Accidental shots.
     setting('heritage', 'Museums and historic places', 'keep', [
       'a museum room', 'an ancient building, ruin or stone wall', 'an art gallery', 'inside a cathedral or church', 'a temple, mosque or synagogue', 'a castle or palace', 'a historic old town', 'a cloister or monastery courtyard',
       // 2026-11-27: a forge's tools and a museum ship's pipes went to Things to buy and Things to fix.
       'an old workshop or forge in a museum', "a ship's engine room in a museum",
+      // 2026-12-05 (the developer page's list, lab ship01).
+      'the inside of an old warship', "a ship's galley in a museum", 'a grand historic room with antique furniture and chandeliers',
     ]),
     setting('nature', 'Nature', 'keep', ['a beach', 'mountains', 'a forest', 'a lake', 'a garden', 'a river or waterfall', 'the open sea', 'countryside and farmland', 'deep snow in winter', 'a desert', 'a park with trees']),
     setting('occasions', 'Occasions', 'keep', ['a wedding', 'a Christmas celebration', 'a family dinner', 'a graduation', 'a funeral', 'a baby shower', 'a christening or baptism', 'a religious festival']),
@@ -481,8 +485,10 @@ export const STARTING_AXIS_SETTINGS: Record<Scoring, AxisSettings> = {
       signs: 0.035, repairs: 0.035, parcels: 0.035,
       // Accidental shots, a form since 2026-11-26, needs a clear lead over Intended photos.
       accidental: 0.03,
+      // Rooms and moving (2026-12-05, the developer page, lab ship01).
+      rooms: 0.04,
     },
-    categoryWeights: { products: 0.02, homeitems: 0.015, memes: 0.005 },
+    categoryWeights: { products: 0.02, homeitems: 0.018, memes: 0.005, rooms: 0.018 },
     descriptionWeights: { 'a page of printed text': 0.0034, 'a child playing': 0.0335 },
     pooling: 0.02,
     pooledVotes: POOLED,
@@ -490,14 +496,17 @@ export const STARTING_AXIS_SETTINGS: Record<Scoring, AxisSettings> = {
     // On (2026-12-02, lab pa01, observation 6): the lead is over the strongest other verdict, not all of them together.
     // Random labels unchanged, 51 more clutter photos, 2 more keepers offered; the user found the moves good.
     poolApart: true,
-    poolKeepers: true,
+    // Off (2026-12-05, the developer page, lab ship01): a keeper close behind is judged by its best description alone.
+    poolKeepers: false,
     // Off (2026-11-28, the user's trial on the page): a keeper close behind kept photos the clutter category was
     // right about, and the categories they left were wrong for them anyway. Only a keeper that leads keeps.
     keepersCloseBehind: false,
     trips: STARTING_TRIP_SETTINGS,
     tripRules: STARTING_TRIP_RULES.raw,
     removed: [],
-    faces: FACE_VOTE_OFF,
+    // On (2026-12-05, the developer page, lab ship01): a face the face model finds votes for People. The Categories tab
+    // finds faces as the developer page does (ai/faceModel.ts), so it sorts as the page does.
+    faces: { weight: 1.5, fullAt: 0.01, minCertainty: 0.75, minSize: 0.01, maxCut: 0.3, minFacing: 0, notAgainst: ['cards', 'memes', 'documents', 'whiteboards'] },
     checkStoppers: {},
   },
   // Not in use (raw is): as left on the developer page (2026-11-26), for whoever tries evened-out scores next.
@@ -539,11 +548,29 @@ export function apart(width: number): Overlap {
  */
 export function descriptionOverlap(rows: Float32Array[]): Overlap {
   if (rows.length < 2) throw new Error('Measuring how descriptions overlap needs at least two photos');
-  const width = rows[0]!.length;
-  const sum = new Float64Array(width);
-  const products = new Float64Array(width * width);
-  const centred = new Float64Array(width);
-  for (const row of rows) {
+  const sums = new OverlapSums(rows[0]!.length);
+  for (const row of rows) sums.add(row);
+  return sums.overlap();
+}
+
+/**
+ * [descriptionOverlap] a row at a time, for a caller that measures a large library in chunks and lets the page draw
+ * between them (the Categories tab, 2026-12-04).
+ */
+export class OverlapSums {
+  private readonly sum: Float64Array;
+  private readonly products: Float64Array;
+  private readonly centred: Float64Array;
+  private count = 0;
+
+  constructor(private readonly width: number) {
+    this.sum = new Float64Array(width);
+    this.products = new Float64Array(width * width);
+    this.centred = new Float64Array(width);
+  }
+
+  add(row: Float32Array): void {
+    const { width, sum, products, centred } = this;
     if (row.length !== width) throw new Error(`Photos were scored against different descriptions (${row.length} and ${width})`);
     let average = 0;
     for (let i = 0; i < width; i++) average += row[i]!;
@@ -557,21 +584,26 @@ export function descriptionOverlap(rows: Float32Array[]): Overlap {
       const base = a * width;
       for (let b = a; b < width; b++) products[base + b]! += ca * centred[b]!;
     }
+    this.count++;
   }
-  const count = rows.length;
-  const values = new Float32Array(width * width);
-  const spread = (i: number) => Math.sqrt(Math.max(0, products[i * width + i]! / count - (sum[i]! / count) ** 2));
-  for (let a = 0; a < width; a++) {
-    values[a * width + a] = 1;
-    for (let b = a + 1; b < width; b++) {
-      const covariance = products[a * width + b]! / count - (sum[a]! / count) * (sum[b]! / count);
-      const s = spread(a) * spread(b);
-      const r = s > 0 ? Math.max(0, Math.min(1, covariance / s)) : 0;
-      values[a * width + b] = r;
-      values[b * width + a] = r;
+
+  overlap(): Overlap {
+    const { width, sum, products, count } = this;
+    if (count < 2) throw new Error('Measuring how descriptions overlap needs at least two photos');
+    const values = new Float32Array(width * width);
+    const spread = (i: number) => Math.sqrt(Math.max(0, products[i * width + i]! / count - (sum[i]! / count) ** 2));
+    for (let a = 0; a < width; a++) {
+      values[a * width + a] = 1;
+      for (let b = a + 1; b < width; b++) {
+        const covariance = products[a * width + b]! / count - (sum[a]! / count) * (sum[b]! / count);
+        const s = spread(a) * spread(b);
+        const r = s > 0 ? Math.max(0, Math.min(1, covariance / s)) : 0;
+        values[a * width + b] = r;
+        values[b * width + a] = r;
+      }
     }
+    return { width, values };
   }
-  return { width, values };
 }
 
 /** A vote smaller than this is left out of a pool: more than 4.6 poolings behind the best. */
@@ -858,19 +890,27 @@ export interface AxisCounts {
   forms: CategoryCount[];
   /** Keep categories, each with the photos it keeps, largest first. */
   keepers: CategoryCount[];
-  /** "Clutter 3,600 (21%) · kept 9,915 (57%) · neither 3,771 (22%)". */
+  /** "Clutter 3,600 (21%) · kept 9,915 (57%) · neutral 2,148 (12%) · hard to say 1,623 (9%)". */
   totals: string;
   photos: number;
 }
 
 /**
+ * Where a photo that is neither clutter nor kept belongs (the Categories tab's "One photo, one category"): its best
+ * neutral category that counts, the subject's before the setting's. Null: Hard to say.
+ */
+export function neutralPick(match: AxisMatch, categories: readonly AxisCategory[]): AxisPick | null {
+  return [match.subject, match.setting].find((p) => p.counts && categories[p.best]!.verdict === 'neutral') ?? null;
+}
+
+/**
  * Each photo counted once: for the clutter category that makes it clutter, or the keep category that
- * keeps it. [CategoryCount.justMissed] of a clutter category: photos it is the best of its axis for but
+ * keeps it; the rest as neutral (in a neutral category that counts) or hard to say. [CategoryCount.justMissed] of a clutter category: photos it is the best of its axis for but
  * too close to count, which would be clutter there if it counted, largest lead first.
  */
 export function countAxes(matches: AxisMatch[], categories: readonly AxisCategory[], exceptions: readonly PairException[], photos: Map<string, ClutterPhoto>, settings: AxisSettings): AxisCounts {
   const counts = categories.map((category): CategoryCount => ({ category, trashable: [], protectedOrUnknown: 0, approved: 0, closeCalls: 0, justMissed: [] }));
-  let [clutter, kept, neither, screenshots] = [0, 0, 0, 0];
+  let [clutter, kept, neutral, hard, screenshots] = [0, 0, 0, 0, 0];
   for (const m of matches) {
     const outcome = axisOutcome(m, categories, exceptions);
     const photo = photos.get(m.mediaKey);
@@ -899,7 +939,8 @@ export function countAxes(matches: AxisMatch[], categories: readonly AxisCategor
     }
     if (checked) screenshots++;
     if (outcome.verdict === 'none' || outcome.category === null) {
-      neither++;
+      if (neutralPick(m, categories)) neutral++;
+      else hard++;
       continue;
     }
     if (outcome.verdict === 'clutter') clutter++;
@@ -925,7 +966,7 @@ export function countAxes(matches: AxisMatch[], categories: readonly AxisCategor
     clutter: counts.filter((c) => (c.category as AxisCategory).verdict === 'clutter' && (c.category as AxisCategory).axis !== 'form').sort(bySize),
     forms: counts.filter((c) => (c.category as AxisCategory).verdict === 'clutter' && (c.category as AxisCategory).axis === 'form').sort(bySize),
     keepers: counts.filter((c) => (c.category as AxisCategory).verdict === 'keep' && (c.category as AxisCategory).axis !== 'form').sort(bySize),
-    totals: `Clutter ${n(clutter)}${share(clutter)} · kept ${n(kept)}${share(kept)} · neither ${n(neither)}${share(neither)}${categories.some((c) => c.axis === 'form') ? ` · and clutter in a check ${n(screenshots)}${share(screenshots)}` : ''}`,
+    totals: `Clutter ${n(clutter)}${share(clutter)} · kept ${n(kept)}${share(kept)} · neutral ${n(neutral)}${share(neutral)} · hard to say ${n(hard)}${share(hard)}${categories.some((c) => c.axis === 'form') ? ` · and clutter in a check ${n(screenshots)}${share(screenshots)}` : ''}`,
     photos: matches.length,
   };
 }

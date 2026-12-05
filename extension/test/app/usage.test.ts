@@ -229,6 +229,19 @@ describe('privacy vocabulary and view', () => {
     expect(anyScanFinished([scan])).toBe(true);
   });
 
+  it('a category review says only buckets and our own ids; a category not in the list, or a user\'s word, is refused', () => {
+    const reviewed = {
+      category: 'receipts', verdict: 'clutter', size_bucket: '100_999', set_aside: '2_9', set_aside_place: 'least_sure', trashed: 'some', least_sure_question: 'show_them',
+    };
+    expect(checkedUsage({ name: 'category_reviewed', params: reviewed })).not.toBeNull();
+    expect(checkedUsage({ name: 'category_reviewed', params: { ...reviewed, category: 'hard-to-say', verdict: 'neutral' } })).not.toBeNull();
+    expect(checkedUsage({ name: 'category_reviewed', params: { ...reviewed, category: 'my holiday' } })).toBeNull();
+    expect(checkedUsage({ name: 'category_reviewed', params: { ...reviewed, category: 'photos' } })).toBeNull(); // Not a screenshot never shows
+    expect(checkedUsage({ name: 'category_reviewed', params: { ...reviewed, set_aside: '3' } })).toBeNull();
+    expect(checkedUsage({ name: 'trash_approved', params: { source: 'categories' } })).not.toBeNull();
+    expect(checkedUsage({ name: 'surface_view', params: { surface: 'categories' } })).not.toBeNull();
+  });
+
   it('counts a setup as new when reporting began before it, so a later yes still tells new from existing', () => {
     expect(setupStateOf([], null)).toBe('new');
     expect(setupStateOf([100, 50], 40)).toBe('new');

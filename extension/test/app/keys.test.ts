@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gridKey, HELD_STEP_MS, HeldArrow, HOLD_DELAY_MS, repeatsWhenHeld, searchKey, searchViewerKey, viewerKey, type KeyPress } from '../../src/app/duplicates/keys';
+import { categoryListKey, categoryReviewKey, gridKey, HELD_STEP_MS, HeldArrow, HOLD_DELAY_MS, repeatsWhenHeld, searchKey, searchViewerKey, viewerKey, type KeyPress } from '../../src/app/duplicates/keys';
 
 const press = (key: string, opts: Partial<KeyPress> = {}): KeyPress => ({ key, repeat: false, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, inTextField: false, ...opts });
 
@@ -112,5 +112,27 @@ describe('Duplicates keys', () => {
     expect(searchKey(press('Backspace'))).toEqual({ kind: 'ignore' });
     expect(gridKey(press('h'))).toEqual({ kind: 'ignore' });
     expect(viewerKey(press('h'))).toEqual({ kind: 'swallow' });
+  });
+});
+
+describe('Categories keys', () => {
+  it('the list: ↑ ↓ between folds, Enter or → opens one, ← closes it, R reviews it', () => {
+    expect(['ArrowUp', 'ArrowDown', 'Enter', 'ArrowRight', 'ArrowLeft', 'r', 'R'].map((k) => categoryListKey(press(k)))).toEqual(
+      ['up', 'down', 'open', 'open', 'close', 'review', 'review'].map((action) => ({ kind: 'act', action })),
+    );
+    expect(categoryListKey(press('d'))).toEqual({ kind: 'ignore' });
+    expect(categoryListKey(press('ArrowDown', { repeat: true }))).toEqual({ kind: 'swallow' }); // held arrows slide at our pace
+    expect(categoryListKey(press('r', { ctrlKey: true }))).toEqual({ kind: 'ignore' }); // reloading the page
+  });
+
+  it('a review page: D trash, H set aside, A all, Space the outlined photo, Enter, Esc, Home, End, arrows, − and +; no Z', () => {
+    const keys = ['d', 'h', 'a', ' ', 'Enter', 'Escape', 'Home', 'End', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', '-', '+'];
+    expect(keys.map((k) => categoryReviewKey(press(k)))).toEqual(
+      ['approve', 'setAside', 'selectAll', 'toggle', 'enter', 'back', 'first', 'last', 'left', 'right', 'up', 'down', 'smaller', 'larger'].map((action) => ({ kind: 'act', action })),
+    );
+    expect(categoryReviewKey(press('z'))).toEqual({ kind: 'ignore' });
+    expect(categoryReviewKey(press('d', { repeat: true }))).toEqual({ kind: 'swallow' });
+    // Typing in the Like box: the letters are the description's.
+    for (const k of ['d', 'h', 'a', ' ']) expect(categoryReviewKey(press(k, { inTextField: true }))).toEqual({ kind: 'ignore' });
   });
 });

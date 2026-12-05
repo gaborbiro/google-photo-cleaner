@@ -19,6 +19,9 @@ vi.mock('../../src/app/ai/embedder', () => ({
   TransformersEmbedder: class {},
   decodePreview: async () => { throw new Error('not used'); },
 }));
+vi.mock('../../src/app/ai/faceModel', () => ({
+  findFacesInPixels: async () => { throw new Error('not used'); },
+}));
 
 /** What Chrome gives an offscreen document: runtime messaging. Reaching for anything else fails, as in Chrome. */
 const MESSAGING = new Set(['id', 'getURL', 'sendMessage', 'onMessage', 'connect', 'onConnect']);

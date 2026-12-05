@@ -225,7 +225,8 @@ describe("a category's photos on the page", () => {
     expect(categorySamples(count, 3).riskiest.map((p) => p.mediaKey)).toEqual(['e', 'd']);
     expect(categorySamples(count, 5).riskiest).toEqual([]);
     expect(countLine(count)).toBe('Parking spots · 5 (3 close calls not counted)');
-    expect(countLine({ ...count, protectedOrUnknown: 2, approved: 1, closeCalls: 0 })).toBe('Parking spots · 5 (2 protected or unknown, 1 already in the trash queue)');
+    // Led by the photos as the Categories tab counts them: the trashable and the protected or unknown; the trash queue's apart.
+    expect(countLine({ ...count, protectedOrUnknown: 2, approved: 1, closeCalls: 0 })).toBe('Parking spots · 7 (5 trashable, 2 protected or unknown, 1 already in the trash queue)');
   });
 
   it('captions a photo with its score and lead, never rounding a lead up to the minimum', () => {

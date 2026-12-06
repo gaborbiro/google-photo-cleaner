@@ -16,6 +16,14 @@ Compare similar photos side by side, see why a keeper is recommended, and work t
 
 ![Duplicate review showing a recommended keeper, similarity scores and reasons for suggesting other shots for the trash](docs/screenshots/duplicates.png)
 
+### Clear clutter by category
+
+Photo Cleaner sorts your library into kinds of photos that are rarely worth keeping, such as receipts, screenshots and meter readings. Each category shows its surest matches first and its least sure ones last, so you can check them before trashing it in one go.
+
+![The Clutter tab listing categories such as My stuff and Documents and forms, with Meters and warning lights open to show its surest and least sure photos](docs/screenshots/clutter.png)
+
+![A category's review page with every trashable photo selected, and buttons to trash them or mark a photo as not belonging](docs/screenshots/clutter-category.png)
+
 ### Search in your own words
 
 Search for descriptions such as "landscape photos", then refine the results with **More like selected** and **Less like selected**.
@@ -25,6 +33,7 @@ Search for descriptions such as "landscape photos", then refine the results with
 ## What it does
 
 - **Find near-duplicates:** group bursts, retakes and similar shots, with recommendations based on resolution and quality.
+- **Clear clutter by category:** receipts, screenshots, meter readings, accidental shots and more, each reviewed from its least sure edge and restorable as a batch.
 - **Search and sweep:** find unwanted photos by description, refine the matches and review a selection before trashing it.
 - **Protect important photos:** favourites, photos in albums and archived photos are protected by default; each protection can be changed. Photos whose status is uncertain are never offered.
 - **Keep scans running in the background:** the toolbar popup, Google Photos panel and review tab share saved progress.

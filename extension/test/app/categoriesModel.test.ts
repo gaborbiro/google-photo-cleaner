@@ -470,6 +470,18 @@ describe('order and moving around', () => {
     expect(view().page).toMatchObject({ likeOpen: false, sort: 'oldest', likeText: '', likeStatus: null, focusIndex: 0 });
     expect(order()).toEqual(['f-0', 'f-1', 'f-2', 'f-3']);
 
+    // Esc closes the box first, even with the cursor out of it after Enter; the next Esc shows the list.
+    model.openLike();
+    model.setLikeText('a big bowl');
+    model.sortLike();
+    await settle();
+    expect(view().page).toMatchObject({ likeOpen: true, sort: 'like' });
+    model.back();
+    expect(view().page).toMatchObject({ likeOpen: false, sort: 'oldest' });
+    model.back();
+    expect(view().page).toBeNull();
+    model.openReview('food');
+
     // Enter on an empty box closes it too; opened and closed without sorting, the order stays as it was.
     model.setSort('least');
     model.openLike();

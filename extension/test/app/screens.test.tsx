@@ -1279,6 +1279,14 @@ describe('the Categories tab', () => {
     bar().querySelector<HTMLButtonElement>('button[aria-label="Sort by words"]')!.click();
     await vi.waitFor(() => expect(likeBox()).not.toBeNull());
     expect(likeBox()!.value).toBe(''); // closed, it was emptied
+    // With the cursor out of the box too (after Enter, or a click elsewhere), Esc closes the box, not the page.
+    likeBox()!.blur();
+    press('Escape');
+    await vi.waitFor(() => expect(likeBox()).toBeNull());
+    await shows(root, 'Esc · All categories');
+
+    bar().querySelector<HTMLButtonElement>('button[aria-label="Sort by words"]')!.click();
+    await vi.waitFor(() => expect(likeBox()).not.toBeNull());
     bar().querySelector<HTMLButtonElement>('button[aria-label="Close the Like box"]')!.click();
     await vi.waitFor(() => expect(likeBox()).toBeNull());
     expect(order()).not.toBeNull();

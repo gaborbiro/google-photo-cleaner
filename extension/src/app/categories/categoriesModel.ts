@@ -730,9 +730,13 @@ export class CategoriesModel {
     this.publish();
   }
 
-  /** Esc on a page: cancels the question if one is asked, or else shows the list. */
+  /**
+   * Esc on a page: cancels the question if one is asked, or else closes the Like box if it is open (the user,
+   * 2026-12-05: Esc ends the word sort first, even with the cursor out of the box), or else shows the list.
+   */
   back(): void {
     if (this.page?.confirming) return this.cancel();
+    if (this.page?.likeOpen) return this.closeLike();
     this.showList();
   }
 

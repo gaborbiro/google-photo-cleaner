@@ -107,7 +107,7 @@ function ReviewPage({ page, model, active, protectionText, openSettings, tilePx,
   return (
     <div className="category-page">
       <section className="collapsing category-head">
-        <button tabIndex={-1} onClick={() => model.back()}><kbd>Esc</kbd> · All categories</button>
+        <button tabIndex={-1} onClick={() => model.showList()}><kbd>Esc</kbd> · All categories</button>
         <h2>{page.title}</h2>
         <p className="muted">{page.about}</p>
         {page.kindNote && <p className="muted">{page.kindNote}</p>}

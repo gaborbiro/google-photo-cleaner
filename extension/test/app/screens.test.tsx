@@ -1428,7 +1428,7 @@ describe('the Categories tab', () => {
     await shows(root, '3 photos · 2 selected · 1 protected');
 
     press('d');
-    await shows(root, 'Trash 2 photos from Receipts? They stay in Google Photos’ trash for 60 days');
+    await shows(root, 'Trash 2 photos from Receipts? They stay in Google Photos’ trash for 30 days');
     press('Escape');
     await vi.waitFor(() => expect(root.textContent).not.toContain('Trash 2 photos'));
     expect(await decisions()).toEqual([]);

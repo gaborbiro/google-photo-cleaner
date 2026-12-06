@@ -23,7 +23,7 @@ The list ships to every user. Tuning it on one library must not make it fit only
 ## When a category is done
 
 Perfect isn't the goal: the user sees every suggestion before it is trashed, the riskiest a short scroll
-away, can take a photo out with one tap, and trashed photos stay in Google Photos' trash for 60 days.
+away, can take a photo out with one tap, and trashed photos stay in Google Photos' trash for 30 days.
 
 What counts as clutter, and the measures the whole list is held to (precision and recall on random
 photos), are in [clutter-rules.md](clutter-rules.md).

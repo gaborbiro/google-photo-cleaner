@@ -150,7 +150,7 @@ ask (would it be fine to offer it for the trash?).
 
 D opens a confirm. Each line shows only when it applies:
 
-1. *"Trash 920 photos from Products? They stay in Google Photos' trash for 60 days, and you can restore them
+1. *"Trash 920 photos from Products? They stay in Google Photos' trash for 30 days, and you can restore them
    from here."*
 2. If the least sure were never on screen: *"You haven't looked at the least sure ones yet."* with **[Show
    them]** (jumps to the end) and **[Trash anyway]**.
@@ -163,7 +163,7 @@ same code as Search's Z).
 
 ## Trash history and restoring
 
-Every trashing is a batch with its own **Restore**, for 60 days, until Google empties its trash; later batches
+Every trashing is a batch with its own **Restore**, for 30 days, until Google empties its trash; later batches
 never push it out. The records already exist: each trashed photo is a job in the trash queue's store
 (`duplicates/reviewStore.ts`), tied to its decision.
 
@@ -175,7 +175,7 @@ never push it out. The records already exist: each trashed photo is a job in the
 - A category trashed empty stays in the list while its photos can be restored ("0 photos · 28 in the trash"),
   and a tag's chip stays too, so its batches can be found (the user, 2026-12-06). Each review page also shows its
   "Trashed from here" under its heading: a tag has no fold, so that is where its batches are restored.
-- A batch keeps the category's name at the time. After 60 days its Restore disappears; its records stay in the
+- A batch keeps the category's name at the time. After 30 days its Restore disappears; its records stay in the
   choices store until the user erases Photo Cleaner's data.
 - Trashed photos leave the library at the next scan; their fingerprints stay, so restored photos aren't
   analysed again.

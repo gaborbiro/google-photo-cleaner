@@ -9,6 +9,7 @@ import { ACTION_FAILED } from '../duplicates/reviewModel';
 import type { StoredDecision } from '../duplicates/reviewStore';
 import type { Blocked } from '../duplicates/rules';
 import { previewProblem } from '../shared/googleProblems';
+import { TRASH_DAYS } from '../shared/constants';
 import { PhotoSize, type SizeMemory, type SizeStep } from '../shared/photoSize';
 import { ViewRotations } from '../shared/viewRotation';
 import type { ProtectionChoices } from '../shared/preferences';
@@ -917,7 +918,7 @@ export class SearchModel {
       confirmText: this.confirming === 'hide'
         ? `Hide ${count(this.selected.size, 'selected photo', 'selected photos')} from these results? Nothing will be trashed. A new search will show them again.`
         : this.confirming === 'trash'
-          ? `Move ${count(this.selected.size, 'photo', 'photos')} to the trash? They go to Google Photos' trash, where they stay for 30 days.`
+          ? `Move ${count(this.selected.size, 'photo', 'photos')} to the trash? They go to Google Photos' trash, where they stay for ${TRASH_DAYS} days.`
           : null,
       notice: this.notice,
       viewer: this.viewerIndex === null ? null : this.viewerView(this.viewerIndex, caption),

@@ -9,6 +9,7 @@ import { PhotoSize, type SizeMemory } from '../shared/photoSize';
 import { ViewRotations } from '../shared/viewRotation';
 import { Thumbnails } from '../shared/thumbnails';
 import { previewProblem } from '../shared/googleProblems';
+import { TRASH_DAYS } from '../shared/constants';
 import type { ProtectionChoices } from '../shared/preferences';
 import { ACTION_FAILED } from '../duplicates/reviewModel';
 import { SCAN_OUT_OF_DATE_SWEEP, TILE_SIZES, type SearchBlocked } from '../search/searchModel';
@@ -123,8 +124,6 @@ export const SUREST_SHOWN = 8;
 export const LEAST_SURE_SHOWN = 10;
 /** Hard to say has no surest or least sure worth showing, only what it holds: this many of its photos at random. */
 export const SAMPLE_SHOWN = 20;
-/** How long Google Photos keeps trashed photos, and so how long a batch can be restored. */
-export const TRASH_DAYS = 60;
 const DAY_MS = 86_400_000;
 const VIEWER_PX = 1024;
 

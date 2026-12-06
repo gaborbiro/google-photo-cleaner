@@ -359,7 +359,7 @@ describe('a clutter page', () => {
     model.openReview('receipts');
     model.approve();
     expect(view().page!.confirm).toEqual({
-      lines: ['Trash 29 photos from Receipts? They stay in Google Photos’ trash for 60 days, and you can restore them from here.', 'You haven’t looked at the least sure ones yet.', 'Includes 1 favourite (favourite protection is off).'],
+      lines: ['Trash 29 photos from Receipts? They stay in Google Photos’ trash for 30 days, and you can restore them from here.', 'You haven’t looked at the least sure ones yet.', 'Includes 1 favourite (favourite protection is off).'],
       leastSureUnseen: true,
       buttonText: 'Trash anyway',
     });
@@ -391,7 +391,7 @@ describe('a clutter page', () => {
     expect(fake.trashCalls[0]!.keys).not.toContain('r-1'); // protected
     expect(fake.trashCalls[0]!.keys).not.toContain('r-3'); // set aside
     expect(told).toBe(1);
-    expect(view().page).toMatchObject({ count: 2, trashed: { text: 'Moved 28 photos from Receipts to the trash. You can restore them from the Clutter list for 60 days.', canUndo: true } });
+    expect(view().page).toMatchObject({ count: 2, trashed: { text: 'Moved 28 photos from Receipts to the trash. You can restore them from the Clutter list for 30 days.', canUndo: true } });
     expect(tiles(model).map((t) => t.mediaKey)).toEqual(['r-1', 'r-3']);
     model.undoTrash();
     await settle();
@@ -408,13 +408,13 @@ describe('a clutter page', () => {
     model.approve();
     model.enter();
     await settle();
-    expect(view().page).toMatchObject({ count: 0, history: [{ text: '3 photos · 4 Dec · restore until 2 Feb', canRestore: true }] });
+    expect(view().page).toMatchObject({ count: 0, history: [{ text: '3 photos · 4 Dec · restore until 3 Jan', canRestore: true }] });
     model.closePage('parking');
     model.toggleFold('few:clutter');
     const parking = () => fewClutter().folds.find((f) => f.id === 'parking');
     expect(parking()).toMatchObject({ name: 'Parking signs', countText: '0 photos · 3 in the trash' });
     model.toggleFold('parking');
-    expect(parking()!.history).toEqual([{ decisionId: 1, text: '3 photos · 4 Dec · restore until 2 Feb', canRestore: true }]);
+    expect(parking()!.history).toEqual([{ decisionId: 1, text: '3 photos · 4 Dec · restore until 3 Jan', canRestore: true }]);
 
     // A tag has no fold: its chip stays, and its page shows what was trashed from it.
     model.openReview('screenshots');
@@ -425,7 +425,7 @@ describe('a clutter page', () => {
     model.closePage('screenshots');
     expect(view().chips.map((c) => c.text)).toContain('Screenshots · 0');
     model.openReview('screenshots');
-    expect(view().page!.history.map((b) => b.text)).toEqual(['2 photos · 4 Dec · restore until 2 Feb']);
+    expect(view().page!.history.map((b) => b.text)).toEqual(['2 photos · 4 Dec · restore until 3 Jan']);
   });
 
   it('photos protected since the page opened are left out, and the page says so', async () => {
@@ -436,7 +436,7 @@ describe('a clutter page', () => {
     model.approve();
     model.enter();
     await settle();
-    expect(view().page!.trashed!.text).toBe('Moved 2 photos from Parking signs to the trash. You can restore them from the Clutter list for 60 days. 1 photo was left out: it is protected now, gone from the library or already in the trash queue.');
+    expect(view().page!.trashed!.text).toBe('Moved 2 photos from Parking signs to the trash. You can restore them from the Clutter list for 30 days. 1 photo was left out: it is protected now, gone from the library or already in the trash queue.');
   });
 
   it('a scan more than a day old: nothing is trashed until a fresh one', async () => {
@@ -474,7 +474,7 @@ describe('keep, neutral and Hard to say pages', () => {
     model.tileClicked(2);
     expect(model.tileAt(2).selected).toBe(true);
     model.approve();
-    expect(view().page!.confirm!.lines).toEqual(['Trash 1 photo from People? They stay in Google Photos’ trash for 60 days, and you can restore them from here.', 'Most people keep photos like these: check them before you trash them.']);
+    expect(view().page!.confirm!.lines).toEqual(['Trash 1 photo from People? They stay in Google Photos’ trash for 30 days, and you can restore them from here.', 'Most people keep photos like these: check them before you trash them.']);
     model.cancel();
     model.selectAll();
     expect(view().page!.barText).toBe('25 photos · 25 selected');

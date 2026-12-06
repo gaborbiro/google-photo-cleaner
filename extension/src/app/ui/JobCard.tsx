@@ -9,6 +9,7 @@ import { copyReportText, offersDiagnostics, scanView, versionLine, type ScanActi
 import type { ReportView } from '../scan/report';
 import type { ProtectionChoices } from '../shared/preferences';
 import { USAGE_CONFIG } from '../shared/usage';
+import { TRASH_DAYS } from '../shared/constants';
 import { extensionVersion, logFailure, openPhotos, send, setProtectionChoices, store, useClock, useProblems, useStorageProblem, useUsageAnswer } from './hooks';
 
 /** One Scan in two stages: reading the photo list, then analysing the new photos. */
@@ -202,7 +203,7 @@ export function EraseCard() {
         <>
           <p className="confirm-text">
             Removes the library scan, the AI fingerprints and your review progress (which groups you've already gone through), as uninstalling would.{' '}
-            <strong>Your photos in Google Photos are not touched</strong>: photos you already trashed stay in Google Photos' trash (kept there for 30 days), and Photo Cleaner can no longer undo them.
+            <strong>Your photos in Google Photos are not touched</strong>: photos you already trashed stay in Google Photos' trash (kept there for {TRASH_DAYS} days), and Photo Cleaner can no longer undo them.
           </p>
           {problem && <div className="warn">{problem}</div>}
           <div className="row erase-buttons">

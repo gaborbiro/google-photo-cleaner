@@ -19,3 +19,9 @@ export const DB_NAME = 'photo-cleaner';
  * 10: users' choices about photos (setting one aside in the Categories tab). 11: the faces found in each photo.
  */
 export const DB_VERSION = 11;
+
+/**
+ * How long Google Photos keeps trashed photos, and so how long they can be restored. Its bin says 30 days (seen
+ * 2026-12-06); some of Google's help pages say 60 for backed-up photos, but promising the longer time could lose photos.
+ */
+export const TRASH_DAYS = 30;

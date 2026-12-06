@@ -401,7 +401,7 @@ Designed on 2026-12-03/04: a **Categories** tab, in place of the chips in Search
 is in [categories-tab.md](categories-tab.md). In short: every category, not only clutter ("Probably clutter"
 first, then "You also have a lot of these"), one category per photo, tags as chips and badges; a review page per
 category with every photo in a virtualised grid, clutter pre-selected, the least sure at the end; **set aside**
-as the one remembered choice, in a generic choices store; a Restore for every trashing, for 60 days.
+as the one remembered choice, in a generic choices store; a Restore for every trashing, for 30 days.
 
 - [ ] The tab, as in [categories-tab.md](categories-tab.md) "Built in this order", step 1
 - [ ] Storage per fold (step 2)

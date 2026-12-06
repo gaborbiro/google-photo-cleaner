@@ -104,53 +104,57 @@ workflow works again (a store rule).
 
 ## Store listing tab
 
-**Name** (from the manifest): Photo Cleaner
+The name and summary come from the uploaded package's manifest (`name`, `description`): the dashboard
+shows them but can't change them, and they update when a package is approved. Everything else on this
+tab (description, screenshots, fields) is typed in the dashboard by hand; the submit workflow never
+changes it.
+
+**Name** (from the manifest, max 75 characters): Photo Cleaner: Duplicates & Clutter in Google Photos
 
 **Summary** (from the manifest, max 132 characters):
-Find and trash duplicate photos in Google Photos with on-device AI. Free and private: your photos never leave your computer.
+Clean up Google Photos: trash duplicates and clutter by category. Free, private on-device AI: your photos never leave your computer.
 
-**Description:**
+**Description** (rewritten 2026-12-06 for the Clutter tab; paste it in with the next submission):
 
-> Photo Cleaner finds duplicates and clutter in large Google Photos libraries, and moves the photos you
-> approve to Google Photos' trash.
+> Photo Cleaner finds duplicates and clutter in large Google Photos libraries, and moves the photos you approve to Google Photos’ trash.
 >
 > Free to use
 > • Finding and trashing duplicates and searching your library will always be free.
-> • If paid extras come later, they'll be optional additions. Nothing you can do today will be taken away.
+> • If paid extras come later, they’ll be optional additions. Nothing you can do today will be taken away.
 >
 > Private by design
-> • The AI runs on your own computer's graphics card. Your photos are never uploaded anywhere.
-> • No account or collection server. Optional usage statistics only if you agree. Everything Photo Cleaner learns about your library stays in
->   your browser, and uninstalling removes it.
+> • The AI runs on your own computer. Photo Cleaner never uploads your photos to an AI service.
+> • It looks for faces only to tell photos of people from other photos. It never recognises who anyone is.
+> • No Photo Cleaner account or collection server. Your library data and analysis stay in your browser, and uninstalling removes that local data.
+> • Optional usage statistics (opt-in) are sent directly to Google Analytics only if you agree. They help us understand which features people use and where they get stuck. They never include your photos, search words, album names or Google account details.
+> • You can turn reporting off at any time. Uninstalling does not remove statistics already sent to Google Analytics.
 >
 > Duplicates
-> • Groups near-identical shots taken moments apart (bursts, retakes, edits) and suggests the best one
->   to keep, by sharpness and quality.
+> • Groups near-identical shots taken moments apart—bursts, retakes and edits—and suggests the best one to keep, by sharpness and quality.
 > • Go through one group at a time with the keyboard, and undo any choice.
 >
+> Clutter
+> • Sorts your library into kinds of photos that are rarely worth keeping: receipts, screenshots, parking signs, barcodes, accidental shots and more. It also shows what else you have a lot of.
+> • Each category shows its best matches first and its least sure ones last, so you can check the edge before you trash. Untick a photo that doesn’t belong, and it stays out of that category.
+> • Trash a whole category in one go. Each batch can be restored from the Clutter tab while Google Photos keeps it in the trash.
+>
 > Search and sweep
-> • Describe what you want gone ("screenshots", "receipts", "blurry photos of the floor") and Photo
->   Cleaner finds them across your whole library.
-> • Refine with "more like these" and "less like these", then trash the selection in one go.
+> • Describe what you want gone (“screenshots”, “receipts”, “blurry photos of the floor”) and Photo Cleaner finds matching photos across your analysed library.
+> • Refine with “more like these” and “less like these”, then trash the selection in one go.
 >
 > Safe
-> • Favourites, archived photos and photos in albums are protected and never offered for the trash
->   (each can be switched off).
-> • Every photo is checked again just before it is trashed. Trashed photos stay in Google Photos' trash
->   for 30 days, and Photo Cleaner can bring them back.
+> • Favourites, archived photos and photos in albums are protected by default and never offered for the trash while their protection is enabled. Each protection can be switched off.
+> • Every photo is checked again just before it is trashed.
+> • Google Photos keeps trashed photos for 30 days unless you empty the trash sooner. Photo Cleaner can restore photos while they remain in the trash.
 >
 > What you need
-> • Chrome on a Windows or Mac desktop or laptop, with a graphics card from about 2017 or later.
-> • About 450 MB of free disk space: the AI model (about 320 MB, downloaded once from Hugging Face)
->   and the analysis of your photos.
-> • The first analysis takes a while for a big library (about an hour for 17,000 photos on a good
->   graphics card). It runs in the background, and you can start reviewing straight away.
+> • Chrome on a Windows or Mac desktop or laptop, with a graphics card supported by Chrome’s WebGPU.
+> • Allow roughly 450 MB of free disk space to get started, including the AI model—about 320 MB, downloaded from Hugging Face and kept for reuse. Storage needs grow with your library.
+> • The first analysis takes a while for a big library. As a rough guide, 17,000 photos can take about an hour on a good graphics card; speed varies by computer. It runs in the background, and you can start reviewing as results become available.
 >
-> Problems or ideas? Open an issue at github.com/gaborbiro/google-photo-cleaner/issues, or write to
-> nomadworkz@gmail.com.
+> Problems or ideas? Open an issue at https://github.com/gaborbiro/google-photo-cleaner/issues, or write to nomadworkz@gmail.com.
 >
-> Photo Cleaner works through your signed-in photos.google.com tab. It is not made by Google or
-> affiliated with Google. Google Photos is a trademark of Google LLC.
+> Photo Cleaner works through your signed-in photos.google.com tab. It is not made by Google or affiliated with Google. Google Photos is a trademark of Google LLC.
 
 **Category:** Productivity → Tools (there is no Photos category).
 
@@ -162,7 +166,7 @@ Find and trash duplicate photos in Google Photos with on-device AI. Free and pri
 |---|---|---|
 | Store icon, 128×128 | `icon-128.png` | |
 | Small promo tile, 440×280 | `store-thumbnail-440x280.png` | |
-| Screenshots, 1280×800 (1 to 5) | `extension/release/store-screenshot-1.png` (published 2026-10-18) | Not in git: `release/` is ignored, as it shows real photos. A Duplicates group (coffee and cake, no people), the browser bar cropped off, the account's email replaced with the contact address nomadworkz@gmail.com, sides filled with the page's background. To redo when the app is finished; more ideas: a Search with results, the panel in Google Photos during a scan, the popup. Screenshots go public: no people, no place names, no email |
+| Screenshots, 1280×800 (1 to 5) | `extension/release/store-screenshot-1.png` (published 2026-10-18) | Not in git: `release/` is ignored, as it shows real photos. A Duplicates group (coffee and cake, no people), the browser bar cropped off, the account's email replaced with the contact address nomadworkz@gmail.com, sides filled with the page's background. To redo when the app is finished; more ideas: the Clutter tab's list or a category's page (it is in the name now), a Search with results, the panel in Google Photos during a scan, the popup. Screenshots go public: no people, no place names, no email |
 | Marquee, 1400×560 | (optional) | Only used if the store features the extension |
 
 **Additional fields:** Homepage URL: https://github.com/gaborbiro/google-photo-cleaner ·
@@ -182,6 +186,7 @@ Find duplicate and unwanted photos in the user's Google Photos library and move 
 | `scripting` | After installing or updating, adds Photo Cleaner's script to photos.google.com tabs that were already open, so the user does not have to reload them. |
 | `idle` | Slows the analysis down while the user is using the computer and runs at full speed when they are away, so the AI does not make the computer sluggish. |
 | `sidePanel` | Shows Photo Cleaner's panel (the account, the scan's progress, the way to the review) in Chrome's side panel beside Google Photos, only on photos.google.com tabs. |
+| `contextMenus` | Adds one item, "Stats for nerds", to the right-click menu of photos in Photo Cleaner's own review tab, which shows the numbers the AI worked out for that photo. It appears on no other page. |
 | Host: `https://photos.google.com/*` | Photo Cleaner works inside the user's signed-in Google Photos tab: it reads the photo list, favourites, archive and albums there, and trashes or restores the photos the user approves. |
 
 The AI model is downloaded from Hugging Face without a host permission: Hugging Face lets any page
@@ -191,11 +196,16 @@ fetch model files (CORS), so the extension needs no access to its sites.
 extension under `ort/`; the model download is weights, which are data.)
 
 **Data usage**, what to tick:
-- **Website content** (the photo list and previews read from photos.google.com). It is used only on
-  the computer and never sent to us.
+- **Website content** (the photo list and previews read from photos.google.com, and what the AI works
+  out from the previews, including where faces are). It is used only on the computer and never sent to us.
 - **User activity**: the optional usage statistics (which screens were opened, how scans and reviews
-  went, whether photos were approved for the trash), sent directly to Google Analytics only after
-  consent. No photo, account or search contents are sent.
+  went, whether photos were approved for the trash, which of Photo Cleaner's own clutter categories was
+  reviewed and what was done there), sent directly to Google Analytics only after consent. No photo,
+  account or search contents are sent.
+
+Face detection finds where faces are (a box and five points), never who they are, so it is not
+biometric identification; there is no dashboard box for it beyond Website content. The privacy policy
+describes it.
 
 The random installation identifier has no category of its own in the dashboard (checked 2026-11-13):
 it only groups the User activity events, is not personal information, and is described in the
@@ -207,6 +217,10 @@ already mention the optional usage statistics). Google Analytics must keep event
 two months, reset on new activity off, and Google signals and advertising off, as the policy
 promises; see [usage reporting setup](usage-events-setup.md).
 
+To do in the dashboard with the first submission that has the Clutter tab (written 2026-12-06): the new
+description, the User activity wording above, the `contextMenus` justification if it is missing, and
+the reviewer note. The privacy policy (faces, the Clutter event) is updated on the site.
+
 **Privacy policy URL:** https://gaborbiro.github.io/google-photo-cleaner/privacy.html
 
 ## Distribution tab
@@ -217,12 +231,14 @@ in the roadmap).
 ## Note for the reviewers (Package → test instructions)
 
 > Photo Cleaner needs a Google account with some photos in Google Photos. Open photos.google.com, then
-> click the extension's icon and press "Scan" (or "Open panel in Google Photos" for the side panel). Stage 1 lists the library;
+> click the extension's icon and press "Scan library" (or "Open panel in Google Photos" for the side panel). Stage 1 lists the library;
 > stage 2 downloads the AI model (about 320 MB from Hugging Face) and analyses the photos on the
-> graphics card (WebGPU). "Open review" opens the Duplicates and Search tabs.
+> graphics card (WebGPU). "Open in tab" opens the review tab: Duplicates, Clutter (photos sorted into
+> categories) and Search.
 >
-> Approved photos go to Google Photos' trash, where they stay for 30 days; Undo (Z) brings them back.
-> Looking through the groups and the search results changes nothing in the library.
+> Approved photos go to Google Photos' trash, where they stay for 30 days. Undo (Z) in Duplicates and
+> Search brings them back; in Clutter, each trashed batch has its own Restore (in "Recently trashed").
+> Looking through the groups, the categories and the search results changes nothing in the library.
 >
 > The bundled Transformers.js library contains a fallback address on cdn.jsdelivr.net for ONNX Runtime.
 > It is never used: the extension sets the runtime's path to its own packed copy (`ort/`), and its

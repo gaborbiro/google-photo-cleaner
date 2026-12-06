@@ -22,7 +22,7 @@
 <main>
   <header><img src="icon-128.png" alt=""><strong>Photo Cleaner</strong></header>
   <h1>Privacy policy</h1>
-  <p class="updated">Last updated 30 October 2026</p>
+  <p class="updated">Last updated 6 December 2026</p>
 
   <p>Photo Cleaner is a browser extension that finds duplicate and unwanted photos in your Google Photos
   library and moves the ones you choose to Google Photos' trash. It works entirely on your computer.
@@ -41,8 +41,13 @@
     <li>for each photo: Google's identifier for it, when it was taken, whether it is protected (favourite,
       in an album, archived), and numbers the AI works out from it (a "fingerprint" of what the photo
       shows, and quality measurements);</li>
+    <li>for each photo, where any faces are in it: a box and five points (eyes, nose and corners of the
+      mouth), found by a small face-finding model packed into the extension. They are used only to tell
+      photos of people from other photos. Photo Cleaner never recognises who anyone is, and never
+      compares faces between photos;</li>
     <li>your album names, and which photos are in which album;</li>
-    <li>your choices: what you kept, what you trashed, and the list for undo;</li>
+    <li>your choices: what you kept, what you trashed, the photos you said don't belong in a category,
+      and the lists for undo and restore;</li>
     <li>your Google account as a scrambled code, not your email address;</li>
     <li>the AI model's files;</li>
     <li>your usage-reporting choice and, only if allowed, a random installation identifier and a
@@ -78,7 +83,10 @@
   <p>If allowed, the extension sends Google Analytics fixed event names and categories: which screen
   opened, whether opening a panel or tab succeeded, whether scans, AI model loading, searches and
   reviews progressed or failed, whether you approved photos for the trash, and whether Google Photos
-  confirmed trashing or restoring them. Durations are grouped into ranges. We also send the extension
+  confirmed trashing or restoring them. When you close a category's page in the Clutter tab, we send
+  which of Photo Cleaner's own categories it was (for example Receipts or Medical), the page's size and
+  how many photos you said don't belong there (both as ranges), where those were in the page's order,
+  whether you trashed from it, and how you answered the reminder to check its least sure photos. Durations are grouped into ranges. We also send the extension
   version, whether setup already existed when you agreed, session information and focused-visible
   time. A random identifier links events from this browser installation; it is not your Google account.</p>
   <p>Never sent: photos or previews, photo identifiers or addresses, dates taken, album names,

@@ -6,6 +6,7 @@ import { AutoConfig, AutoModel, AutoProcessor, RawImage, env } from '@huggingfac
 import type { Embedder } from './analysis';
 import { MODEL_DOWNLOAD_BYTES, MODEL_DTYPE, MODEL_ID, MODEL_REVISION, type Detail } from './model';
 import { PlainError } from '../shared/errors';
+import { currentOs, noGraphicsText, probeGraphics } from './graphics';
 import type { RgbaImage } from './quality';
 
 env.allowLocalModels = false;
@@ -29,9 +30,8 @@ export class TransformersEmbedder implements Embedder {
 
   async load(onProgress: (fraction: number) => void): Promise<void> {
     if (this.model) return;
-    if (!('gpu' in navigator) || !(await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }))) {
-      throw new PlainError('This browser cannot use the graphics card (WebGPU), which the AI analysis needs. Update the browser, or try Chrome or Edge.');
-    }
+    const access = await probeGraphics((navigator as Navigator & { gpu?: Parameters<typeof probeGraphics>[0] }).gpu);
+    if (access.kind !== 'card') throw new PlainError(noGraphicsText(access, await currentOs()));
     await checkSpace();
     const loaded = new Map<string, number>();
     // Every file counts, the tokenizer (fetched with the processor) included.

@@ -8,6 +8,7 @@ import { NO_ANALYSIS, runAnalysis } from '../ai/analysis';
 import { IndexedDbAnalysisStore } from '../ai/analysisStore';
 import { decodePreview, TransformersEmbedder } from '../ai/embedder';
 import { findFacesInPixels } from '../ai/faceModel';
+import { currentOs, graphicsText, probeGraphics } from '../ai/graphics';
 import { decidePace, WAIT_CHECK_MS } from '../ai/gentle';
 import { refreshReviewSummary, trashQueueDeps, trashQueuePass } from '../duplicates/session';
 import { IndexedDbReviewStore } from '../duplicates/reviewStore';
@@ -76,17 +77,14 @@ async function withRunSummary<O extends { kind: RunOutcome }>(kept: ReturnType<t
   return outcome;
 }
 
-/** "intel / gen-12lp": the graphics card the browser offers, as WebGPU names it; null when it can't say. */
-async function graphicsName(): Promise<string | null> {
-  const gpu = (navigator as Navigator & { gpu?: { requestAdapter(): Promise<{ info?: { vendor?: string; architecture?: string } } | null> } }).gpu;
-  if (!gpu) return null;
+/** "intel / gen-12lp · linux": the graphics card the browser offers, as WebGPU names it, or why there is none. */
+async function graphicsName(): Promise<string> {
+  const os = await currentOs();
   try {
-    const info = (await gpu.requestAdapter())?.info;
-    const clean = (part: string | undefined) => (part ?? '').toLowerCase().replace(/[^a-z0-9 ._-]/g, '').slice(0, 40);
-    return [clean(info?.vendor), clean(info?.architecture)].filter((part) => part !== '').join(' / ') || null;
+    return graphicsText(await probeGraphics((navigator as Navigator & { gpu?: Parameters<typeof probeGraphics>[0] }).gpu), os);
   } catch (error) {
     console.warn('Photo Cleaner: could not ask which graphics card there is', error);
-    return null;
+    return graphicsText(null, os);
   }
 }
 

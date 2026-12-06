@@ -39,13 +39,18 @@ export async function findFaces(url: string): Promise<Face[]> {
 
 /** The faces in a decoded preview (the analysis's, [FACE_INPUT] px), in the photo's own proportions. */
 export async function findFacesInPixels(image: RgbaImage): Promise<Face[]> {
+  // In ordinary memory, not on the graphics card, and emptied once used (see decodePreview in embedder.ts).
   const canvas = document.createElement('canvas');
   canvas.width = image.width;
   canvas.height = image.height;
-  const g = canvas.getContext('2d');
-  if (!g) throw new Error('This browser can’t draw a photo for the face model');
-  g.putImageData(new ImageData(new Uint8ClampedArray(image.data), image.width, image.height), 0, 0);
-  return facesIn({ source: canvas, width: image.width, height: image.height });
+  try {
+    const g = canvas.getContext('2d', { willReadFrequently: true });
+    if (!g) throw new Error('This browser can’t draw a photo for the face model');
+    g.putImageData(new ImageData(new Uint8ClampedArray(image.data), image.width, image.height), 0, 0);
+    return await facesIn({ source: canvas, width: image.width, height: image.height });
+  } finally {
+    canvas.width = canvas.height = 0;
+  }
 }
 
 /**
@@ -69,6 +74,7 @@ async function facesAt(picture: Picture, scale: number): Promise<Face[]> {
   g.fillRect(0, 0, FACE_INPUT, FACE_INPUT);
   g.drawImage(picture.source, 0, 0, picture.width * scale, picture.height * scale);
   const pixels = g.getImageData(0, 0, FACE_INPUT, FACE_INPUT).data;
+  canvas.width = canvas.height = 0;
   // Blue, green and red planes of 0–255 values, as OpenCV gives it.
   const plane = FACE_INPUT * FACE_INPUT;
   const input = new Float32Array(3 * plane);

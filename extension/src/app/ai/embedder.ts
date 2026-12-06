@@ -90,17 +90,23 @@ function normalise(v: Float32Array): Float32Array {
   return Float32Array.from(v, (x) => x / norm);
 }
 
-/** A preview's bytes as pixels, decoded by the browser. */
+/**
+ * A preview's bytes as pixels, decoded by the browser. The canvas stays in ordinary memory
+ * (willReadFrequently), not on the graphics card, and is emptied straight away: one canvas per photo
+ * left on the card until garbage collection ran is graphics memory the AI model needs (on Linux with
+ * NVIDIA, the card ran out of room for one after ~900 photos and the AI runtime failed).
+ */
 export async function decodePreview(preview: { contentType: string; bytes: Uint8Array }): Promise<RgbaImage> {
   const bitmap = await createImageBitmap(new Blob([preview.bytes as BlobPart], { type: preview.contentType }));
+  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
   try {
-    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-    const context = canvas.getContext('2d');
+    const context = canvas.getContext('2d', { willReadFrequently: true });
     if (!context) throw new Error('No 2D canvas to read the preview');
     context.drawImage(bitmap, 0, 0);
     const pixels = context.getImageData(0, 0, bitmap.width, bitmap.height);
     return { data: pixels.data, width: pixels.width, height: pixels.height };
   } finally {
     bitmap.close();
+    canvas.width = canvas.height = 0;
   }
 }

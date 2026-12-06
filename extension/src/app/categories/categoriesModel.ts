@@ -103,6 +103,8 @@ export interface CategoriesDeps {
   preview(thumbUrl: string, sizePx: number): Promise<string>;
   sizeMemory: SizeMemory;
   now(): number;
+  /** A random number in [0, 1), for Hard to say's sample. */
+  random(): number;
 }
 
 export type Tone = 'positive' | 'caution' | 'negative' | 'neutral';
@@ -119,6 +121,8 @@ export const FEW = 20;
 /** How many of a fold's surest and least sure photos it shows. */
 export const SUREST_SHOWN = 8;
 export const LEAST_SURE_SHOWN = 10;
+/** Hard to say has no surest or least sure worth showing, only what it holds: this many of its photos at random. */
+export const SAMPLE_SHOWN = 20;
 /** How long Google Photos keeps trashed photos, and so how long a batch can be restored. */
 export const TRASH_DAYS = 60;
 const DAY_MS = 86_400_000;
@@ -144,6 +148,12 @@ export interface BatchView {
   canRestore: boolean;
 }
 
+/** A row of a fold's preview photos under its label. */
+export interface PreviewRowView {
+  label: string;
+  tiles: PreviewTile[];
+}
+
 export interface FoldView {
   id: string;
   name: string;
@@ -153,8 +163,8 @@ export interface FoldView {
   focused: boolean;
   /** Only a category or tag has a review page; "A few more" holds folds instead. */
   canReview: boolean;
-  surest: PreviewTile[];
-  leastSure: PreviewTile[];
+  /** Surest and least sure; for Hard to say, a random sample. Rows without photos left out. */
+  previews: PreviewRowView[];
   history: BatchView[];
   /** "A few more": its smaller categories, folds of their own. */
   folds: FoldView[];
@@ -384,6 +394,8 @@ export class CategoriesModel {
   private batchesWanted = false;
 
   private readonly openFolds = new Set<string>();
+  /** Hard to say's random sample, drawn when its fold opens and kept until it closes. */
+  private readonly samples = new Map<string, string[]>();
   private listFocus = 0;
   /** The category pages open in the second row of tabs, in the order they were opened. */
   private pages: Page[] = [];
@@ -646,7 +658,10 @@ export class CategoriesModel {
 
   private setFold(id: string, open: boolean): void {
     if (open) this.openFolds.add(id);
-    else this.openFolds.delete(id);
+    else {
+      this.openFolds.delete(id);
+      this.samples.delete(id);
+    }
     const at = this.foldOrder().indexOf(id);
     if (at >= 0) this.listFocus = at;
     if (open && !id.startsWith('few:')) {
@@ -655,19 +670,42 @@ export class CategoriesModel {
     this.publish();
   }
 
-  /** A fold's preview: its surest photos, then its least sure, set-aside ones left out. */
-  private preview(id: string): { surest: Entry[]; leastSure: Entry[] } {
+  /**
+   * A fold's preview rows, set-aside ones left out: its surest photos, then its least sure. Hard to say's photos are
+   * there because nothing fitted them, so how sure it is says nothing: a random sample instead (the user, 2026-12-06).
+   */
+  private preview(id: string): { label: string; entries: Entry[] }[] {
     const group = this.groups.get(id);
-    if (!group) return { surest: [], leastSure: [] };
+    if (!group) return [];
     const aside = this.setAside.get(id) ?? new Set<string>();
     const shown = group.entries.filter((e) => !aside.has(e.mediaKey));
-    const surest = shown.slice(0, SUREST_SHOWN);
-    return { surest, leastSure: shown.slice(SUREST_SHOWN).slice(-LEAST_SURE_SHOWN).reverse() };
+    const rows = group.info.kind === 'hard'
+      ? [{ label: 'A random sample', entries: this.sample(id, shown) }]
+      : [
+        { label: 'Surest', entries: shown.slice(0, SUREST_SHOWN) },
+        { label: 'Least sure, worth a look', entries: shown.slice(SUREST_SHOWN).slice(-LEAST_SURE_SHOWN).reverse() },
+      ];
+    return rows.filter((r) => r.entries.length > 0);
+  }
+
+  /** [SAMPLE_SHOWN] of [shown] at random, the same ones while the fold stays open; those trashed or set aside since drop out. */
+  private sample(id: string, shown: Entry[]): Entry[] {
+    let keys = this.samples.get(id);
+    if (!keys) {
+      const pool = shown.map((e) => e.mediaKey);
+      for (let i = 0; i < Math.min(SAMPLE_SHOWN, pool.length); i++) {
+        const j = i + Math.floor(this.deps.random() * (pool.length - i));
+        [pool[i], pool[j]] = [pool[j]!, pool[i]!];
+      }
+      keys = pool.slice(0, SAMPLE_SHOWN);
+      this.samples.set(id, keys);
+    }
+    const byKey = new Map(shown.map((e) => [e.mediaKey, e]));
+    return keys.flatMap((k) => byKey.get(k) ?? []);
   }
 
   private previewKeys(id: string): string[] {
-    const { surest, leastSure } = this.preview(id);
-    return [...surest, ...leastSure].map((e) => e.mediaKey);
+    return this.preview(id).flatMap((r) => r.entries.map((e) => e.mediaKey));
   }
 
   /** A click on a fold's preview photo: it opens large, and the arrows step through the preview. */
@@ -1377,7 +1415,7 @@ export class CategoriesModel {
       const photos = folds.reduce((sum, f) => sum + this.groups.get(f.id)!.shown, 0);
       return {
         id, name: 'A few more', about: `Categories with fewer than ${FEW} photos.`, countText: `${count(folds.length, 'category', 'categories')} · ${count(photos, 'photo', 'photos')}`,
-        open, focused: id === focusedId, canReview: false, surest: [], leastSure: [], history: [], folds: open ? folds : [],
+        open, focused: id === focusedId, canReview: false, previews: [], history: [], folds: open ? folds : [],
       };
     }
     const group = this.groups.get(id)!;
@@ -1386,7 +1424,7 @@ export class CategoriesModel {
     if (group.setAside > 0) parts.push(`${n(group.setAside)} set aside`);
     const trashed = this.trashedRecently(id);
     if (trashed > 0) parts.push(`${n(trashed)} in the trash`);
-    const { surest, leastSure } = open ? this.preview(id) : { surest: [], leastSure: [] };
+    const previews = open ? this.preview(id) : [];
     const nowMs = this.deps.now();
     return {
       id,
@@ -1396,8 +1434,7 @@ export class CategoriesModel {
       open,
       focused: id === focusedId,
       canReview: true,
-      surest: surest.map((e) => this.previewTile(id, e)),
-      leastSure: leastSure.map((e) => this.previewTile(id, e)),
+      previews: previews.map((r) => ({ label: r.label, tiles: r.entries.map((e) => this.previewTile(id, e)) })),
       history: open ? this.historyOf(id, nowMs) : [],
       folds: [],
     };

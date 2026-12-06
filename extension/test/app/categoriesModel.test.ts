@@ -4,7 +4,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as usage from '../../src/app/shared/usageClient';
-import { CategoriesModel, FEW, type Batch, type CategoriesDeps, type CategoriesLibrary, type CategoriesPhoto, type PlaceInfo, type ProtectionReason } from '../../src/app/categories/categoriesModel';
+import { CategoriesModel, FEW, SAMPLE_SHOWN, type Batch, type CategoriesDeps, type CategoriesLibrary, type CategoriesPhoto, type PlaceInfo, type ProtectionReason } from '../../src/app/categories/categoriesModel';
 import type { Choice, NewChoice } from '../../src/app/categories/choices';
 import { HARD_TO_SAY, type Place } from '../../src/app/categories/places';
 import { memorySizeMemory } from '../../src/app/shared/photoSize';
@@ -46,9 +46,18 @@ class FakeCategories {
   failChoices = false;
   sorts = 0;
   trashCalls: { place: string; keys: string[] }[] = [];
+  /** A seeded generator (mulberry32), so a "random" sample is the same in every run. */
+  private seed = 1;
+  random = () => {
+    this.seed = (this.seed + 0x6d2b79f5) >>> 0;
+    let t = this.seed;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 
-  constructor() {
-    for (const spec of SPECS) {
+  constructor(specs: Spec[] = SPECS) {
+    for (const spec of specs) {
       const prefix = PREFIXES[spec.category]!;
       for (let i = 0; i < spec.count; i++) {
         const key = `${prefix}-${i}`;
@@ -108,6 +117,7 @@ class FakeCategories {
       preview: async (thumbUrl) => `data:${thumbUrl}`,
       sizeMemory: memorySizeMemory(),
       now: () => NOW,
+      random: () => this.random(),
     };
   }
 }
@@ -119,8 +129,8 @@ beforeEach(() => {
 });
 afterEach(() => { vi.restoreAllMocks(); });
 
-async function opened() {
-  const fake = new FakeCategories();
+async function opened(specs: Spec[] = SPECS) {
+  const fake = new FakeCategories(specs);
   const model = new CategoriesModel(fake.deps());
   model.start();
   await settle();
@@ -150,10 +160,12 @@ describe('the list', () => {
     model.listOpen();
     const receipts = view().sections[0]!.folds[0]!;
     expect(receipts.open).toBe(true);
-    expect(receipts.surest.map((t) => t.mediaKey)).toEqual(['r-0', 'r-1', 'r-2', 'r-3', 'r-4', 'r-5', 'r-6', 'r-7']);
-    expect(receipts.leastSure.map((t) => t.mediaKey)).toEqual(['r-29', 'r-28', 'r-27', 'r-26', 'r-25', 'r-24', 'r-23', 'r-22', 'r-21', 'r-20']);
+    expect(receipts.previews.map((r) => [r.label, r.tiles.map((t) => t.mediaKey)])).toEqual([
+      ['Surest', ['r-0', 'r-1', 'r-2', 'r-3', 'r-4', 'r-5', 'r-6', 'r-7']],
+      ['Least sure, worth a look', ['r-29', 'r-28', 'r-27', 'r-26', 'r-25', 'r-24', 'r-23', 'r-22', 'r-21', 'r-20']],
+    ]);
     await settle();
-    expect(view().sections[0]!.folds[0]!.surest[0]!.imageUrl).toBe('data:thumb:r-0');
+    expect(view().sections[0]!.folds[0]!.previews[0]!.tiles[0]!.imageUrl).toBe('data:thumb:r-0');
     model.listMove(1);
     model.listOpen(); // A few more
     expect(view().sections[0]!.folds[1]!.folds.map((f) => f.name)).toEqual(['Parking signs']);
@@ -164,6 +176,32 @@ describe('the list', () => {
     model.listMove(-1);
     model.listClose();
     expect(view().sections[0]!.folds[0]!.open).toBe(false);
+  });
+
+  it('Hard to say shows a random sample, not its surest and least sure: the same while open, drawn again when reopened', async () => {
+    const { model, view } = await opened(SPECS.map((s) => (s.category === HARD_TO_SAY ? { ...s, count: 30 } : s)));
+    const hard = () => view().sections[1]!.folds.find((f) => f.id === HARD_TO_SAY)!;
+    model.toggleFold(HARD_TO_SAY);
+    const rows = hard().previews;
+    expect(rows.map((r) => r.label)).toEqual(['A random sample']);
+    const sample = rows[0]!.tiles.map((t) => t.mediaKey);
+    expect(sample).toHaveLength(SAMPLE_SHOWN);
+    expect(new Set(sample).size).toBe(SAMPLE_SHOWN);
+    expect(sample.every((k) => k.startsWith('h-'))).toBe(true);
+    expect(sample).not.toEqual(Array.from({ length: SAMPLE_SHOWN }, (_, i) => `h-${i}`));
+    expect(sample.some((k) => Number(k.slice(2)) >= SAMPLE_SHOWN)).toBe(true);
+
+    model.listMove(-1);
+    expect(hard().previews[0]!.tiles.map((t) => t.mediaKey)).toEqual(sample);
+    model.openPreview(HARD_TO_SAY, sample[3]!);
+    model.viewerStep(1);
+    expect(view().viewer!.mediaKey).toBe(sample[4]);
+    model.viewerClose();
+
+    model.toggleFold(HARD_TO_SAY);
+    expect(hard().previews).toEqual([]);
+    model.toggleFold(HARD_TO_SAY);
+    expect(hard().previews[0]!.tiles.map((t) => t.mediaKey)).not.toEqual(sample);
   });
 
   it('R opens the focused fold for review in a tab of its own; Esc comes back to it, the page staying open', async () => {

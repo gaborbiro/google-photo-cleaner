@@ -38,7 +38,6 @@ function LockIcon() {
 }
 
 function PreviewRow({ label, tiles, foldId, model }: { label: string; tiles: PreviewTile[]; foldId: string; model: CategoriesModel }) {
-  if (tiles.length === 0) return null;
   return (
     <div className="fold-preview">
       <span className="muted small">{label}</span>
@@ -84,8 +83,7 @@ function Fold({ fold, model, onReview }: { fold: FoldView; model: CategoriesMode
         <div className="fold-body">
           <p className="muted small">{fold.about}</p>
           {fold.folds.map((f) => <Fold key={f.id} fold={f} model={model} onReview={onReview} />)}
-          <PreviewRow label="Surest" tiles={fold.surest} foldId={fold.id} model={model} />
-          <PreviewRow label="Least sure, worth a look" tiles={fold.leastSure} foldId={fold.id} model={model} />
+          {fold.previews.map((row) => <PreviewRow key={row.label} label={row.label} tiles={row.tiles} foldId={fold.id} model={model} />)}
           {fold.canReview && <button tabIndex={-1} className="primary" onClick={() => onReview(fold.id)}><kbd>R</kbd> · Review</button>}
           <TrashedFromHere history={fold.history} model={model} />
         </div>

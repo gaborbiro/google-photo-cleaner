@@ -70,6 +70,8 @@ the tile's category as its caption on a tag's page.
   translatable; descriptions stay English and stay in the lab).
 - "1,047 photos · 127 protected · 12 set aside".
 - **Surest**: one row of the best photos. **Least sure, worth a look**: the 10 with the smallest leads.
+  **Hard to say** has neither: its photos are there because nothing fitted them, so how sure it is means little.
+  It shows **A random sample** of 20 instead, drawn when the fold opens and kept until it closes.
 - **Review**, which opens the category's page.
 - **Trashed from here**: each batch trashed from this category ("920 photos · 3 Dec · Restore, until 1 Feb"),
   tied to the category's id.

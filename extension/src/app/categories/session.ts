@@ -220,5 +220,6 @@ export function categoriesDeps(account: string, stores: CategoriesStores = (shar
     preview: (thumbUrl, sizePx) => previewDataUrl(account, thumbUrl, sizePx),
     sizeMemory: browserSizeMemory('photo-cleaner.categories-photo-size'),
     now,
+    random: Math.random,
   };
 }

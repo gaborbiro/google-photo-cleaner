@@ -95,9 +95,12 @@ Scan button runs both in order.
 
 - [ ] Search with the 4-bit model: check it is as good as fp16 was
 - [ ] 4-bit speed on built-in (Intel) graphics
-- [ ] Weak or unusual graphics: no WebGPU already gets a plain message. Still open: too little
-      graphics memory or a card that fails mid-analysis, and whether a CPU-only fallback is worth
-      having (probably far too slow for big libraries; measure it)
+- [ ] Weak or unusual graphics: no WebGPU already gets a plain message (on Linux, one that says
+      Chrome there uses WebGPU only with some cards). An AI failure mid-analysis (seen on Linux with
+      NVIDIA, inside the AI runtime's WebGPU code) starts a fresh background page, which carries on,
+      if the run got at least 20 photos done; otherwise it pauses saying so. Still open: too little
+      graphics memory, and whether a CPU-only fallback is worth having (probably far too slow for
+      big libraries; measure it)
 
 Provisional minimum: Chrome/Edge/Brave from 2023 or later (WebGPU, Chrome 113+); Windows 10/11,
 macOS or ChromeOS (Linux depends on the graphics card); graphics from ~2017 or later (Intel/AMD

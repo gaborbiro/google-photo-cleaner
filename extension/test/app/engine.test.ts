@@ -6,7 +6,8 @@ import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ENGINE_STARTED_KEY } from '../../src/app/shared/constants';
-import { ALIVE_EVERY_MS, jobId, startScanJob } from '../../src/app/shared/job';
+import { ALIVE_EVERY_MS, jobId, startAnalysisJob, startScanJob } from '../../src/app/shared/job';
+import { NO_ANALYSIS } from '../../src/app/ai/analysis';
 import { IndexedDbReviewStore } from '../../src/app/duplicates/reviewStore';
 import { IndexedDbInventoryStore } from '../../src/app/scan/inventoryStore';
 import { IndexedDbProblemLog } from '../../src/app/shared/problemLog';
@@ -124,6 +125,51 @@ describe('the background page', () => {
     expect(google.trash).toEqual(new Set([fakeDedupKey(1)]));
     await vi.waitFor(() => expect(sentKinds(sendMessage).at(-1)).toBe('app-engine-idle'), { timeout: 5_000 });
   }, 10_000);
+
+  it('when the AI fails part-way through an analysis, it keeps the job running, logs the problem and asks for a fresh page', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const items = Array.from({ length: 60 }, (_, i) => fakeItem(i));
+    await scan(new FakePhotos(items), new IndexedDbInventoryStore(indexedDB));
+    const jobs = new IndexedDbJobStore(indexedDB);
+    await jobs.update(jobId('analysis', 'account-a'), () => ({ ...startAnalysisJob('account-a', Date.now(), null, NO_ANALYSIS), fullSpeed: true }));
+    let embedded = 0;
+    // As on Linux with NVIDIA: the AI runtime fails inside WebGPU after a good number of photos.
+    vi.doMock('../../src/app/ai/embedder', () => ({
+      TransformersEmbedder: class {
+        async load() {}
+        async embed(image: { data: Uint8ClampedArray }) {
+          if (++embedded > 40) throw new TypeError('Cannot read properties of undefined (reading \'destroy\')');
+          const v = new Float32Array(32);
+          v[image.data[0]! % 32] = 1;
+          return v;
+        }
+      },
+      decodePreview: async (p: { bytes: Uint8Array }) => ({ data: Uint8ClampedArray.from([p.bytes[0]!, 100, 100, 255]), width: 1, height: 1 }),
+    }));
+    vi.doMock('../../src/app/ai/faceModel', () => ({ findFacesInPixels: async () => [] }));
+    const { chrome, sendMessage } = offscreenChrome((message) => {
+      if (message.kind === 'app-idle-state') return 'idle';
+      if (message.kind !== 'app-run-op') return true;
+      if (message.op === 'status') return { ok: true, data: { accountFingerprint: 'account-a' } };
+      if (message.op === 'listLibraryPage') {
+        return { ok: true, data: { items: items.map((i) => ({ mediaKey: i.mediaKey, mediaType: i.mediaType, uploadedAtMs: i.takenAtMs, width: i.width, height: i.height, thumbUrl: i.thumbUrl })), nextPageToken: null, accountFingerprint: 'account-a' } };
+      }
+      if (message.op === 'fetchPreview') {
+        const index = Number(String(message.params!['thumbUrl']).split('thumb-')[1]);
+        return { ok: true, data: { contentType: 'image/jpeg', base64: btoa(String.fromCharCode(index, 7)) } };
+      }
+      return { ok: false, error: { kind: 'PROTOCOL', message: `not faked: ${message.op}` } };
+    });
+    vi.stubGlobal('chrome', chrome);
+    await import('../../src/app/engine/main');
+
+    await vi.waitFor(() => expect(sentKinds(sendMessage)).toContain('app-restart-engine'), { timeout: 8_000 });
+    expect(await jobs.get(jobId('analysis', 'account-a'))).toMatchObject({ status: 'running' });
+    expect(await new IndexedDbProblemLog(indexedDB).recent(Date.now())).toMatchObject([{
+      where: 'analysis: the AI failed, starting afresh', kind: 'UNEXPECTED', message: 'TypeError: Cannot read properties of undefined (reading \'destroy\')',
+    }]);
+    await vi.waitFor(async () => expect((await new IndexedDbProblemLog(indexedDB).recentRuns(Date.now()))[0]).toMatchObject({ outcome: 'ai failed' }));
+  }, 15_000);
 
   it('says it has started, and while a request takes long, keeps saying the job is in hand', async () => {
     vi.useFakeTimers({ toFake: ['setInterval'] });

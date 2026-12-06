@@ -68,7 +68,13 @@ export type AnalysisOutcome =
   /** [untilPhotosOpen]: only Google Photos was missing; it continues by itself once it is back. */
   | { kind: 'paused'; reason: string; untilPhotosOpen: boolean }
   | { kind: 'stopped' }
-  | { kind: 'not-started'; reason: string };
+  | { kind: 'not-started'; reason: string }
+  /**
+   * The AI stopped working mid-run ([error]; seen as a WebGPU failure inside the AI runtime, on Linux
+   * with NVIDIA). With [restart], this run got far enough that a fresh background page (a new
+   * connection to the graphics card) should carry on; otherwise it pauses with [reason].
+   */
+  | { kind: 'ai failed'; reason: string; restart: boolean; error: unknown };
 
 export interface AnalysisDeps {
   /** Local-only run identity for suppressing milestones after a background-page restart. */
@@ -109,6 +115,22 @@ class Pause extends Error {
   }
 }
 class UserStop extends Error {}
+
+/** The AI model failed on a photo, after it had started: [cause] is what it threw. */
+class AiFailure extends Error {
+  constructor(readonly cause: unknown) {
+    super('The AI model failed');
+  }
+}
+
+/** When the AI stopped working and starting it afresh didn't help (or isn't worth trying). */
+export const AI_FAILED_TEXT = 'The AI stopped working on the graphics card. What was analysed is kept, and nothing in your library was changed. Resume to try again; if it keeps happening, update the graphics driver or restart the computer.';
+
+/**
+ * Photos this run must have analysed before an AI failure for a fresh start to be tried by itself:
+ * an AI that fails again straight away pauses, instead of restarting over and over.
+ */
+export const PHOTOS_BEFORE_RESTART = 20;
 
 const MAX_PAGE_ATTEMPTS = 3;
 /** The AI model failed to download or start for a reason it didn't explain itself (details in the log). */
@@ -152,6 +174,8 @@ class AnalysisSession {
   private speed: SpeedMeter | null = null;
   private lastEmitMs = 0;
   private readonly stats: AnalysisStats;
+  /** Photos given a fingerprint in this run. */
+  private embeddedThisRun = 0;
 
   constructor(private readonly deps: AnalysisDeps) {
     this.usageKey = deps.usageKey ?? crypto.randomUUID();
@@ -217,6 +241,15 @@ class AnalysisSession {
       return { kind: 'completed' };
     } catch (e) {
       if (e instanceof UserStop) return { kind: 'stopped' };
+      if (e instanceof AiFailure) {
+        const restart = this.embeddedThisRun >= PHOTOS_BEFORE_RESTART;
+        emitUsage({ name: 'feature_failed', params: { feature: 'analysis', reason: 'model' } });
+        if (!restart) {
+          this.progress = { ...this.progress, notice: AI_FAILED_TEXT, waiting: null };
+          await this.emit(true);
+        }
+        return { kind: 'ai failed', reason: AI_FAILED_TEXT, restart, error: e.cause };
+      }
       if (e instanceof Pause) {
         this.progress = { ...this.progress, notice: e.message, waiting: null, googleProblem: e.googleProblem };
         await this.emit(true);
@@ -288,7 +321,7 @@ class AnalysisSession {
     for (const [index, { photo, image }] of images.entries()) {
       await this.stopIfAsked();
       const start = this.now();
-      const vector = await this.deps.embedder.embed(image, PREFERRED_DETAIL);
+      const vector = await this.embed(image, PREFERRED_DETAIL);
       if (index > 0 || images.length === 1) timedMs += this.now() - start;
       fingerprints.push({ photo, image, vector });
     }
@@ -371,8 +404,9 @@ class AnalysisSession {
         reread = false;
         if (this.progress.waiting === WAITING_FOR_NETWORK_TEXT) this.progress = { ...this.progress, waiting: null };
         const aiStart = this.now();
-        const vector = images.print ? await this.deps.embedder.embed(images.print, detail) : null;
-        const faces = images.faces ? await this.deps.faces.find(images.faces) : null;
+        const vector = images.print ? await this.embed(images.print, detail) : null;
+        // The face model shares the AI runtime, which a failure on the graphics card can leave broken.
+        const faces = images.faces ? await this.ai(() => this.deps.faces.find(images.faces!)) : null;
         const saveStart = this.now();
         if (images.print && vector) await this.save(todo[i]!, images.print, vector, key);
         if (faces) await this.saveFaces(todo[i]!, faces);
@@ -387,6 +421,21 @@ class AnalysisSession {
       }
       if (!again) token = page.nextPageToken;
     } while (again || (token !== null && pending.size > 0));
+  }
+
+  private async embed(image: RgbaImage, detail: Detail): Promise<Float32Array> {
+    const vector = await this.ai(() => this.deps.embedder.embed(image, detail));
+    this.embeddedThisRun++;
+    return vector;
+  }
+
+  /** Runs the AI, telling its failures (on the graphics card, in its runtime) from everything else. */
+  private async ai<T>(work: () => Promise<T>): Promise<T> {
+    try {
+      return await work();
+    } catch (e) {
+      throw new AiFailure(e);
+    }
   }
 
   private async save(photo: LibraryPhoto, image: RgbaImage, vector: Float32Array, key: string): Promise<void> {

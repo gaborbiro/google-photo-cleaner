@@ -48,12 +48,23 @@ export function graphicsText(access: GraphicsAccess | null, os: Os): string {
   return os === null ? card : `${card} · ${os}`;
 }
 
-/** This computer's operating system, as Chrome names it; null when it can't say. */
-export async function currentOs(): Promise<Os> {
-  try {
-    return (await chrome.runtime.getPlatformInfo()).os;
-  } catch (error) {
-    console.warn('Photo Cleaner: could not ask which operating system there is', error);
-    return null;
-  }
+/** "linux", "win", "mac", "cros" from what the browser says its platform is ("Linux x86_64", "Windows", "macOS"…). */
+export function osFromPlatform(platform: string | undefined): Os {
+  const p = (platform ?? '').toLowerCase();
+  if (p === '') return null;
+  if (p.includes('cros') || p.includes('chrome os') || p.includes('chromeos')) return 'cros';
+  if (p.includes('android')) return 'android';
+  if (p.includes('linux')) return 'linux';
+  if (p.includes('win')) return 'win';
+  if (p.includes('mac')) return 'mac';
+  return 'other';
+}
+
+/**
+ * This computer's operating system; null when the browser can't say. Read from the browser, not
+ * chrome.runtime.getPlatformInfo: the background page (an offscreen document) has only runtime messaging.
+ */
+export function currentOs(): Os {
+  const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
+  return osFromPlatform(nav.userAgentData?.platform || nav.platform);
 }

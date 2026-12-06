@@ -31,7 +31,7 @@ export class TransformersEmbedder implements Embedder {
   async load(onProgress: (fraction: number) => void): Promise<void> {
     if (this.model) return;
     const access = await probeGraphics((navigator as Navigator & { gpu?: Parameters<typeof probeGraphics>[0] }).gpu);
-    if (access.kind !== 'card') throw new PlainError(noGraphicsText(access, await currentOs()));
+    if (access.kind !== 'card') throw new PlainError(noGraphicsText(access, currentOs()));
     await checkSpace();
     const loaded = new Map<string, number>();
     // Every file counts, the tokenizer (fetched with the processor) included.

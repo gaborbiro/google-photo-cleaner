@@ -54,7 +54,7 @@ export interface ProblemEntry extends Problem {
 }
 
 /** How a run ended; "running" while it goes, or when the background page closed before it could say. */
-export type RunOutcome = 'running' | 'completed' | 'paused' | 'stopped' | 'failed' | 'not-started' | 'stopped unexpectedly';
+export type RunOutcome = 'running' | 'completed' | 'paused' | 'stopped' | 'failed' | 'not-started' | 'stopped unexpectedly' | 'ai failed';
 
 /** One library read's or analysis's numbers, saved while it runs and when it ends. */
 export interface RunEntry {

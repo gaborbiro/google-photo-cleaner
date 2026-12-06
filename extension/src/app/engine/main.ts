@@ -34,6 +34,8 @@ const embedder = new TransformersEmbedder();
 const diagnostics = new IndexedDbProblemLog();
 const active = new Set<string>();
 let trashRunning = false;
+/** Set once this page has asked to be replaced by a fresh one: it starts nothing more. */
+let replacing = false;
 
 // --- run summaries (Copy diagnostics) ---
 
@@ -79,7 +81,7 @@ async function withRunSummary<O extends { kind: RunOutcome }>(kept: ReturnType<t
 
 /** "intel / gen-12lp · linux": the graphics card the browser offers, as WebGPU names it, or why there is none. */
 async function graphicsName(): Promise<string> {
-  const os = await currentOs();
+  const os = currentOs();
   try {
     return graphicsText(await probeGraphics((navigator as Navigator & { gpu?: Parameters<typeof probeGraphics>[0] }).gpu), os);
   } catch (error) {
@@ -195,6 +197,18 @@ async function runAnalysisJob(job: AnalysisJob): Promise<void> {
     stats,
     onProgress: async (progress) => void (await jobs.update(job.id, (j) => (j?.kind === 'analysis' ? reportProgress(j, progress, Date.now()) : j))),
   }));
+  if (outcome.kind === 'ai failed') {
+    console.error('Photo Cleaner: the AI stopped working', outcome.error);
+    recordUnexpected(outcome.restart ? 'analysis: the AI failed, starting afresh' : 'analysis: the AI failed', outcome.error);
+    if (outcome.restart) {
+      // The job stays running: a new background page has a new connection to the graphics card and a
+      // new AI runtime, and carries on from what is saved. (Only after this run made progress, so it can't loop.)
+      replacing = true;
+      await problemsSaved();
+      await chrome.runtime.sendMessage({ kind: 'app-restart-engine' });
+      return;
+    }
+  }
   await finish(job, outcome);
   // The popup can then say how many groups are waiting, before the review tab is ever opened.
   if (outcome.kind === 'completed') {
@@ -242,6 +256,7 @@ function startTrashQueues(): void {
 
 /** Starts a run for every running job that doesn't have one (one analysis at a time); asks to be closed when none is left. */
 async function check(): Promise<void> {
+  if (replacing) return;
   const all = await jobs.all();
   for (const job of all) {
     if (job.status !== 'running' || active.has(job.id)) continue;

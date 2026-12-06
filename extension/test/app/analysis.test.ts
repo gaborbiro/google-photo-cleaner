@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as usage from '../../src/app/shared/usageClient';
 import { IDBFactory } from 'fake-indexeddb';
-import { MODEL_FAILED_TEXT, NETWORK_PATIENCE_MS, OFFLINE_TEXT, runAnalysis, type AnalysisProgress, type Embedder, type FaceFinder } from '../../src/app/ai/analysis';
+import { AI_FAILED_TEXT, MODEL_FAILED_TEXT, NETWORK_PATIENCE_MS, PHOTOS_BEFORE_RESTART, OFFLINE_TEXT, runAnalysis, type AnalysisProgress, type Embedder, type FaceFinder } from '../../src/app/ai/analysis';
 import { FACE_INPUT, FACE_MODEL, type Face } from '../../src/app/ai/faces';
 import { PlainError } from '../../src/app/shared/errors';
 import { IndexedDbAnalysisStore } from '../../src/app/ai/analysisStore';
@@ -33,6 +33,19 @@ class FakeEmbedder implements Embedder {
     const v = new Float32Array(32);
     v[index % 32] = 1;
     return v;
+  }
+}
+
+/** A fake model that throws as the AI runtime did, on call [failAt] and every one after. */
+class FailingEmbedder extends FakeEmbedder {
+  readonly failure = new TypeError('Cannot read properties of undefined (reading \'destroy\')');
+  private count = 0;
+  constructor(clock: { now: number }, msPerPhoto: number, private readonly failAt: number) {
+    super(clock, msPerPhoto);
+  }
+  override async embed(image: RgbaImage, detail: Detail) {
+    if (++this.count >= this.failAt) throw this.failure;
+    return super.embed(image, detail);
   }
 }
 
@@ -425,6 +438,42 @@ describe('AI analysis', () => {
     const second = await analyse(env, embedder, clock);
     expect(second.outcome).toEqual({ kind: 'paused', reason: MODEL_FAILED_TEXT, untilPhotosOpen: false });
     warn.mockRestore();
+  });
+
+  it('when the AI fails part-way after real progress, it asks for a fresh start and keeps what it did', async () => {
+    // Seen on Linux with NVIDIA: the AI runtime failed inside WebGPU after ~900 photos.
+    const env = await setup(Array.from({ length: 60 }, (_, i) => fakeItem(i)));
+    const clock = { now: 0 };
+    const embedder = new FailingEmbedder(clock, 100, 40);
+    const { outcome } = await analyse(env, embedder, clock);
+    expect(outcome).toMatchObject({ kind: 'ai failed', restart: true, reason: AI_FAILED_TEXT });
+    expect((outcome as { error: unknown }).error).toBe(embedder.failure);
+    const kept = await env.store.embeddings(modelKey(140), 'account-a');
+    expect(kept.length).toBeGreaterThanOrEqual(PHOTOS_BEFORE_RESTART);
+
+    // The fresh start carries on from what was saved, without a second speed check.
+    const again = new FakeEmbedder(clock, 100);
+    const second = await analyse(env, again, clock);
+    expect(second.outcome).toEqual({ kind: 'completed' });
+    expect(again.calls).toHaveLength(60 - kept.length);
+    expect(await env.store.embeddings(modelKey(140), 'account-a')).toHaveLength(60);
+  });
+
+  it('when the AI fails before getting anywhere, it pauses, saying so, instead of starting afresh over and over', async () => {
+    const env = await setup(Array.from({ length: 60 }, (_, i) => fakeItem(i)));
+    const clock = { now: 0 };
+    const { outcome, progress } = await analyse(env, new FailingEmbedder(clock, 100, 3), clock);
+    expect(outcome).toMatchObject({ kind: 'ai failed', restart: false, reason: AI_FAILED_TEXT });
+    expect(progress.at(-1)!.notice).toBe(AI_FAILED_TEXT);
+  });
+
+  it('a failure of the face model (the same AI runtime) counts as the AI failing', async () => {
+    const env = await setup(Array.from({ length: 60 }, (_, i) => fakeItem(i)));
+    const clock = { now: 0 };
+    let looked = 0;
+    const faces: FaceFinder = { find: async () => { if (++looked > 30) throw new TypeError('Cannot read properties of undefined (reading \'destroy\')'); return []; } };
+    const { outcome } = await analyse(env, new FakeEmbedder(clock, 100), clock, { faces });
+    expect(outcome).toMatchObject({ kind: 'ai failed', restart: true });
   });
 
   it('reports the speed and where each photo\'s time goes', async () => {

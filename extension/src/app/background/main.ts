@@ -240,9 +240,12 @@ async function engineError(started: boolean, message: string, stack: string | nu
   await problemsSaved();
 }
 
-/** The background page stopped responding (the user pressed Restart): a new one carries on from the saved positions. */
+/**
+ * The background page stopped responding (the user pressed Restart), or its AI failed on the graphics
+ * card (it asks itself): a new one carries on from the saved positions.
+ */
 async function restartEngine(): Promise<void> {
-  console.warn('Photo Cleaner: restarting the background page, which stopped responding');
+  console.warn('Photo Cleaner: restarting the background page');
   if (await engineRunning()) await chrome.offscreen.closeDocument();
   await wakeEngine();
 }

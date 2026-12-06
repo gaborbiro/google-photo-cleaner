@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { graphicsText, noGraphicsText, probeGraphics } from '../../src/app/ai/graphics';
+import { describe, expect, it, vi } from 'vitest';
+import { currentOs, graphicsText, noGraphicsText, osFromPlatform, probeGraphics } from '../../src/app/ai/graphics';
 
 describe('graphics card access (WebGPU)', () => {
   it('tells a browser without WebGPU from one that offers no graphics card', async () => {
@@ -42,5 +42,30 @@ describe('graphics card access (WebGPU)', () => {
     expect(graphicsText({ kind: 'no-card' }, 'linux')).toBe('none, WebGPU offers no graphics card · linux');
     expect(graphicsText({ kind: 'no-webgpu' }, 'linux')).toBe('none, no WebGPU in this browser · linux');
     expect(graphicsText(null, 'linux')).toBe('unknown · linux');
+  });
+});
+
+describe('the operating system', () => {
+  it('is read from what the browser says its platform is', () => {
+    expect(osFromPlatform('Linux')).toBe('linux');
+    expect(osFromPlatform('Linux x86_64')).toBe('linux');
+    expect(osFromPlatform('Windows')).toBe('win');
+    expect(osFromPlatform('Win32')).toBe('win');
+    expect(osFromPlatform('macOS')).toBe('mac');
+    expect(osFromPlatform('MacIntel')).toBe('mac');
+    expect(osFromPlatform('Chrome OS')).toBe('cros');
+    expect(osFromPlatform('CrOS')).toBe('cros');
+    expect(osFromPlatform('')).toBeNull();
+    expect(osFromPlatform(undefined)).toBeNull();
+  });
+
+  it('needs nothing but the browser, so it works in the background page (an offscreen document)', () => {
+    vi.stubGlobal('chrome', new Proxy({}, { get: () => { throw new TypeError('not available in an offscreen document'); } }));
+    vi.stubGlobal('navigator', { userAgentData: { platform: 'Linux' }, platform: 'Linux x86_64' });
+    try {
+      expect(currentOs()).toBe('linux');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

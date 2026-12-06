@@ -276,13 +276,13 @@ describe('one Scan in two stages', () => {
 
   it('the Scan tab says where the step stands, as on the desktop', () => {
     const done = endJob(reportProgress(analysing, { ...analysing.progress, analysed: 17_202 }, 2), 'completed', null, NOW);
-    expect(scanTabTitle(scanView(null, null, NOW, 'tab'))).toBe('1 · Scan (needed)');
-    expect(scanTabTitle(scanView(reading, null, NOW, 'tab'))).toBe('1 · Scan (scanning)');
-    expect(scanTabTitle(scanView(pauseJob(reading, 2_000), null, NOW, 'tab'))).toBe('1 · Scan (needed)');
-    expect(scanTabTitle(scanView(scanned, analysing, NOW, 'tab'))).toBe('1 · Scan (scanning)');
-    expect(scanTabTitle(scanView(scanned, pauseJob(analysing, 2), NOW, 'tab'))).toBe('1 · Scan (needed)');
-    expect(scanTabTitle(scanView(scanned, done, NOW, 'tab'))).toBe('1 · Scan (done)');
-    expect(scanTabTitle(scanView(scanned, done, NOW + 2 * 86_400_000, 'tab'))).toBe('1 · Scan (out of date)');
+    expect(scanTabTitle(scanView(null, null, NOW, 'tab'))).toBe('Scan (needed)');
+    expect(scanTabTitle(scanView(reading, null, NOW, 'tab'))).toBe('Scan (scanning)');
+    expect(scanTabTitle(scanView(pauseJob(reading, 2_000), null, NOW, 'tab'))).toBe('Scan (needed)');
+    expect(scanTabTitle(scanView(scanned, analysing, NOW, 'tab'))).toBe('Scan (scanning)');
+    expect(scanTabTitle(scanView(scanned, pauseJob(analysing, 2), NOW, 'tab'))).toBe('Scan (needed)');
+    expect(scanTabTitle(scanView(scanned, done, NOW, 'tab'))).toBe('Scan (done)');
+    expect(scanTabTitle(scanView(scanned, done, NOW + 2 * 86_400_000, 'tab'))).toBe('Scan (out of date)');
   });
 
   it('the browser tab shows the progress, so the Scan can be followed from any tab', () => {
@@ -315,7 +315,7 @@ describe('the review tab', () => {
     });
     expect(page.accountName).toBe('someone@example.com');
     expect(page.versionLabel).toBe('v0.4.14');
-    expect(page.tabLabels).toEqual({ scan: '1 · Scan (needed)', duplicates: '2 · Duplicates', categories: 'Clutter', search: 'Search', settings: 'Settings' });
+    expect(page.tabLabels).toEqual({ scan: 'Scan (needed)', duplicates: 'Duplicates', categories: 'Clutter', search: 'Search', settings: 'Settings' });
     expect(page.protectionText).toBe('Never trashed: favourites, photos in an album and archived photos.');
     expect(page.feedback.mailto).toBe('mailto:nomadworkz@gmail.com?subject=Photo%20Cleaner%20feedback%20(v0.4.14)');
     expect(page.otherAccounts).toEqual([{ account: 'acc2-0123456789', href: '?account=acc2-0123456789', label: 'account acc2-012…', scanTitle: 'Photos not analysed yet' }]);
@@ -402,22 +402,22 @@ describe("the background's answer to Open Google Photos", () => {
 describe("the popup's and the panel's button to the review tab", () => {
   const scanned = endJob(startScanJob('acc1', 0), 'completed', null, NOW);
   const summary = { account: 'acc1', groupsToReview: 1_731, atMs: NOW + 1_000, protection: ALL_PROTECTED };
-  const toScan = { text: 'Open in tab', tab: 'scan' };
+  const toLast = { text: 'Open in tab', tab: null };
 
   it('offers the groups waiting, opening Duplicates, while that count can be trusted', () => {
     expect(launchButton(summary, scanned, null, ALL_PROTECTED, NOW + 2_000)).toEqual({ text: 'Review 1,731 groups', tab: 'duplicates' });
     expect(launchButton({ ...summary, groupsToReview: 1 }, scanned, null, ALL_PROTECTED, NOW + 2_000)).toEqual({ text: 'Review 1 group', tab: 'duplicates' });
   });
 
-  it('opens the Scan tab when there is nothing to review or the count may be wrong', () => {
+  it('opens the tab last open there when there is nothing to review or the count may be wrong', () => {
     const at = NOW + 2_000;
-    expect(launchButton(null, scanned, null, ALL_PROTECTED, at)).toEqual(toScan);
-    expect(launchButton({ ...summary, groupsToReview: 0 }, scanned, null, ALL_PROTECTED, at)).toEqual(toScan);
-    expect(launchButton(summary, endJob(startScanJob('acc1', 0), 'completed', null, NOW + 5_000), null, ALL_PROTECTED, at)).toEqual(toScan); // scanned since
-    expect(launchButton(summary, startScanJob('acc1', NOW + 1_500), null, ALL_PROTECTED, at)).toEqual(toScan); // scanning now
-    expect(launchButton(summary, scanned, null, { ...ALL_PROTECTED, albums: false }, at)).toEqual(toScan); // other choices
-    expect(launchButton(summary, scanned, null, ALL_PROTECTED, NOW + 25 * 3_600_000)).toEqual(toScan); // the scan is out of date
-    expect(launchButton(summary, undefined, undefined, undefined, at)).toEqual(toScan); // still loading
+    expect(launchButton(null, scanned, null, ALL_PROTECTED, at)).toEqual(toLast);
+    expect(launchButton({ ...summary, groupsToReview: 0 }, scanned, null, ALL_PROTECTED, at)).toEqual(toLast);
+    expect(launchButton(summary, endJob(startScanJob('acc1', 0), 'completed', null, NOW + 5_000), null, ALL_PROTECTED, at)).toEqual(toLast); // scanned since
+    expect(launchButton(summary, startScanJob('acc1', NOW + 1_500), null, ALL_PROTECTED, at)).toEqual(toLast); // scanning now
+    expect(launchButton(summary, scanned, null, { ...ALL_PROTECTED, albums: false }, at)).toEqual(toLast); // other choices
+    expect(launchButton(summary, scanned, null, ALL_PROTECTED, NOW + 25 * 3_600_000)).toEqual(toLast); // the scan is out of date
+    expect(launchButton(summary, undefined, undefined, undefined, at)).toEqual(toLast); // still loading
   });
 });
 
@@ -425,6 +425,7 @@ describe("the review tab's address", () => {
   it('names the account and the tab to open', () => {
     expect(reviewUrl('chrome-extension://x/review.html', 'acc 1', 'duplicates')).toBe('chrome-extension://x/review.html?account=acc%201#duplicates');
     expect(reviewUrl('chrome-extension://x/review.html', null, 'scan')).toBe('chrome-extension://x/review.html#scan');
+    expect(reviewUrl('chrome-extension://x/review.html', 'acc 1', null)).toBe('chrome-extension://x/review.html?account=acc%201'); // the tab last open there
   });
 
   it('is read back for the tab asked for, and nothing else', () => {

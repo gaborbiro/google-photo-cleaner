@@ -28,8 +28,11 @@ export type AppRequest =
    * request (only from the trash queue, which checks every photo again first).
    */
   | { kind: 'app-run-op'; account: string; op: PageOp; params: Record<string, unknown> }
-  /** Open the review tab for [account] on [tab], or bring the open one forward and switch it there. */
-  | { kind: 'app-open-review'; account: string | null; tab: ReviewTab }
+  /**
+   * Open the review tab for [account] on [tab], or bring the open one forward and switch it there.
+   * [tab] null: the tab last open there; an open review tab for the account is only brought forward.
+   */
+  | { kind: 'app-open-review'; account: string | null; tab: ReviewTab | null }
   /**
    * The best Photos tab, or a new one opened behind the page asking (a popup closes as another tab
    * comes forward, and must stay to open the tab's panel); answers `{ tabId }`. See [photosTabOf].
@@ -59,9 +62,10 @@ export const REVIEW_TABS: readonly ReviewTab[] = [...WORK_TABS, 'settings'];
 /**
  * The review tab's address for [account], opening [tab]: `review.html?account=…#duplicates`. Only the
  * part after # differs for the same account, so Chrome switches an open review tab without reloading it.
+ * [tab] null: no #, so the page opens on the tab last open there.
  */
-export function reviewUrl(page: string, account: string | null, tab: ReviewTab): string {
-  return `${page}${account ? `?account=${encodeURIComponent(account)}` : ''}#${tab}`;
+export function reviewUrl(page: string, account: string | null, tab: ReviewTab | null): string {
+  return `${page}${account ? `?account=${encodeURIComponent(account)}` : ''}${tab ? `#${tab}` : ''}`;
 }
 
 /** The tab asked for in the review tab's address ("#duplicates"); null when none. */

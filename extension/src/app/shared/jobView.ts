@@ -113,9 +113,9 @@ function duration(seconds: number): string {
 
 const NONE = { tone: null, stage: null, percent: null, indeterminate: false, lines: [], waiting: null, notice: null, noticeAction: null, timesText: null, fullSpeed: null, protectionKnown: false };
 
-/** The Scan step's tab title with its status, as on the desktop: "1 · Scan (done)". */
+/** The Scan tab's title with its status: "Scan (done)". */
 export function scanTabTitle(view: ScanView): string {
-  return `1 · Scan (${view.tabStatus})`;
+  return `Scan (${view.tabStatus})`;
 }
 
 /** The browser tab's title, so the Scan can be followed from any tab: "42% · Scanning · Photo Cleaner". */
@@ -378,10 +378,7 @@ export interface ReviewPageView {
   versionLabel: string;
   /** Settings' Feedback card: where to write, the email's subject naming the version. */
   feedback: FeedbackView;
-  /**
-   * The tabs' labels, numbered as on the desktop (which has Calibration as its step 2); Search and
-   * Settings are not steps. The Scan tab's carries its status: "1 · Scan (done)".
-   */
+  /** The tabs' labels. The Scan tab's carries its status: "Scan (done)". */
   tabLabels: Record<ReviewTab, string>;
   /**
    * Which photos are never trashed, on every work tab, since the choices themselves are in Settings:
@@ -439,7 +436,7 @@ export function reviewPageView(input: {
     accountName: selected === null ? null : accountLabel(selected, emailOf(selected)),
     versionLabel: versionLabel(version, localBuild),
     feedback: feedbackView(version),
-    tabLabels: { scan: shown ? scanTabTitle(shown) : '1 · Scan', duplicates: '2 · Duplicates', categories: 'Clutter', search: 'Search', settings: 'Settings' },
+    tabLabels: { scan: shown ? scanTabTitle(shown) : 'Scan', duplicates: 'Duplicates', categories: 'Clutter', search: 'Search', settings: 'Settings' },
     protectionText: selected === null || choices === undefined ? null : protectionText(choices),
     otherAccounts: jobs
       .filter((j): j is ScanJob => j.kind === 'library-scan' && j.account !== selected)
@@ -491,20 +488,21 @@ export function surfaceView(answer: AccountAnswer | undefined): SurfaceView {
 /** The popup's and the panel's one button to the review tab: what it says, and which tab it opens there. */
 export interface LaunchButton {
   text: string;
-  tab: ReviewTab;
+  /** null: the tab last open there (Scan the first time). */
+  tab: ReviewTab | null;
 }
 
 /**
  * "Review 1,731 groups", opening Duplicates, while the last count of groups waiting can be trusted.
- * Otherwise "Open in tab", opening Scan: nothing to review yet, or the count may be wrong (a scan or
- * analysis finished since, the scan is out of date so nothing can be offered, or the protection
- * choices changed).
+ * Otherwise "Open in tab", on the tab last open there: nothing to review yet, or the count may be
+ * wrong (a scan or analysis finished since, the scan is out of date so nothing can be offered, or the
+ * protection choices changed). The Scan tab's title says when the scan needs doing.
  */
 export function launchButton(summary: ReviewSummary | null, scan: ScanJob | null | undefined, analysis: AnalysisJob | null | undefined, choices: ProtectionChoices | undefined, nowMs: number): LaunchButton {
-  const toScan: LaunchButton = { text: 'Open in tab', tab: 'scan' };
-  if (!summary || summary.groupsToReview === 0 || !scan || scan.finishedAtMs === null || choices === undefined) return toScan;
-  if (scan.finishedAtMs > summary.atMs || (analysis?.finishedAtMs ?? 0) > summary.atMs) return toScan;
-  if (nowMs - scan.finishedAtMs > SCAN_MAX_AGE_MS) return toScan;
-  if (JSON.stringify(choices) !== JSON.stringify(summary.protection)) return toScan;
+  const toLast: LaunchButton = { text: 'Open in tab', tab: null };
+  if (!summary || summary.groupsToReview === 0 || !scan || scan.finishedAtMs === null || choices === undefined) return toLast;
+  if (scan.finishedAtMs > summary.atMs || (analysis?.finishedAtMs ?? 0) > summary.atMs) return toLast;
+  if (nowMs - scan.finishedAtMs > SCAN_MAX_AGE_MS) return toLast;
+  if (JSON.stringify(choices) !== JSON.stringify(summary.protection)) return toLast;
   return { text: `Review ${count(summary.groupsToReview, 'group', 'groups')}`, tab: 'duplicates' };
 }

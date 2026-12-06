@@ -330,7 +330,7 @@ describe('the pages draw', () => {
     expect(root.textContent).not.toContain('Something not working?');
     expect(root.querySelector('.version')).toBeNull();
 
-    await click(root, '2 · Duplicates');
+    await click(root, 'Duplicates');
     await vi.waitFor(() => expect(root.querySelectorAll('.duplicates:not([hidden]) .tiles > *')).toHaveLength(3), { timeout: 3_000 });
     await shows(root, 'D · Trash selected');
     expect(root.querySelector('.duplicates:not([hidden]) .protection-line')?.textContent).toBe(`${allProtected} Change`);
@@ -350,21 +350,21 @@ describe('the pages draw', () => {
     expect(settings.querySelector('.version')?.textContent).toBe('v1.2.3');
     expect(settings.lastElementChild?.classList.contains('version')).toBe(true); // at the foot, below Erase
 
-    await click(root, '1 · Scan');
+    await click(root, 'Scan');
     await vi.waitFor(() => expect(root.querySelector('.settings-tab')?.hasAttribute('hidden')).toBe(true));
   });
 
   it('review tab: Duplicates says how many photos are not analysed yet', async () => {
     await scannedAndAnalysed(indexedDB, 2);
     const root = await open('review', '?account=account-a');
-    await click(root, '2 · Duplicates');
+    await click(root, 'Duplicates');
     await shows(root, '2 photos are not analysed yet', 'D · Trash selected');
   });
 
   it('review tab before any scan: every tab says what to do first', async () => {
     const root = await open('review', '?account=account-a');
     await shows(root, 'Scan library');
-    await click(root, '2 · Duplicates');
+    await click(root, 'Duplicates');
     await shows(root, 'Open Scan');
     await click(root, 'Search');
     await shows(root, 'Open Scan');
@@ -395,7 +395,7 @@ const decisions = () => new IndexedDbReviewStore(indexedDB).activeDecisions('acc
 async function duplicatesShown() {
   await scannedAndAnalysed(indexedDB);
   const root = await open('review', '?account=account-a');
-  await click(root, '2 · Duplicates');
+  await click(root, 'Duplicates');
   await vi.waitFor(() => expect(labels(root)).toEqual(['KEEP · protected (favourite)', 'TRASH', 'TRASH']), { timeout: 3_000 });
   return root;
 }
@@ -551,7 +551,7 @@ describe('clicks and keys reach what they should', () => {
     expect(scrolledTo.at(-1)).toBe(next);
 
     // Back on Duplicates, the burst's photos are in the trash queue: its group is gone.
-    await click(root, '2 · Duplicates');
+    await click(root, 'Duplicates');
     await vi.waitFor(() => expect(dupTiles(root)).toHaveLength(0), { timeout: 3_000 });
   });
 
@@ -757,7 +757,7 @@ describe('clicks and keys reach what they should', () => {
   it("Search: D asks first, saying the photos go to Google Photos' trash", async () => {
     await scannedAndAnalysed(indexedDB);
     const root = await open('review', '?account=account-a');
-    await click(root, '2 · Duplicates');
+    await click(root, 'Duplicates');
     await vi.waitFor(() => expect(dupTiles(root)).toHaveLength(3), { timeout: 3_000 });
     await click(root, 'Search more like these');
     await vi.waitFor(() => expect(searchTiles(root).length).toBeGreaterThan(0), { timeout: 3_000 });
@@ -784,7 +784,7 @@ describe('clicks and keys reach what they should', () => {
     favourites.click();
     await shows(root, 'Eligible5', 'Never trashed: favourites, photos in an album and archived photos.');
 
-    await click(root, '2 · Duplicates');
+    await click(root, 'Duplicates');
     const change = await vi.waitFor(() => {
       const button = root.querySelector<HTMLButtonElement>('.duplicates:not([hidden]) .protection-line button');
       expect(button).not.toBeNull();
@@ -793,7 +793,7 @@ describe('clicks and keys reach what they should', () => {
     change.click();
     await vi.waitFor(() => expect(root.querySelector('.settings-tab')?.hasAttribute('hidden')).toBe(false));
 
-    await click(root, '1 · Scan');
+    await click(root, 'Scan');
     await click(root, 'Check for new photos');
     await vi.waitFor(() => expect(requests('app-wake-engine')).toHaveLength(1));
     expect((await new IndexedDbJobStore(indexedDB).get(jobId('library-scan', 'account-a')))!.status).toBe('running');
@@ -807,14 +807,14 @@ describe('clicks and keys reach what they should', () => {
     await vi.waitFor(() => expect(labels(again)).toHaveLength(3), { timeout: 3_000 });
   });
 
-  it('popup: its two buttons ask for the review tab on Scan, and open the signed-in Photos tab’s panel, bringing the tab forward', async () => {
+  it('popup: its two buttons ask for the review tab on the tab last open there, and open the signed-in Photos tab’s panel, bringing the tab forward', async () => {
     await scannedAndAnalysed(indexedDB);
     const root = await open('popup');
     await shows(root, 'Open in tab');
     expect([...root.querySelectorAll('.launch button')].map((b) => b.textContent)).toEqual(['Open in tab ↗', 'Open panel in Google Photos ↗']);
     await click(root, 'Open in tab');
     await click(root, 'Open panel in Google Photos');
-    expect(requests('app-open-review')).toEqual([{ kind: 'app-open-review', account: 'account-a', tab: 'scan' }]);
+    expect(requests('app-open-review')).toEqual([{ kind: 'app-open-review', account: 'account-a', tab: null }]);
     // Chrome opens a side panel only straight from a click: the popup asks Chrome itself, not the service worker.
     expect(sidePanelCalls).toEqual([
       ['setOptions', { tabId: PHOTOS_TAB, path: `panel.html?tab=${PHOTOS_TAB}`, enabled: true }],
@@ -1180,12 +1180,12 @@ describe('clicks and keys reach what they should', () => {
     await ready(empty, 'Copy diagnostics');
   });
 
-  it('panel: Open in tab asks for the review tab on Scan', async () => {
+  it('panel: Open in tab asks for the review tab on the tab last open there', async () => {
     await scannedAndAnalysed(indexedDB);
     const root = await open('panel');
     await shows(root, 'Open in tab');
     await click(root, 'Open in tab');
-    expect(requests('app-open-review')).toEqual([{ kind: 'app-open-review', account: 'account-a', tab: 'scan' }]);
+    expect(requests('app-open-review')).toEqual([{ kind: 'app-open-review', account: 'account-a', tab: null }]);
   });
 
   it('erase (in the review tab’s Settings) takes two clicks; Cancel goes back; a failure is shown and can be tried again', async () => {
@@ -1441,14 +1441,14 @@ describe('the Categories tab', () => {
     await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(1));
 
     // Duplicates: the burst's photos are in the trash queue, so its group is gone.
-    await click(root, '2 · Duplicates');
+    await click(root, 'Duplicates');
     await vi.waitFor(() => expect(dupTiles(root)).toHaveLength(0), { timeout: 3_000 });
     await click(root.querySelector<HTMLElement>('nav.tabs .page-tabs')!, 'Receipts'); // straight back to its page
     await click(root, 'Undo');
     await vi.waitFor(async () => expect(await decisions()).toEqual([]));
     await shows(root, 'Undone:');
     // The other tabs follow the undo too.
-    await click(root, '2 · Duplicates');
+    await click(root, 'Duplicates');
     await vi.waitFor(() => expect(labels(root)).toEqual(['KEEP · protected (favourite)', 'TRASH', 'TRASH']), { timeout: 3_000 });
   });
 

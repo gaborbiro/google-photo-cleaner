@@ -108,7 +108,7 @@ function Review() {
     window.addEventListener('hashchange', follow);
     return () => window.removeEventListener('hashchange', follow);
   });
-  // The Scan tab shows its status, as on the desktop: "1 · Scan (done)"; the browser tab its progress.
+  // The Scan tab shows its status: "Scan (done)"; the browser tab its progress.
   const scan = selected !== null && job !== undefined && analysis !== undefined ? scanView(job, analysis, Date.now(), 'tab') : null;
   const pageTitle = scan ? documentTitle(scan) : 'Photo Cleaner';
   useEffect(() => {

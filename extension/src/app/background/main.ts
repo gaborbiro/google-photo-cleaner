@@ -332,13 +332,15 @@ async function offerPanel(tab: chrome.tabs.Tab): Promise<void> {
 /**
  * Opens the review tab on [tab], or brings the open one forward. For the account it already shows, only
  * the part after # changes: Chrome then switches its tab without a reload, keeping selections and place.
+ * [tab] null: the tab last open there; a review tab already showing the account is only brought forward.
  */
-async function openReview(account: string | null, tab: ReviewTab): Promise<void> {
+async function openReview(account: string | null, tab: ReviewTab | null): Promise<void> {
   const base = chrome.runtime.getURL('review.html');
   const existing = (await chrome.tabs.query({ url: `${base}*` }))[0];
   const url = reviewUrl(base, account, tab);
   if (existing?.id !== undefined) {
-    await chrome.tabs.update(existing.id, { active: true, url });
+    const sameAccount = existing.url?.split('#')[0] === reviewUrl(base, account, null);
+    await chrome.tabs.update(existing.id, tab === null && sameAccount ? { active: true } : { active: true, url });
     if (existing.windowId !== undefined) await chrome.windows.update(existing.windowId, { focused: true });
   } else {
     await chrome.tabs.create({ url });

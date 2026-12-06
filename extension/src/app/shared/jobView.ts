@@ -230,7 +230,9 @@ function analysingView(scan: ScanJob, job: AnalysisJob, nowMs: number, surface: 
   if (surface === 'tab' && job.status === 'running' && p.perPhotoMs !== null) {
     const t = p.perPhotoMs;
     const ms = (value: number) => Math.round(value);
-    lines.push(`Per photo (ms): AI ${ms(t.ai)} · preview ${ms(t.preview)} · save ${ms(t.save)} · gentle ${ms(t.pace)} · other ${ms(t.other)}`);
+    // The AI's steps run side by side, so they don't add up to its time; each shows on its own.
+    const steps = t.fingerprint === undefined || t.faces === undefined ? '' : ` (fingerprint ${ms(t.fingerprint)} · faces ${ms(t.faces)}, side by side)`;
+    lines.push(`Per photo (ms): AI ${ms(t.ai)}${steps} · preview ${ms(t.preview)} · save ${ms(t.save)} · gentle ${ms(t.pace)} · other ${ms(t.other)}`);
   }
   const base = {
     ...NONE,

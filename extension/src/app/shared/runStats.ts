@@ -41,6 +41,9 @@ export interface AnalysisRunStats {
   pagesMs: number;
   /** Per photo, summed over the run (see ai/speed.ts PhotoTiming). */
   aiMs: number;
+  /** The AI's two steps on their own, overlapping (2026-12-06; absent in stats saved before). */
+  fingerprintMs?: number;
+  facesMs?: number;
   previewMs: number;
   saveMs: number;
   gentleMs: number;
@@ -102,10 +105,12 @@ export class AnalysisStats {
     Object.assign(this.stats, { photos, alreadyAnalysed, detail, measuredPhotosPerSecond });
   }
 
-  photo(t: { ai: number; preview: number; save: number; pace: number; other: number }): void {
+  photo(t: { ai: number; fingerprint?: number; faces?: number; preview: number; save: number; pace: number; other: number }): void {
     const s = this.stats;
     s.photosDone++;
     s.aiMs += t.ai;
+    s.fingerprintMs = (s.fingerprintMs ?? 0) + (t.fingerprint ?? 0);
+    s.facesMs = (s.facesMs ?? 0) + (t.faces ?? 0);
     s.previewMs += t.preview;
     s.saveMs += t.save;
     s.gentleMs += t.pace;

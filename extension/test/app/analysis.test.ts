@@ -507,7 +507,19 @@ describe('AI analysis', () => {
     const { progress } = await analyse(env, new FakeEmbedder(clock, 250), clock);
     const last = progress.at(-1)!;
     expect(last.photosPerSecond).toBeCloseTo(4);
-    expect(last.perPhotoMs).toEqual({ other: 0, pace: 0, preview: 0, ai: 250, save: 0 });
+    expect(last.perPhotoMs).toEqual({ other: 0, pace: 0, preview: 0, ai: 250, fingerprint: 250, faces: 0, save: 0 });
+  });
+
+  it('times the fingerprint and the faces each on its own, so a step that grows shows', async () => {
+    // Faces added a third to each photo, after the fingerprint, and the one "AI" time hid it (2026-12-06).
+    const env = await setup(Array.from({ length: 30 }, (_, i) => fakeItem(i)));
+    const clock = { now: 0 };
+    const faces: FaceFinder = { find: async () => { await new Promise((resolve) => setTimeout(resolve, 0)); clock.now += 130; return []; } };
+    const stats = new AnalysisStats();
+    const { progress } = await analyse(env, new FakeEmbedder(clock, 280), clock, { faces, stats });
+    expect(progress.at(-1)!.perPhotoMs).toMatchObject({ fingerprint: 280, faces: 130 });
+    expect(stats.stats.fingerprintMs).toBe(stats.stats.photosDone * 280);
+    expect(stats.stats.facesMs).toBe(stats.stats.photosDone * 130);
   });
 
   it('a run with nothing new finishes at once: no model to start, no library to read', async () => {

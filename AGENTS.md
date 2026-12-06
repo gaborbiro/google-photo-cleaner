@@ -88,6 +88,18 @@ tested in `commonTest`, and compiled for the extension. Don't reimplement them i
   changes: run `./gradlew kotlinUpgradePackageLock` and commit the lock.
 - The extension's trash queue and search ranking are TypeScript for now (see the roadmap).
 
+**Speed.** The analysis does every photo of a library, often tens of thousands: 100 ms more per photo
+is more than an hour more for 48,000 photos. (Face search, added after the fingerprint on the background
+page's one thread, made it a third slower on a fast graphics card, and the one "AI" time hid it.)
+- Before adding work to each photo (the analysis loop in `ai/analysis.ts`), measure what it costs per
+  photo, on one processor core as the extension runs it (`npm run bench:faces` shows how, for the face
+  model), and say it in the commit message.
+- Nothing heavy runs one after the other on the background page's thread: the graphics card waits
+  meanwhile. Work for the processor goes to a worker (like `ai/faceWorker.ts`) and runs beside the
+  fingerprint; `extension/test/app/analysis.test.ts` checks the two run side by side.
+- Every step of a photo's work is timed on its own and shows in the review tab's "Per photo (ms)" and in
+  Copy diagnostics (`ai/speed.ts`, `shared/runStats.ts`): a new step adds its own entry.
+
 **The extension's database** (`extension/src/app/shared/db.ts`, version in `shared/constants.ts`):
 - Add stores in `upgrade()` only through `create(...)`, which only adds and is safe to run again.
   Never drop or clear users' data in an upgrade. (The two exceptions: the upgrade from version 1

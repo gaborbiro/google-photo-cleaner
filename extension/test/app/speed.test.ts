@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { SpeedMeter, type PhotoTiming } from '../../src/app/ai/speed';
 
-const timing = (ai: number, rest: Partial<PhotoTiming> = {}): PhotoTiming => ({ other: 0, pace: 0, preview: 0, ai, save: 0, ...rest });
+/** A photo whose AI time was its fingerprint (faces, side by side, took less). */
+const timing = (ai: number, rest: Partial<PhotoTiming> = {}): PhotoTiming => ({ other: 0, pace: 0, preview: 0, ai, fingerprint: ai, faces: 0, save: 0, ...rest });
 
 describe('speed over the last minute', () => {
   it('nothing to say before the first photo', () => {
@@ -26,8 +27,15 @@ describe('speed over the last minute', () => {
 
   it('shows where the time goes, averaged per photo', () => {
     const meter = new SpeedMeter(0);
-    meter.record(1_000, timing(300, { preview: 100, save: 10 }));
-    meter.record(2_000, timing(100, { preview: 0, save: 30, other: 20 }));
-    expect(meter.recent(2_000)!.perPhoto).toEqual({ other: 10, pace: 0, preview: 50, ai: 200, save: 20 });
+    meter.record(1_000, timing(300, { preview: 100, save: 10, faces: 120 }));
+    meter.record(2_000, timing(100, { preview: 0, save: 30, other: 20, faces: 80 }));
+    expect(meter.recent(2_000)!.perPhoto).toEqual({ other: 10, pace: 0, preview: 50, ai: 200, fingerprint: 200, faces: 100, save: 20 });
+  });
+
+  it('a timing saved before the AI\'s steps were timed on their own counts as none', () => {
+    const meter = new SpeedMeter(0);
+    meter.record(1_000, { other: 0, pace: 0, preview: 0, ai: 300, save: 0 });
+    meter.record(2_000, timing(100, { faces: 60 }));
+    expect(meter.recent(2_000)!.perPhoto).toMatchObject({ ai: 200, fingerprint: 50, faces: 30 });
   });
 });

@@ -9,7 +9,8 @@
     "package": "node build.mjs --usage --release && node scripts/package.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "full": "node scripts/full.mjs"
+    "full": "node scripts/full.mjs",
+    "bench:faces": "node scripts/benchFaces.mjs"
   },
   "devDependencies": {
     "@types/chrome": "0.3.5",

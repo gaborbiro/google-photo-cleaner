@@ -119,7 +119,7 @@ function analysisRunLines(s: AnalysisRunStats, spanMs: number): string[] {
   const rate = spanMs > 0 ? (s.photosDone * 1000) / spanMs : 0;
   return [
     `   ${n(s.photosDone)} photos done of ${n(s.photos)} (${n(s.alreadyAnalysed)} analysed before this run) · ${n(s.previewsFailed)} previews failed · ${rate.toFixed(1)} photos/s over the run`,
-    `   Time: AI ${spanText(s.aiMs)} · waiting for previews ${spanText(s.previewMs)} · saving ${spanText(s.saveMs)} · held back by gentle mode ${spanText(s.gentleMs)} · other ${spanText(s.otherMs)}` +
+    `   Time: AI ${spanText(s.aiMs)}${s.fingerprintMs === undefined || s.facesMs === undefined ? '' : ` (fingerprints ${spanText(s.fingerprintMs)} · faces ${spanText(s.facesMs)}, side by side)`} · waiting for previews ${spanText(s.previewMs)} · saving ${spanText(s.saveMs)} · held back by gentle mode ${spanText(s.gentleMs)} · other ${spanText(s.otherMs)}` +
       ` · reading the library ${spanText(s.pagesMs)} · AI model ${spanText(s.modelMs)} (${s.modelCached === null ? 'files ?' : s.modelCached ? 'already on this computer' : 'downloaded'}) · speed check ${spanText(s.speedCheckMs)}`,
     ...(s.rateLimits > 0 ? [`   Google limited previews ${n(s.rateLimits)} ${s.rateLimits === 1 ? 'time' : 'times'}, ${spanText(s.rateLimitWaitMs)} waited`] : []),
     ...((s.networkWaits ?? 0) > 0 ? [`   Waited for the network ${n(s.networkWaits ?? 0)} ${s.networkWaits === 1 ? 'time' : 'times'}, ${spanText(s.networkWaitMs ?? 0)} in all`] : []),

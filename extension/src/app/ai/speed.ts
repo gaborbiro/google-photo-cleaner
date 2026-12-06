@@ -12,8 +12,14 @@ export interface PhotoTiming {
   pace: number;
   /** Waiting for its preview to arrive from Google (prefetching should hide this). */
   preview: number;
-  /** The AI model on the graphics card. */
+  /** The AI: the fingerprint and the faces, side by side. What the photo waited for them. */
   ai: number;
+  /**
+   * Each AI step on its own (2026-12-06; absent before): the fingerprint on the graphics card, the faces in
+   * their worker. They overlap, so they don't add up to [ai]; a step that grows shows here.
+   */
+  fingerprint?: number;
+  faces?: number;
   /** Quality measurement and saving. */
   save: number;
 }
@@ -40,10 +46,10 @@ export class SpeedMeter {
     const count = this.done.length;
     const spanMs = nowMs - Math.max(this.startedAtMs, nowMs - SPEED_WINDOW_MS);
     if (count === 0 || spanMs <= 0) return null;
-    const average = (part: keyof PhotoTiming) => this.done.reduce((total, d) => total + d.timing[part], 0) / count;
+    const average = (part: keyof PhotoTiming) => this.done.reduce((total, d) => total + (d.timing[part] ?? 0), 0) / count;
     return {
       photosPerSecond: (count * 1000) / spanMs,
-      perPhoto: { other: average('other'), pace: average('pace'), preview: average('preview'), ai: average('ai'), save: average('save') },
+      perPhoto: { other: average('other'), pace: average('pace'), preview: average('preview'), ai: average('ai'), fingerprint: average('fingerprint'), faces: average('faces'), save: average('save') },
     };
   }
 

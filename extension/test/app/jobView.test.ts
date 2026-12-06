@@ -210,6 +210,12 @@ describe('one Scan in two stages', () => {
     }
   });
 
+  it('shows the AI\'s two steps on their own: they run side by side, so they don\'t add up to its time', () => {
+    const timed = reportProgress(analysing, { ...analysing.progress, perPhotoMs: { ai: 281, fingerprint: 279.6, faces: 131.2, preview: 30.6, save: 5, pace: 0, other: 2 } }, 1);
+    expect(scanView(scanned, timed, NOW, 'tab').steps[1].lines)
+      .toContain('Per photo (ms): AI 281 (fingerprint 280 · faces 131, side by side) · preview 31 · save 5 · gentle 0 · other 2');
+  });
+
   it('checking again counts only the new photos, not the whole library', () => {
     const again = reportProgress(analysing, { ...analysing.progress, analysed: 17_200, newPhotos: 3, newAnalysed: 1 }, 1);
     const view = scanView(scanned, again, NOW, 'tab');

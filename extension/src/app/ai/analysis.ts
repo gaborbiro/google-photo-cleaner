@@ -406,17 +406,23 @@ class AnalysisSession {
         const aiStart = this.now();
         // Side by side: the fingerprint on the graphics card, the faces on another processor core (the face worker).
         // A failure of either counts as the AI failing.
-        const [vector, faces] = await Promise.all([
-          images.print ? this.embed(images.print, detail) : null,
-          images.faces ? this.ai(() => this.deps.faces.find(images.faces!)) : null,
+        // Each step is timed on its own too, so one that grows shows (Per photo, Copy diagnostics).
+        const [fingerprinted, faceSearch] = await Promise.all([
+          images.print ? this.timed(() => this.embed(images.print!, detail)) : null,
+          images.faces ? this.timed(() => this.ai(() => this.deps.faces.find(images.faces!))) : null,
         ]);
+        const vector = fingerprinted?.result ?? null;
+        const faces = faceSearch?.result ?? null;
         const saveStart = this.now();
         if (images.print && vector) await this.save(todo[i]!, images.print, vector, key);
         if (faces) await this.saveFaces(todo[i]!, faces);
         const end = this.now();
         lastPhotoMs = saveStart - aiStart;
         this.progress = { ...this.progress, newAnalysed: this.progress.newAnalysed + 1 };
-        const timing = { other: paceStart - lastEnd, pace: previewStart - paceStart, preview: aiStart - previewStart, ai: saveStart - aiStart, save: end - saveStart };
+        const timing: PhotoTiming = {
+          other: paceStart - lastEnd, pace: previewStart - paceStart, preview: aiStart - previewStart, ai: saveStart - aiStart,
+          fingerprint: fingerprinted?.ms ?? 0, faces: faceSearch?.ms ?? 0, save: end - saveStart,
+        };
         this.speed!.record(end, timing);
         this.stats.photo(timing);
         await this.emit(false);
@@ -424,6 +430,13 @@ class AnalysisSession {
       }
       if (!again) token = page.nextPageToken;
     } while (again || (token !== null && pending.size > 0));
+  }
+
+  /** [work]'s result, and how long it took. */
+  private async timed<T>(work: () => Promise<T>): Promise<{ result: T; ms: number }> {
+    const start = this.now();
+    const result = await work();
+    return { result, ms: this.now() - start };
   }
 
   private async embed(image: RgbaImage, detail: Detail): Promise<Float32Array> {

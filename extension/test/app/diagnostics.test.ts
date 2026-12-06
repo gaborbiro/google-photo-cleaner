@@ -129,6 +129,20 @@ describe('the recent runs in the diagnostics text', () => {
     ].join('\n'));
   });
 
+  it('a run summary splits the AI\'s time into its two steps, which run side by side', () => {
+    const start = new Date(2026, 11, 6, 19, 0, 0).getTime();
+    const run: RunEntry = {
+      type: 'run', runKey: 'analysis:acc1@3', version: '0.6.5', startedAtMs: start, atMs: start + 3_600_000, outcome: 'running',
+      stats: {
+        stage: 'analysis', photos: 48_406, alreadyAnalysed: 14_567, photosDone: 10_000, previewsFailed: 0, detail: 140, measuredPhotosPerSecond: 3.6,
+        modelMs: 16_000, modelCached: true, speedCheckMs: 0, pagesMs: 3_000, aiMs: 2_810_000, fingerprintMs: 2_800_000, facesMs: 1_300_000,
+        previewMs: 60_000, saveMs: 80_000, gentleMs: 0, otherMs: 80_000, rateLimits: 0, rateLimitWaitMs: 0, fullSpeedAtStart: true, fullSpeedNow: true, graphics: 'nvidia / turing · linux',
+      },
+    };
+    const text = diagnosticsText({ version: '0.6.5', nowMs: NOW, scan: null, analysis: null, problems: [], runs: [run], report: null, usageAnswer: 'unknown', usageConfigured: true });
+    expect(text).toContain('   Time: AI 46 min 50 s (fingerprints 46 min 40 s · faces 21 min 40 s, side by side) · waiting for previews 1 min 0 s · ');
+  });
+
   it('writes spans of time plainly', () => {
     expect([0, 450, 8_100, 42_000, 242_000, 5_400_000].map(spanText)).toEqual(['0 s', '0.5 s', '8.1 s', '42 s', '4 min 2 s', '1 h 30 min']);
   });

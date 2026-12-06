@@ -216,6 +216,8 @@ export interface ReviewPageView {
   confirm: ConfirmView | null;
   /** After trashing: what was moved, with Undo while it can be undone. */
   trashed: { text: string; canUndo: boolean } | null;
+  /** "Trashed from here", as in the category's fold: the only place a tag's batches can be restored from. */
+  history: BatchView[];
   canSelectAll: boolean;
 }
 
@@ -582,10 +584,19 @@ export class CategoriesModel {
     });
   }
 
-  /** A section's categories that have photos (or set-aside ones), largest first. */
+  /**
+   * A section's categories that have photos (or set-aside ones), largest first; one emptied by trashing stays while
+   * its photos can still be restored, so its "Trashed from here" can be reached (the user, 2026-12-06).
+   */
   private listed(section: 'clutter' | 'other'): Group[] {
     const kinds: PlaceKind[] = section === 'clutter' ? ['clutter'] : ['keep', 'neutral', 'hard'];
-    return [...this.groups.values()].filter((g) => kinds.includes(g.info.kind) && g.entries.length > 0).sort((a, b) => b.shown - a.shown);
+    return [...this.groups.values()].filter((g) => kinds.includes(g.info.kind) && (g.entries.length > 0 || this.trashedRecently(g.info.id) > 0)).sort((a, b) => b.shown - a.shown);
+  }
+
+  /** How many photos trashed from [id] can still be restored: in batches not undone and younger than Google's trash days. */
+  private trashedRecently(id: string): number {
+    const nowMs = this.deps.now();
+    return this.batchList.filter((b) => b.place === id && !b.undone && nowMs < b.atMs + TRASH_DAYS * DAY_MS).reduce((sum, b) => sum + b.photos, 0);
   }
 
   private fewOf(fewId: string): string[] {
@@ -1373,6 +1384,8 @@ export class CategoriesModel {
     const parts = [count(group.shown, 'photo', 'photos')];
     if (group.protectedShown > 0) parts.push(`${n(group.protectedShown)} protected`);
     if (group.setAside > 0) parts.push(`${n(group.setAside)} set aside`);
+    const trashed = this.trashedRecently(id);
+    if (trashed > 0) parts.push(`${n(trashed)} in the trash`);
     const { surest, leastSure } = open ? this.preview(id) : { surest: [], leastSure: [] };
     const nowMs = this.deps.now();
     return {
@@ -1426,7 +1439,7 @@ export class CategoriesModel {
         folds: otherFolds!.map((id) => this.foldView(id, focusedId)),
       });
     }
-    const chips = ready ? [...this.groups.values()].filter((g) => g.info.kind === 'tag' && g.shown > 0).map((g) => ({ id: g.info.id, text: `${g.info.label} · ${n(g.shown)}` })) : [];
+    const chips = ready ? [...this.groups.values()].filter((g) => g.info.kind === 'tag' && (g.shown > 0 || this.trashedRecently(g.info.id) > 0)).map((g) => ({ id: g.info.id, text: `${g.info.label} · ${n(g.shown)}` })) : [];
     const analysed = library?.photos.size ?? 0;
     return {
       workingText: this.loadingText ?? (!this.started || (library === null && this.failure === null) ? 'Reading your library…' : null),
@@ -1484,6 +1497,7 @@ export class CategoriesModel {
       showingSetAside: page.showSetAside,
       confirm: page.confirming,
       trashed: page.trashed ? { text: page.trashed.text, canUndo: !page.trashed.undone && page.trashed.decisionId !== null } : null,
+      history: this.historyOf(page.info.id, this.deps.now()),
       canSelectAll: !page.preselected,
     };
   }

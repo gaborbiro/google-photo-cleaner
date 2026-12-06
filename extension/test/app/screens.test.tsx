@@ -1438,6 +1438,7 @@ describe('the Categories tab', () => {
     await vi.waitFor(async () => expect(await decisions()).toMatchObject([{ kind: 'APPROVED', groupId: expect.stringMatching(/^category:receipts:/), items: [{ mediaKey: 'lib-1' }, { mediaKey: 'lib-2' }] }]));
     expect(requests('app-wake-engine')).toHaveLength(1); // the background page sends them
     await shows(root, 'Moved 2 photos from Receipts to the trash.');
+    await shows(root, 'Trashed from here'); // on the page too, with its Restore
     await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(1));
 
     // Duplicates: the burst's photos are in the trash queue, so its group is gone.
@@ -1461,6 +1462,7 @@ describe('the Categories tab', () => {
     press('d');
     press('Enter');
     await shows(root, 'Moved 2 photos from Receipts to the trash.');
+    await shows(root, 'Trashed from here'); // on the page too, with its Restore
     press('Escape');
     await vi.waitFor(() => expect(fold(root, 'Receipts')?.querySelector('.fold-history')).toBeTruthy());
     expect(fold(root, 'Receipts')!.querySelector('.fold-history')!.textContent).toMatch(/Trashed from here2 photos · .+ · restore until .+Restore/);

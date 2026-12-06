@@ -4,7 +4,7 @@
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { categoryListKey, categoryReviewKey, searchViewerKey } from '../duplicates/keys';
-import { SORTS, type CategoriesModel, type FoldView, type PageTabView, type PreviewTile, type ReviewPageView } from '../categories/categoriesModel';
+import { SORTS, type BatchView, type CategoriesModel, type FoldView, type PageTabView, type PreviewTile, type ReviewPageView } from '../categories/categoriesModel';
 import { ProtectionLine } from '../ui/JobCard';
 import { ScrollFrame, type FramePlace } from '../ui/scrollFrames';
 import { VirtualGrid } from '../ui/VirtualGrid';
@@ -54,6 +54,24 @@ function PreviewRow({ label, tiles, foldId, model }: { label: string; tiles: Pre
   );
 }
 
+/** A category's or tag's trashings, each with Restore while Google still has the photos. */
+function TrashedFromHere({ history, model }: { history: BatchView[]; model: CategoriesModel }) {
+  if (history.length === 0) return null;
+  return (
+    <div className="fold-history">
+      <span className="muted small">Trashed from here</span>
+      <ul>
+        {history.map((b) => (
+          <li key={b.decisionId}>
+            {b.text}
+            {b.canRestore && <button tabIndex={-1} onClick={() => model.restore(b.decisionId)}>Restore</button>}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function Fold({ fold, model, onReview }: { fold: FoldView; model: CategoriesModel; onReview: (id: string) => void }) {
   return (
     <section className={`fold${fold.open ? ' open' : ''}${fold.focused ? ' focused' : ''}`}>
@@ -69,19 +87,7 @@ function Fold({ fold, model, onReview }: { fold: FoldView; model: CategoriesMode
           <PreviewRow label="Surest" tiles={fold.surest} foldId={fold.id} model={model} />
           <PreviewRow label="Least sure, worth a look" tiles={fold.leastSure} foldId={fold.id} model={model} />
           {fold.canReview && <button tabIndex={-1} className="primary" onClick={() => onReview(fold.id)}><kbd>R</kbd> · Review</button>}
-          {fold.history.length > 0 && (
-            <div className="fold-history">
-              <span className="muted small">Trashed from here</span>
-              <ul>
-                {fold.history.map((b) => (
-                  <li key={b.decisionId}>
-                    {b.text}
-                    {b.canRestore && <button tabIndex={-1} onClick={() => model.restore(b.decisionId)}>Restore</button>}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
+          <TrashedFromHere history={fold.history} model={model} />
         </div>
       )}
     </section>
@@ -114,6 +120,7 @@ function ReviewPage({ page, model, active, protectionText, openSettings, tilePx,
         {page.setAsideText && (
           <p className="muted small">{page.setAsideText} <button tabIndex={-1} onClick={() => model.showSetAside()}>Show</button></p>
         )}
+        <TrashedFromHere history={page.history} model={model} />
         <ProtectionLine text={protectionText} openSettings={openSettings} />
       </section>
       <section className="pinned-bar category-bar" ref={bar} onMouseDown={(e) => { if (!(e.target as Element).closest('.like-form')) like.current?.blur(); }}>

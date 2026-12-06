@@ -170,6 +170,9 @@ never push it out. The records already exist: each trashed photo is a job in the
   no longer in the trash").
 - A restored photo comes back as an ordinary photo: in its category after the next scan, pre-selected like the
   rest. Nothing is recorded as set aside.
+- A category trashed empty stays in the list while its photos can be restored ("0 photos · 28 in the trash"),
+  and a tag's chip stays too, so its batches can be found (the user, 2026-12-06). Each review page also shows its
+  "Trashed from here" under its heading: a tag has no fold, so that is where its batches are restored.
 - A batch keeps the category's name at the time. After 60 days its Restore disappears; its records stay in the
   choices store until the user erases Photo Cleaner's data.
 - Trashed photos leave the library at the next scan; their fingerprints stay, so restored photos aren't

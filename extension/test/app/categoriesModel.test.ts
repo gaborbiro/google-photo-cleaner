@@ -362,6 +362,34 @@ describe('a clutter page', () => {
     expect(told).toBe(2);
   });
 
+  it('a category trashed empty stays in the list while its photos can be restored, with "Trashed from here"; so does a tag', async () => {
+    const { model, view } = await opened();
+    const fewClutter = () => view().sections.find((s) => s.key === 'clutter')!.folds.find((f) => f.id === 'few:clutter')!;
+    model.openReview('parking');
+    model.rangeShown(0, 2);
+    model.approve();
+    model.enter();
+    await settle();
+    expect(view().page).toMatchObject({ count: 0, history: [{ text: '3 photos · 4 Dec · restore until 2 Feb', canRestore: true }] });
+    model.closePage('parking');
+    model.toggleFold('few:clutter');
+    const parking = () => fewClutter().folds.find((f) => f.id === 'parking');
+    expect(parking()).toMatchObject({ name: 'Parking signs', countText: '0 photos · 3 in the trash' });
+    model.toggleFold('parking');
+    expect(parking()!.history).toEqual([{ decisionId: 1, text: '3 photos · 4 Dec · restore until 2 Feb', canRestore: true }]);
+
+    // A tag has no fold: its chip stays, and its page shows what was trashed from it.
+    model.openReview('screenshots');
+    model.rangeShown(0, 1);
+    model.approve();
+    model.enter();
+    await settle();
+    model.closePage('screenshots');
+    expect(view().chips.map((c) => c.text)).toContain('Screenshots · 0');
+    model.openReview('screenshots');
+    expect(view().page!.history.map((b) => b.text)).toEqual(['2 photos · 4 Dec · restore until 2 Feb']);
+  });
+
   it('photos protected since the page opened are left out, and the page says so', async () => {
     const { model, view, fake } = await opened();
     model.openReview('parking');

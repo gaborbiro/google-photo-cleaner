@@ -25,7 +25,7 @@ export interface Embedder {
   embed(image: RgbaImage, detail: Detail): Promise<Float32Array>;
 }
 
-/** Looks for faces in a decoded preview ([FACE_INPUT] px); the analysis's own is ai/faceModel.ts. */
+/** Looks for faces in a decoded preview ([FACE_INPUT] px); the analysis's own runs in a worker (ai/faceWorkerClient.ts). */
 export interface FaceFinder {
   find(image: RgbaImage): Promise<Face[]>;
 }
@@ -404,9 +404,12 @@ class AnalysisSession {
         reread = false;
         if (this.progress.waiting === WAITING_FOR_NETWORK_TEXT) this.progress = { ...this.progress, waiting: null };
         const aiStart = this.now();
-        const vector = images.print ? await this.embed(images.print, detail) : null;
-        // The face model shares the AI runtime, which a failure on the graphics card can leave broken.
-        const faces = images.faces ? await this.ai(() => this.deps.faces.find(images.faces!)) : null;
+        // Side by side: the fingerprint on the graphics card, the faces on another processor core (the face worker).
+        // A failure of either counts as the AI failing.
+        const [vector, faces] = await Promise.all([
+          images.print ? this.embed(images.print, detail) : null,
+          images.faces ? this.ai(() => this.deps.faces.find(images.faces!)) : null,
+        ]);
         const saveStart = this.now();
         if (images.print && vector) await this.save(todo[i]!, images.print, vector, key);
         if (faces) await this.saveFaces(todo[i]!, faces);

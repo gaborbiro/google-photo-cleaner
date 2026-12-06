@@ -467,6 +467,30 @@ describe('AI analysis', () => {
     expect(progress.at(-1)!.notice).toBe(AI_FAILED_TEXT);
   });
 
+  it('makes each fingerprint and looks for its faces side by side, not one after the other', async () => {
+    // Each waits until the other has started on the same photo: one after the other, neither would finish.
+    const env = await setup(Array.from({ length: 30 }, (_, i) => fakeItem(i)));
+    const clock = { now: 0 };
+    const started = { embed: new Set<number>(), faces: new Set<number>() };
+    const waitFor = async (other: Set<number>, index: number) => {
+      for (let i = 0; i < 100 && !other.has(index); i++) await new Promise((resolve) => setTimeout(resolve, 0));
+      if (!other.has(index)) throw new Error(`photo ${index}: not side by side`);
+    };
+    const embedder = new (class extends FakeEmbedder {
+      override async embed(image: RgbaImage, detail: Detail) {
+        const index = image.data[0]!;
+        started.embed.add(index);
+        // The speed check makes fingerprints only; the analysis proper looks for faces as well.
+        if (this.calls.length >= 11) await waitFor(started.faces, index);
+        return super.embed(image, detail);
+      }
+    })(clock, 100);
+    const faces: FaceFinder = { find: async (image) => { const index = image.data[0]!; started.faces.add(index); await waitFor(started.embed, index); return []; } };
+    const { outcome } = await analyse(env, embedder, clock, { faces });
+    expect(outcome).toEqual({ kind: 'completed' });
+    expect(started.faces.size).toBe(30);
+  });
+
   it('a failure of the face model (the same AI runtime) counts as the AI failing', async () => {
     const env = await setup(Array.from({ length: 60 }, (_, i) => fakeItem(i)));
     const clock = { now: 0 };

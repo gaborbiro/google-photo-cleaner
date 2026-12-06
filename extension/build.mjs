@@ -40,6 +40,8 @@ const gptkNotice = '/*! Includes code from Google Photos Toolkit (https://github
   // load code from the internet. The WebGPU backend uses the "asyncify" build of ONNX Runtime.
   await bundle({ entryPoints: { 'engine-guard': 'src/app/engine/guard.ts' }, outdir, format: 'iife' });
   await bundle({ entryPoints: { engine: 'src/app/engine/main.ts' }, outdir, format: 'esm' });
+  // Its face model, in a worker of its own, so it runs beside the AI model rather than after it.
+  await bundle({ entryPoints: { 'face-worker': 'src/app/ai/faceWorker.ts' }, outdir, format: 'esm' });
   // Search's AI model for descriptions, loaded by the review tab on its first text search.
   await bundle({ entryPoints: { 'search-ai': 'src/app/search/textModel.ts' }, outdir, format: 'esm' });
   mkdirSync(`${outdir}/ort`);

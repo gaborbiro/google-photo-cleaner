@@ -7,7 +7,7 @@ import type { OpResult, ReadOp } from '../../shared/protocol';
 import { NO_ANALYSIS, runAnalysis } from '../ai/analysis';
 import { IndexedDbAnalysisStore } from '../ai/analysisStore';
 import { decodePreview, TransformersEmbedder } from '../ai/embedder';
-import { findFacesInPixels } from '../ai/faceModel';
+import { faceWorker } from '../ai/faceWorkerClient';
 import { currentOs, graphicsText, probeGraphics } from '../ai/graphics';
 import { decidePace, WAIT_CHECK_MS } from '../ai/gentle';
 import { refreshReviewSummary, trashQueueDeps, trashQueuePass } from '../duplicates/session';
@@ -31,6 +31,7 @@ const inventory = new IndexedDbInventoryStore();
 const analysis = new IndexedDbAnalysisStore();
 const review = new IndexedDbReviewStore();
 const embedder = new TransformersEmbedder();
+const faces = faceWorker();
 const diagnostics = new IndexedDbProblemLog();
 const active = new Set<string>();
 let trashRunning = false;
@@ -188,7 +189,7 @@ async function runAnalysisJob(job: AnalysisJob): Promise<void> {
     inventory,
     store: analysis,
     embedder,
-    faces: { find: findFacesInPixels },
+    faces,
     decode: decodePreview,
     // A resumed job goes on counting; a new one (Scan, Check for new photos) starts with no progress.
     newPhotosThisJob: job.progress.newPhotos,

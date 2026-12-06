@@ -95,6 +95,8 @@ Scan button runs both in order.
 
 - [ ] Search with the 4-bit model: check it is as good as fp16 was
 - [ ] 4-bit speed on built-in (Intel) graphics
+- [x] Faces beside the fingerprint, not after it: the face model runs in a worker of its own (Linux,
+      NVIDIA RTX 2070, 2026-12-06: 417 ms of AI per photo, ~130 of it the face model on the page's one thread)
 - [ ] Weak or unusual graphics: no WebGPU already gets a plain message (on Linux, one that says
       Chrome there uses WebGPU only with some cards). An AI failure mid-analysis (seen on Linux with
       NVIDIA, inside the AI runtime's WebGPU code) starts a fresh background page, which carries on,

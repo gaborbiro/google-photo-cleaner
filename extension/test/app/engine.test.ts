@@ -20,8 +20,8 @@ vi.mock('../../src/app/ai/embedder', () => ({
   TransformersEmbedder: class {},
   decodePreview: async () => { throw new Error('not used'); },
 }));
-vi.mock('../../src/app/ai/faceModel', () => ({
-  findFacesInPixels: async () => { throw new Error('not used'); },
+vi.mock('../../src/app/ai/faceWorkerClient', () => ({
+  faceWorker: () => ({ find: async () => { throw new Error('not used'); } }),
 }));
 
 /** What Chrome gives an offscreen document: runtime messaging. Reaching for anything else fails, as in Chrome. */
@@ -146,7 +146,7 @@ describe('the background page', () => {
       },
       decodePreview: async (p: { bytes: Uint8Array }) => ({ data: Uint8ClampedArray.from([p.bytes[0]!, 100, 100, 255]), width: 1, height: 1 }),
     }));
-    vi.doMock('../../src/app/ai/faceModel', () => ({ findFacesInPixels: async () => [] }));
+    vi.doMock('../../src/app/ai/faceWorkerClient', () => ({ faceWorker: () => ({ find: async () => [] }) }));
     const { chrome, sendMessage } = offscreenChrome((message) => {
       if (message.kind === 'app-idle-state') return 'idle';
       if (message.kind !== 'app-run-op') return true;

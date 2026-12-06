@@ -161,6 +161,7 @@ async function batches(stores: CategoriesStores, account: string, places: PlaceI
       undone: decision.undoneAtMs !== null,
       restoring: states.RESTORE_REQUESTED ?? 0,
       restored: states.RESTORED ?? 0,
+      cancelled: states.CANCELLED ?? 0,
     };
   });
 }

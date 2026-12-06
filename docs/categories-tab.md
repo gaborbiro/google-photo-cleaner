@@ -135,16 +135,21 @@ the only say:
 
 ### Set aside
 
+Users see it as **Doesn’t belong** (the label, H’s button, the counts, the viewer; the user, 2026-12-06: “Set aside”
+said the gesture, not what it means, and “not clutter” would be wrong on keep pages and for clutter of another
+kind). The code and these docs still say set aside.
+
 The one remembered choice, on every page: **"don't offer this photo here"**, the same question the lab's labels
 ask (would it be fine to offer it for the trash?).
 
 - On clutter pages, un-ticking a photo *is* setting it aside; H does the same to the focused photo. The photo
-  stays on screen, dimmed, until the page is left; clicking it or H again puts it back.
+  stays on screen with a **Doesn’t belong** label until the page is left; clicking it or H again puts it back. Not dimmed:
+  dimmed and grey is how protected photos look, and those are always there (the user, 2026-12-06).
 - On keep and neutral pages, clicking selects for trash as in Search; H sets the focused photo aside ("this
   isn't People").
 - Setting aside works on protected photos too.
 - It counts in the category or tag where the user saw the photo. Next visit, the photo is no longer in it.
-  "12 set aside · Show" lists them, each with a way to put it back.
+  "Hidden: 12 photos you said don’t belong here. Show" brings them back, labelled, each with a way to put it back.
 
 ### Trashing
 
@@ -159,7 +164,8 @@ D opens a confirm. Each line shows only when it applies:
 4. When a protection is switched off: *"Includes 40 photos in albums (album protection is off)."*
 
 After confirming, the message stays up with **Undo** (cancels what hasn't been sent, restores what has: the
-same code as Search's Z).
+same code as Search's Z). The photos come back on the page at once, selected as before; any already in Google
+Photos' trash are restored in the background. Every open page follows trashings and undos from anywhere.
 
 ## Trash history and restoring
 
@@ -172,9 +178,11 @@ never push it out. The records already exist: each trashed photo is a job in the
   no longer in the trash").
 - A restored photo comes back as an ordinary photo: in its category after the next scan, pre-selected like the
   rest. Nothing is recorded as set aside.
-- A category trashed empty stays in the list while its photos can be restored ("0 photos · 28 in the trash"),
-  and a tag's chip stays too, so its batches can be found (the user, 2026-12-06). Each review page also shows its
-  "Trashed from here" under its heading: a tag has no fold, so that is where its batches are restored.
+- **Recently trashed**, a fold at the top of the list (the user, 2026-12-06): every batch from this tab that Google
+  still keeps (30 days), newest first, each named after its category or tag, with Restore. It is the first step of
+  the app-wide page below, and the one place to find a trashing whatever the categories' counts do. A category
+  trashed empty leaves the list; its batches are here. A fold with photos left says "· 28 in the trash", and each
+  review page shows its own "Trashed from here" under its heading (a tag has no fold).
 - A batch keeps the category's name at the time. After 30 days its Restore disappears; its records stay in the
   choices store until the user erases Photo Cleaner's data.
 - Trashed photos leave the library at the next scan; their fingerprints stay, so restored photos aren't

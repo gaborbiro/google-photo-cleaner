@@ -133,7 +133,7 @@ describe('the Categories tab trashes a batch: checked again just before anything
       { groupId: `category:receipts:${NOW}`, kind: 'APPROVED', items: [{ mediaKey: 'lib-3', dedupKey: fakeDedupKey(3) }, { mediaKey: 'lib-4', dedupKey: fakeDedupKey(4) }] },
     ]);
     expect(await categories.batches()).toEqual([
-      { decisionId: result.decisionId, place: 'receipts', label: 'Receipts and invoices', photos: 2, atMs: NOW, undone: false, restoring: 0, restored: 0 },
+      { decisionId: result.decisionId, place: 'receipts', label: 'Receipts and invoices', photos: 2, atMs: NOW, undone: false, restoring: 0, restored: 0, cancelled: 0 },
     ]);
     expect((await categories.loadLibrary()).photos.get('lib-3')).toMatchObject({ approved: true });
   });

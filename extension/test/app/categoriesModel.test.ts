@@ -4,7 +4,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as usage from '../../src/app/shared/usageClient';
-import { CategoriesModel, FEW, SAMPLE_SHOWN, type Batch, type CategoriesDeps, type CategoriesLibrary, type CategoriesPhoto, type PlaceInfo, type ProtectionReason } from '../../src/app/categories/categoriesModel';
+import { CategoriesModel, RECENTLY_TRASHED, FEW, SAMPLE_SHOWN, type Batch, type CategoriesDeps, type CategoriesLibrary, type CategoriesPhoto, type PlaceInfo, type ProtectionReason } from '../../src/app/categories/categoriesModel';
 import type { Choice, NewChoice } from '../../src/app/categories/choices';
 import { HARD_TO_SAY, type Place } from '../../src/app/categories/places';
 import { memorySizeMemory } from '../../src/app/shared/photoSize';
@@ -46,6 +46,8 @@ class FakeCategories {
   failChoices = false;
   sorts = 0;
   trashCalls: { place: string; keys: string[] }[] = [];
+  /** Each batch's photos, so undoing it takes them out of the trash queue as the real store does. */
+  batchKeys = new Map<number, string[]>();
   /** A seeded generator (mulberry32), so a "random" sample is the same in every run. */
   private seed = 1;
   random = () => {
@@ -102,7 +104,8 @@ class FakeCategories {
         if (queued.length === 0) return { queued, leftOut, decisionId: null };
         for (const k of queued) this.approved.add(k);
         const decisionId = this.batches.length + 1;
-        this.batches.unshift({ decisionId, place: place.id, label: place.label, photos: queued.length, atMs: NOW, undone: false, restoring: 0, restored: 0 });
+        this.batchKeys.set(decisionId, queued);
+        this.batches.unshift({ decisionId, place: place.id, label: place.label, photos: queued.length, atMs: NOW, undone: false, restoring: 0, restored: 0, cancelled: 0 });
         return { queued, leftOut, decisionId };
       },
       undoBatch: async (decisionId) => {
@@ -110,6 +113,7 @@ class FakeCategories {
         if (!batch || batch.undone) return false;
         batch.undone = true;
         batch.restoring = batch.photos;
+        for (const k of this.batchKeys.get(decisionId) ?? []) this.approved.delete(k);
         return true;
       },
       batches: async () => this.batches.map((b) => ({ ...b })),
@@ -317,8 +321,8 @@ describe('a clutter page', () => {
     const { model, view, fake } = await opened();
     model.openReview('receipts');
     model.tileClicked(3);
-    expect(model.tileAt(3)).toMatchObject({ selected: false, setAside: true, title: 'Set aside: not offered here. Click to put it back' });
-    expect(view().page!.barText).toBe('30 photos · 28 selected · 1 protected · 1 set aside');
+    expect(model.tileAt(3)).toMatchObject({ selected: false, setAside: true, title: 'Doesn’t belong: it won’t be offered here again (“Show” at the top of the page brings it back). Click to bring it back now' });
+    expect(view().page!.barText).toBe('30 photos · 28 selected · 1 protected · 1 doesn’t belong');
     await settle();
     expect(fake.choices).toMatchObject([{ mediaKey: 'r-3', kind: 'setAside', atMs: NOW, context: { place: 'receipts', list: 'list-1', where: 'review' } }]);
     model.tileClicked(3);
@@ -345,10 +349,10 @@ describe('a clutter page', () => {
     model.setAsideFocused(); // r-0
     await settle();
     model.closePage('receipts');
-    expect(view().sections[0]!.folds[0]!.countText).toBe('29 photos · 1 protected · 1 set aside');
+    expect(view().sections[0]!.folds[0]!.countText).toBe('29 photos · 1 protected · 1 doesn’t belong');
     expect(view().chips).toEqual([{ id: 'screenshots', text: 'Screenshots · 2' }]);
     model.openReview('receipts');
-    expect(view().page).toMatchObject({ count: 29, setAsideText: '1 photo set aside earlier' });
+    expect(view().page).toMatchObject({ count: 29, setAsideText: 'Hidden: 1 photo you said doesn’t belong here.' });
     model.showSetAside();
     expect(view().page).toMatchObject({ count: 30, setAsideText: null, showingSetAside: true });
     expect(model.tileAt(0)).toMatchObject({ mediaKey: 'r-0', setAside: true, selected: false });
@@ -396,13 +400,18 @@ describe('a clutter page', () => {
     model.undoTrash();
     await settle();
     expect(fake.batches[0]!.undone).toBe(true);
-    expect(view().page!.trashed).toMatchObject({ canUndo: false, text: 'Undone: photos not yet sent stay, and any already trashed are being restored. They show here again once restored.' });
+    expect(view().page!.trashed).toMatchObject({ canUndo: false, text: 'Undone: the photos are back here, and any already in Google Photos’ trash are being restored.' });
+    // They are back on the page, selected again as before; the one set aside stays, labelled.
+    expect(view().page!.count).toBe(30);
+    expect(tiles(model).filter((t) => t.selected)).toHaveLength(28);
+    expect(tiles(model).find((t) => t.mediaKey === 'r-3')).toMatchObject({ setAside: true, selected: false, note: 'Doesn’t belong' });
+    expect(tiles(model).find((t) => t.mediaKey === 'r-4')!.note).toBeNull();
     expect(told).toBe(2);
   });
 
-  it('a category trashed empty stays in the list while its photos can be restored, with "Trashed from here"; so does a tag', async () => {
-    const { model, view } = await opened();
-    const fewClutter = () => view().sections.find((s) => s.key === 'clutter')!.folds.find((f) => f.id === 'few:clutter')!;
+  it('Recently trashed, at the top of the list, holds every trashing still in Google’s trash; a category trashed empty leaves the list', async () => {
+    const { model, view, fake } = await opened();
+    expect(view().recentlyTrashed).toBeNull();
     model.openReview('parking');
     model.rangeShown(0, 2);
     model.approve();
@@ -410,24 +419,42 @@ describe('a clutter page', () => {
     await settle();
     expect(view().page).toMatchObject({ count: 0, history: [{ text: '3 photos · 4 Dec · restore until 3 Jan', canRestore: true }] });
     model.closePage('parking');
-    model.toggleFold('few:clutter');
-    const parking = () => fewClutter().folds.find((f) => f.id === 'parking');
-    expect(parking()).toMatchObject({ name: 'Parking signs', countText: '0 photos · 3 in the trash' });
-    model.toggleFold('parking');
-    expect(parking()!.history).toEqual([{ decisionId: 1, text: '3 photos · 4 Dec · restore until 3 Jan', canRestore: true }]);
+    // Its only small clutter category, so "A few more" is gone with it.
+    expect(view().sections.find((s) => s.key === 'clutter')!.folds.map((f) => f.id)).toEqual(['receipts']);
 
-    // A tag has no fold: its chip stays, and its page shows what was trashed from it.
+    // A tag's trashing joins it, newest first, each line named after where it came from.
     model.openReview('screenshots');
     model.rangeShown(0, 1);
     model.approve();
     model.enter();
     await settle();
     model.closePage('screenshots');
-    expect(view().chips.map((c) => c.text)).toContain('Screenshots · 0');
-    model.openReview('screenshots');
-    expect(view().page!.history.map((b) => b.text)).toEqual(['2 photos · 4 Dec · restore until 3 Jan']);
+    expect(view().recentlyTrashed).toMatchObject({ id: RECENTLY_TRASHED, countText: '2 trashings · 5 photos can be restored', open: false, batches: [] });
+    // The arrows reach it first; R there opens nothing.
+    for (let i = 0; i < 10; i++) model.listMove(-1);
+    expect(view().recentlyTrashed!.focused).toBe(true);
+    model.listReview();
+    expect(view().page).toBeNull();
+    model.listOpen();
+    expect(view().recentlyTrashed!.batches).toEqual([
+      { decisionId: 2, text: 'Screenshots · 2 photos · 4 Dec · restore until 3 Jan', canRestore: true },
+      { decisionId: 1, text: 'Parking signs · 3 photos · 4 Dec · restore until 3 Jan', canRestore: true },
+    ]);
+    model.restore(1);
+    await settle();
+    expect(fake.batches.find((b) => b.decisionId === 1)!.undone).toBe(true);
+    expect(view().recentlyTrashed!.countText).toBe('1 trashing · 2 photos can be restored');
+    expect(view().recentlyTrashed!.batches[1]!).toMatchObject({ text: 'Parking signs · 3 photos · 4 Dec · undone: restoring, 0 of 3 back in Google Photos so far', canRestore: false });
   });
 
+  it('Recently trashed leaves once Google has emptied its trash of every trashing', async () => {
+    const fake = new FakeCategories();
+    fake.batches.push({ decisionId: 7, place: 'parking', label: 'Parking signs', photos: 3, atMs: NOW - 31 * 86_400_000, undone: false, restoring: 0, restored: 0, cancelled: 0 });
+    const model = new CategoriesModel(fake.deps());
+    model.start();
+    await settle();
+    expect(model.getView().recentlyTrashed).toBeNull();
+  });
   it('photos protected since the page opened are left out, and the page says so', async () => {
     const { model, view, fake } = await opened();
     model.openReview('parking');
@@ -592,7 +619,7 @@ describe('order and moving around', () => {
     await settle();
     expect(view().viewer).toMatchObject({ mediaKey: 'r-0', imageUrl: 'data:thumb:r-0', selectionText: 'Selected for the trash' });
     model.viewerToggle(); // sets it aside on a clutter page
-    expect(view().viewer!.selectionText).toBe('Set aside: not offered here');
+    expect(view().viewer!.selectionText).toBe('Doesn’t belong: not offered here');
     model.viewerStep(1);
     expect(view().viewer!.mediaKey).toBe('r-1');
     model.viewerClose();
@@ -604,10 +631,10 @@ describe('Trashed from here', () => {
   it('lists the fold\'s batches with until when they can be restored; Restore brings one back', async () => {
     const { model, view, fake } = await opened();
     fake.batches = [
-      { decisionId: 7, place: 'receipts', label: 'Receipts', photos: 12, atMs: NOW - 2 * DAY, undone: false, restoring: 0, restored: 0 },
-      { decisionId: 6, place: 'receipts', label: 'Receipts', photos: 3, atMs: NOW - 70 * DAY, undone: false, restoring: 0, restored: 0 },
-      { decisionId: 5, place: 'receipts', label: 'Receipts', photos: 4, atMs: NOW - 3 * DAY, undone: true, restoring: 1, restored: 3 },
-      { decisionId: 4, place: 'people', label: 'People', photos: 1, atMs: NOW, undone: false, restoring: 0, restored: 0 },
+      { decisionId: 7, place: 'receipts', label: 'Receipts', photos: 12, atMs: NOW - 2 * DAY, undone: false, restoring: 0, restored: 0, cancelled: 0 },
+      { decisionId: 6, place: 'receipts', label: 'Receipts', photos: 3, atMs: NOW - 70 * DAY, undone: false, restoring: 0, restored: 0, cancelled: 0 },
+      { decisionId: 5, place: 'receipts', label: 'Receipts', photos: 4, atMs: NOW - 3 * DAY, undone: true, restoring: 1, restored: 3, cancelled: 0 },
+      { decisionId: 4, place: 'people', label: 'People', photos: 1, atMs: NOW, undone: false, restoring: 0, restored: 0, cancelled: 0 },
     ];
     model.libraryChanged();
     await settle();
@@ -616,30 +643,39 @@ describe('Trashed from here', () => {
     expect(history.map((b) => [b.decisionId, b.canRestore])).toEqual([[7, true], [6, false], [5, false]]);
     expect(history[0]!.text).toMatch(/^12 photos · .+ · restore until .+$/);
     expect(history[1]!.text).toMatch(/Google Photos has emptied its trash$/);
-    expect(history[2]!.text).toMatch(/undone: restoring, 3 restored so far$/);
+    expect(history[2]!.text).toMatch(/undone: restoring, 3 of 4 back in Google Photos so far$/);
     let told = 0;
     model.onDecisionsChanged(() => told++);
     model.restore(7);
     await settle();
     expect(fake.batches[0]!.undone).toBe(true);
     expect(told).toBe(1);
-    expect(view().notice!.text).toMatch(/^Restoring:/);
+    expect(view().notice!.text).toMatch(/^Restored:/);
     expect(view().sections[0]!.folds[0]!.history[0]!.canRestore).toBe(false);
   });
 
   it('follows the trash queue without working the categories out again', async () => {
     const { model, view, fake } = await opened();
-    fake.batches = [{ decisionId: 1, place: 'receipts', label: 'Receipts', photos: 2, atMs: NOW, undone: true, restoring: 2, restored: 0 }];
+    fake.batches = [{ decisionId: 1, place: 'receipts', label: 'Receipts', photos: 2, atMs: NOW, undone: true, restoring: 2, restored: 0, cancelled: 0 }];
     model.toggleFold('receipts');
     model.queueChanged();
     model.queueChanged();
     await settle();
-    expect(view().sections[0]!.folds[0]!.history[0]!.text).toMatch(/restoring, 0 restored so far$/);
+    expect(view().sections[0]!.folds[0]!.history[0]!.text).toMatch(/restoring, 0 of 2 back in Google Photos so far$/);
     fake.batches[0]!.restoring = 0;
     fake.batches[0]!.restored = 2;
     model.queueChanged();
     await settle();
-    expect(view().sections[0]!.folds[0]!.history[0]!.text).toMatch(/undone: 2 restored$/);
+    expect(view().sections[0]!.folds[0]!.history[0]!.text).toMatch(/undone: all back in Google Photos$/);
+    // Those an undo took back before they were sent never left: 13 restored and 13 never sent is all 26 back.
+    fake.batches[0] = { ...fake.batches[0]!, photos: 26, restored: 13, cancelled: 13 };
+    model.queueChanged();
+    await settle();
+    expect(view().sections[0]!.folds[0]!.history[0]!.text).toMatch(/^26 photos · .+ · undone: all back in Google Photos$/);
+    fake.batches[0] = { ...fake.batches[0]!, cancelled: 12 };
+    model.queueChanged();
+    await settle();
+    expect(view().sections[0]!.folds[0]!.history[0]!.text).toMatch(/undone: 25 of 26 back in Google Photos$/);
     expect(fake.sorts).toBe(1);
   });
 });

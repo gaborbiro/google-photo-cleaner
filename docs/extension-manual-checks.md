@@ -199,7 +199,7 @@ From here on, approving moves photos to Google Photos' trash: use photos you don
 3. On a large category (thousands of photos), scroll the review page from top to bottom and back: it stays
    smooth, thumbnails arrive as rows come near, and the scrollbar spans every photo. **End** jumps to the least
    sure; the outline never hides under the pinned bar. **−** / **+** change the size and keep the outline in view.
-4. A clutter page has every trashable photo selected; a click sets one aside (dimmed) and puts it back; protected
+4. A clutter page has every trashable photo selected; a click sets one aside (a **Doesn’t belong** label, not dimmed) and puts it back; protected
    photos are grey with a lock and a click says why, with **Open Settings**. Leave and come back: the photo is still
    set aside, counted in the fold, and **Show** brings it back to the page.
 5. A keep or neutral page selects nothing; clicks and **A** select.
@@ -229,9 +229,10 @@ for 30 days.
 8. Categories: trash 2–3 photos from a category (**D**, **Enter**): they appear in Google Photos' trash. **Undo**
    brings them back. Trash again, go back to the list and open the fold: **Trashed from here** lists the batch with
    its date (the page shows it under its heading too); **Restore** brings it back to the library (reload Google
-   Photos), and the line then counts them restored, read back from the trash. Trash every photo of a small
-   category, close its tab: it stays in the list (under **A few more**) as "0 photos · N in the trash", its
-   Restore still there.
+   Photos), and the line then counts them restored, read back from the trash. **Recently trashed**, first in the
+   list, says how many trashings and photos can be restored; opened, it lists each (named after its category or
+   tag, newest first) with Restore. Trash every photo of a small category and close its tab: it leaves the list,
+   and its trashing is still in Recently trashed.
 9. A photo saved from someone else (partner sharing, or from a shared album you've left), in no
    album: it is offered like your own. Trash it: it appears in Google Photos' trash; **Z** brings it
    back to the library. The person who shared it still has their copy (ask them, or check that the

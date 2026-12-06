@@ -1311,7 +1311,7 @@ describe('the Categories tab', () => {
     expect(pagesPlayed()).toBe(1);
     expect(rowPlayed()).toBe(1);
     categoryTiles(root)[2]!.querySelector<HTMLElement>('.search-tile-image')!.click(); // set aside on this page
-    await shows(root, '3 photos · 1 selected · 1 protected · 1 set aside');
+    await shows(root, '3 photos · 1 selected · 1 protected · 1 doesn’t belong');
     expect(selected()).toEqual(['Receipts×']);
     mainTab('Clutter'); // the list, the page staying open in its tab
     await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(0));
@@ -1323,7 +1323,7 @@ describe('the Categories tab', () => {
     await vi.waitFor(() => expect(pageTabs(root)).toEqual(['Receipts ×', 'People ×']));
     await shows(root, '2 photos · 0 selected');
     await click(root.querySelector<HTMLElement>('.page-tabs')!, 'Receipts');
-    await shows(root, '3 photos · 1 selected · 1 protected · 1 set aside'); // as it was left
+    await shows(root, '3 photos · 1 selected · 1 protected · 1 doesn’t belong'); // as it was left
     expect(tabsPlayed()).toEqual(['Receipts×', 'People×']);
     expect(pagesPlayed()).toBe(4); // Receipts, the list, People, Receipts again
     expect(rowPlayed()).toBe(1);
@@ -1342,7 +1342,7 @@ describe('the Categories tab', () => {
     expect(tabsPlayed()).toEqual(['Receipts×', 'People×']);
     expect(rowPlayed()).toBe(1);
     await click(row, 'Receipts');
-    await shows(root, '3 photos · 1 selected · 1 protected · 1 set aside');
+    await shows(root, '3 photos · 1 selected · 1 protected · 1 doesn’t belong');
     root.querySelector<HTMLElement>('[aria-label="Close Receipts"]')!.click();
     await vi.waitFor(() => expect(pageTabs(root)).toEqual(['People ×']));
     await shows(root, 'Probably clutter'); // no tab before it: the list
@@ -1423,7 +1423,9 @@ describe('the Categories tab', () => {
     await click(root, 'OK');
     categoryTiles(root)[2]!.querySelector<HTMLElement>('.search-tile-image')!.click();
     await vi.waitFor(() => expect(categoryTiles(root)[2]!.className).toBe('category-tile set-aside current'));
-    await shows(root, '3 photos · 1 selected · 1 protected · 1 set aside');
+    expect(categoryTiles(root)[2]!.querySelector('.tile-note')!.textContent).toBe('Doesn’t belong'); // a label, not dimmed like a protected photo
+    expect(categoryTiles(root)[1]!.querySelector('.tile-note')).toBeNull();
+    await shows(root, '3 photos · 1 selected · 1 protected · 1 doesn’t belong');
     categoryTiles(root)[2]!.querySelector<HTMLElement>('.search-tile-image')!.click(); // put back
     await shows(root, '3 photos · 2 selected · 1 protected');
 
@@ -1448,6 +1450,7 @@ describe('the Categories tab', () => {
     await click(root, 'Undo');
     await vi.waitFor(async () => expect(await decisions()).toEqual([]));
     await shows(root, 'Undone:');
+    await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(3)); // back on the page still open
     // The other tabs follow the undo too.
     await click(root, 'Duplicates');
     await vi.waitFor(() => expect(labels(root)).toEqual(['KEEP · protected (favourite)', 'TRASH', 'TRASH']), { timeout: 3_000 });
@@ -1466,9 +1469,14 @@ describe('the Categories tab', () => {
     press('Escape');
     await vi.waitFor(() => expect(fold(root, 'Receipts')?.querySelector('.fold-history')).toBeTruthy());
     expect(fold(root, 'Receipts')!.querySelector('.fold-history')!.textContent).toMatch(/Trashed from here2 photos · .+ · restore until .+Restore/);
-    expect(fold(root, 'Receipts')!.querySelector('.fold-head')!.textContent).toContain('1 photo · 1 protected');
+    expect(fold(root, 'Receipts')!.querySelector('.fold-head')!.textContent).toContain('1 photo · 1 protected · 2 in the trash');
+    // Recently trashed, first in the list, has it too, named after where it came from.
+    const recent = () => root.querySelector<HTMLElement>('.categories:not([hidden]) .category-list > .recently-trashed')!;
+    expect(recent().querySelector('.fold-head')!.textContent).toBe('▸Recently trashed1 trashing · 2 photos can be restored');
+    recent().querySelector<HTMLElement>('.fold-head')!.click();
+    await vi.waitFor(() => expect(recent().querySelector('.fold-history')!.textContent).toMatch(/^Receipts · 2 photos · .+ · restore until .+Restore$/));
     await click(fold(root, 'Receipts')!, 'Restore');
-    await shows(root, 'Restoring:');
+    await shows(root, 'Restored:');
     await vi.waitFor(async () => expect(await decisions()).toEqual([]));
     await vi.waitFor(() => expect(fold(root, 'Receipts')!.querySelector('.fold-history')!.textContent).toContain('undone'));
     await vi.waitFor(() => expect(fold(root, 'Receipts')!.querySelector('.fold-head')!.textContent).toContain('3 photos · 1 protected'));

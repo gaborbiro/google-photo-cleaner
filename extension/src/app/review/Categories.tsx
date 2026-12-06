@@ -4,7 +4,7 @@
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { categoryListKey, categoryReviewKey, searchViewerKey } from '../duplicates/keys';
-import { SORTS, type BatchView, type CategoriesModel, type FoldView, type PageTabView, type PreviewTile, type ReviewPageView } from '../categories/categoriesModel';
+import { DOESNT_BELONG, SORTS, type BatchView, type CategoriesModel, type FoldView, type RecentlyTrashedView, type PageTabView, type PreviewTile, type ReviewPageView } from '../categories/categoriesModel';
 import { ProtectionLine } from '../ui/JobCard';
 import { ScrollFrame, type FramePlace } from '../ui/scrollFrames';
 import { VirtualGrid } from '../ui/VirtualGrid';
@@ -46,6 +46,7 @@ function PreviewRow({ label, tiles, foldId, model }: { label: string; tiles: Pre
           <button key={t.mediaKey} tabIndex={-1} className={`fold-photo${t.setAside ? ' set-aside' : ''}${t.status !== 'trashable' ? ' protected' : ''}`} title={t.title} onClick={() => model.openPreview(foldId, t.mediaKey)}>
             {t.imageUrl ? <img src={t.imageUrl} alt="" draggable={false} /> : <span className="muted small">{t.error ?? '…'}</span>}
             {t.status === 'protected' && <LockIcon />}
+            {t.note && <span className="tile-note">{t.note}</span>}
           </button>
         ))}
       </div>
@@ -53,12 +54,12 @@ function PreviewRow({ label, tiles, foldId, model }: { label: string; tiles: Pre
   );
 }
 
-/** A category's or tag's trashings, each with Restore while Google still has the photos. */
-function TrashedFromHere({ history, model }: { history: BatchView[]; model: CategoriesModel }) {
+/** Trashings, each with Restore while Google still has the photos: a category's or tag's ("Trashed from here"), or all of them. */
+function TrashedFromHere({ history, model, title = 'Trashed from here' }: { history: BatchView[]; model: CategoriesModel; title?: string | null }) {
   if (history.length === 0) return null;
   return (
     <div className="fold-history">
-      <span className="muted small">Trashed from here</span>
+      {title && <span className="muted small">{title}</span>}
       <ul>
         {history.map((b) => (
           <li key={b.decisionId}>
@@ -68,6 +69,25 @@ function TrashedFromHere({ history, model }: { history: BatchView[]; model: Cate
         ))}
       </ul>
     </div>
+  );
+}
+
+/** The fold at the top of the list: every trashing from this tab that Google Photos still keeps, newest first. */
+function RecentlyTrashed({ fold, model }: { fold: RecentlyTrashedView; model: CategoriesModel }) {
+  return (
+    <section className={`fold recently-trashed${fold.open ? ' open' : ''}${fold.focused ? ' focused' : ''}`}>
+      <button className="fold-head" tabIndex={-1} aria-expanded={fold.open} onClick={() => model.toggleFold(fold.id)}>
+        <span className="fold-arrow" aria-hidden="true">{fold.open ? '▾' : '▸'}</span>
+        <strong>Recently trashed</strong>
+        <span className="muted">{fold.countText}</span>
+      </button>
+      {fold.open && (
+        <div className="fold-body">
+          <p className="muted small">What you trashed here, while Google Photos keeps it in its trash. Restore brings back a whole trashing.</p>
+          <TrashedFromHere history={fold.batches} model={model} title={null} />
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -127,7 +147,7 @@ function ReviewPage({ page, model, active, protectionText, openSettings, tilePx,
           <div className="selection">{page.barText}</div>
           <div className="buttons">
             <button tabIndex={-1} className="danger" onClick={() => model.approve()}><kbd>D</kbd> · Trash selected</button>
-            <button tabIndex={-1} onClick={() => model.setAsideFocused()}><kbd>H</kbd> · Set aside</button>
+            <button tabIndex={-1} onClick={() => model.setAsideFocused()}><kbd>H</kbd> · {DOESNT_BELONG}</button>
             {page.canSelectAll && <button tabIndex={-1} onClick={() => model.selectAll()}><kbd>A</kbd> · Select all</button>}
             <button tabIndex={-1} onClick={() => model.focusEdge('last')}><kbd>End</kbd> · Least sure</button>
           </div>
@@ -187,6 +207,7 @@ function ReviewPage({ page, model, active, protectionText, openSettings, tilePx,
               <div className="search-tile-image" title={t.title} onClick={() => model.tileClicked(i)}>
                 {t.imageUrl ? <img src={t.imageUrl} alt="" draggable={false} /> : <span className="muted small">{t.error ?? '…'}</span>}
                 {t.status === 'protected' && <LockIcon />}
+                {t.note && <span className="tile-note">{t.note}</span>}
                 <span className="badges">{t.badges.map((b) => <span key={b} className="badge">{b}</span>)}</span>
                 <button className="expand" title="View large (Enter)" aria-label="View large" tabIndex={-1} onClick={(e) => { e.stopPropagation(); model.openViewer(i); }}>⤢</button>
               </div>
@@ -356,6 +377,7 @@ export function Categories({ model, active, tabsSlot, openTab, protectionText, o
             )}
             {view.coverageText && <p className="muted">{view.coverageText}</p>}
             {view.emptyText && <p className="muted">{view.emptyText}</p>}
+            {view.recentlyTrashed && <RecentlyTrashed fold={view.recentlyTrashed} model={model} />}
             {clutter && (
               <section className="category-section">
                 <h2>{clutter.title}</h2>

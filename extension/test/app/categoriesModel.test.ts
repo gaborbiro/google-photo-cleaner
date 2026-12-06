@@ -166,20 +166,17 @@ describe('the list', () => {
     expect(view().sections[0]!.folds[0]!.open).toBe(false);
   });
 
-  it('R opens the focused fold for review in a second row of tabs; Esc comes back to it, the page staying open', async () => {
+  it('R opens the focused fold for review in a tab of its own; Esc comes back to it, the page staying open', async () => {
     const { model, view } = await opened();
     expect(view().pageTabs).toEqual([]);
     model.listMove(1);
     model.listMove(1); // People
     model.listReview();
     expect(view().page).toMatchObject({ id: 'people', title: 'People', count: 25 });
-    expect(view().pageTabs).toEqual([
-      { id: null, text: 'All categories', selected: false, closable: false, opening: 0 },
-      { id: 'people', text: 'People', selected: true, closable: true, opening: 1 },
-    ]);
+    expect(view().pageTabs).toEqual([{ id: 'people', text: 'People', selected: true, opening: 1 }]);
     model.back();
     expect(view().page).toBeNull();
-    expect(view().pageTabs.map((t) => [t.text, t.selected])).toEqual([['All categories', true], ['People', false]]);
+    expect(view().pageTabs.map((t) => [t.text, t.selected])).toEqual([['People', false]]);
     expect(view().sections[1]!.folds[0]!).toMatchObject({ name: 'People', focused: true });
     expect(events.filter((e) => (e as { name: string }).name === 'category_reviewed')).toEqual([]);
     // Closing its tab says how the page went.
@@ -189,7 +186,7 @@ describe('the list', () => {
   });
 });
 
-describe('the second row of tabs', () => {
+describe('the tabs of the open categories', () => {
   it('each open page keeps its selection, order and outline while another shows; opening one again brings it to the front', async () => {
     const { model, view } = await opened();
     model.openReview('people');
@@ -197,12 +194,12 @@ describe('the second row of tabs', () => {
     model.setSort('newest');
     model.openReview('receipts');
     expect(view().page).toMatchObject({ id: 'receipts', sort: 'best' });
-    model.showTab('people');
+    model.showPage('people');
     expect(view().page).toMatchObject({ id: 'people', sort: 'newest', barText: '25 photos · 1 selected' });
-    model.showTab(null);
+    model.showList();
     expect(view().page).toBeNull();
     model.openReview('receipts'); // from the list again: the same page, not a second tab
-    expect(view().pageTabs.map((t) => t.text)).toEqual(['All categories', 'People', 'Receipts']);
+    expect(view().pageTabs.map((t) => t.text)).toEqual(['People', 'Receipts']);
     expect(view().page!.id).toBe('receipts');
   });
 
@@ -225,14 +222,14 @@ describe('the second row of tabs', () => {
     expect(view().shownOpening).toBe(0);
     model.openReview('people');
     model.openReview('receipts');
-    expect(view().pageTabs.map((t) => t.opening)).toEqual([0, 1, 2]);
+    expect(view().pageTabs.map((t) => t.opening)).toEqual([1, 2]);
     expect(view().shownOpening).toBe(2);
-    model.showTab('people');
+    model.showPage('people');
     expect(view().shownOpening).toBe(1); // showing a tab again keeps its number
     model.closePage('people');
     model.openReview('people');
-    expect(view().pageTabs.map((t) => [t.text, t.opening])).toEqual([['All categories', 0], ['Receipts', 2], ['People', 3]]);
-    model.showTab(null);
+    expect(view().pageTabs.map((t) => [t.text, t.opening])).toEqual([['Receipts', 2], ['People', 3]]);
+    model.showList();
     expect(view().shownOpening).toBe(0);
   });
 
@@ -241,8 +238,8 @@ describe('the second row of tabs', () => {
     model.openReview('parking');
     model.approve();
     expect(view().page!.confirm).not.toBeNull();
-    model.showTab(null);
-    model.showTab('parking');
+    model.showList();
+    model.showPage('parking');
     expect(view().page!.confirm).toBeNull();
     expect(fake.trashCalls).toEqual([]);
   });
@@ -257,7 +254,7 @@ describe('the second row of tabs', () => {
     model.enter();
     await settle();
     expect(fake.trashCalls[0]!.keys).toContain('r-0');
-    model.showTab('screenshots');
+    model.showPage('screenshots');
     expect(tiles(model)).toEqual([]);
   });
 });
@@ -356,7 +353,7 @@ describe('a clutter page', () => {
     expect(fake.trashCalls[0]!.keys).not.toContain('r-1'); // protected
     expect(fake.trashCalls[0]!.keys).not.toContain('r-3'); // set aside
     expect(told).toBe(1);
-    expect(view().page).toMatchObject({ count: 2, trashed: { text: 'Moved 28 photos from Receipts to the trash. You can restore them from the Categories list for 60 days.', canUndo: true } });
+    expect(view().page).toMatchObject({ count: 2, trashed: { text: 'Moved 28 photos from Receipts to the trash. You can restore them from the Clutter list for 60 days.', canUndo: true } });
     expect(tiles(model).map((t) => t.mediaKey)).toEqual(['r-1', 'r-3']);
     model.undoTrash();
     await settle();
@@ -373,7 +370,7 @@ describe('a clutter page', () => {
     model.approve();
     model.enter();
     await settle();
-    expect(view().page!.trashed!.text).toBe('Moved 2 photos from Parking signs to the trash. You can restore them from the Categories list for 60 days. 1 photo was left out: it is protected now, gone from the library or already in the trash queue.');
+    expect(view().page!.trashed!.text).toBe('Moved 2 photos from Parking signs to the trash. You can restore them from the Clutter list for 60 days. 1 photo was left out: it is protected now, gone from the library or already in the trash queue.');
   });
 
   it('a scan more than a day old: nothing is trashed until a fresh one', async () => {

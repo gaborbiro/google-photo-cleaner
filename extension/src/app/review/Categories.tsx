@@ -225,27 +225,28 @@ function tabOpened(accent: string): Motion {
   };
 }
 
-/** A tab of the open categories; a category's tab arrives with [tabOpened]. */
-function PageTab({ tab, model }: { tab: PageTabView; model: CategoriesModel }) {
+/** A tab of the open categories; it arrives with [tabOpened]. A click shows its page, from any main tab ([onShow]). */
+function PageTab({ tab, model, onShow }: { tab: PageTabView; model: CategoriesModel; onShow: () => void }) {
   const ref = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const el = ref.current!;
-    if (tab.closable) enter(el, tabOpened(getComputedStyle(el).getPropertyValue('--pc-accent').trim()));
+    enter(el, tabOpened(getComputedStyle(el).getPropertyValue('--pc-accent').trim()));
   }, []);
   return (
     <span ref={ref} className={tab.selected ? 'page-tab selected' : 'page-tab'}>
-      <button tabIndex={-1} aria-current={tab.selected ? 'page' : undefined} onClick={() => model.showTab(tab.id)}>{tab.text}</button>
-      {tab.closable && <button tabIndex={-1} className="page-tab-close" title={`Close ${tab.text}`} aria-label={`Close ${tab.text}`} onClick={() => model.closePage(tab.id!)}>×</button>}
+      <button tabIndex={-1} aria-current={tab.selected ? 'page' : undefined} onClick={() => { model.showPage(tab.id); onShow(); }}>{tab.text}</button>
+      <button tabIndex={-1} className="page-tab-close" title={`Close ${tab.text}`} aria-label={`Close ${tab.text}`} onClick={() => model.closePage(tab.id)}>×</button>
     </span>
   );
 }
 
 /**
  * [active]: shown and answering keys; a hidden tab keeps its state but ignores the keyboard. [tabsSlot]: the place in
- * the main tab row, right after "Categories", where the tabs of the open categories are drawn while this tab shows.
+ * the main tab row, right after "Categories", where the tabs of the open categories always are (the user, 2026-12-06);
+ * [openTab] brings this tab forward when one of them is clicked from another.
  */
-export function Categories({ model, active, tabsSlot, protectionText, openScan, openSettings }: {
-  model: CategoriesModel; active: boolean; tabsSlot: HTMLElement | null; protectionText: string | null; openScan: () => void; openSettings: () => void;
+export function Categories({ model, active, tabsSlot, openTab, protectionText, openScan, openSettings }: {
+  model: CategoriesModel; active: boolean; tabsSlot: HTMLElement | null; openTab: () => void; protectionText: string | null; openScan: () => void; openSettings: () => void;
 }) {
   const view = useSyncExternalStore(model.subscribe, model.getView);
   const page = view.page;
@@ -319,11 +320,11 @@ export function Categories({ model, active, tabsSlot, protectionText, openScan, 
   const other = view.sections.find((s) => s.key === 'other');
   return (
     <div className="categories" hidden={!active} style={tileSizeStyle(view.tilePx)}>
-      {/* In the main tab row, shown only while this tab shows. Always there (hidden while empty, so it can fold away when
-          the last page closes; put away while another tab shows, so its tabs don't arrive again each time). */}
+      {/* In the main tab row whichever tab shows; there while empty too, hidden, so it can fold away when the last page
+          closes. While another main tab shows, none of them is marked as showing (`.elsewhere`). */}
       {tabsSlot && createPortal(
-        <span className={active ? 'page-tabs' : 'page-tabs away'} ref={row} role="group" aria-label="Open categories" hidden={!rowShown}>
-          {view.pageTabs.map((t) => <PageTab key={t.opening} tab={t} model={model} />)}
+        <span className={active ? 'page-tabs' : 'page-tabs elsewhere'} ref={row} role="group" aria-label="Open categories" hidden={!rowShown}>
+          {view.pageTabs.map((t) => <PageTab key={t.opening} tab={t} model={model} onShow={openTab} />)}
         </span>,
         tabsSlot,
       )}

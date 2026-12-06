@@ -315,7 +315,7 @@ describe('the review tab', () => {
     });
     expect(page.accountName).toBe('someone@example.com');
     expect(page.versionLabel).toBe('v0.4.14');
-    expect(page.tabLabels).toEqual({ scan: '1 · Scan (needed)', duplicates: '2 · Duplicates', categories: 'Categories', search: 'Search', settings: 'Settings' });
+    expect(page.tabLabels).toEqual({ scan: '1 · Scan (needed)', duplicates: '2 · Duplicates', categories: 'Clutter', search: 'Search', settings: 'Settings' });
     expect(page.protectionText).toBe('Never trashed: favourites, photos in an album and archived photos.');
     expect(page.feedback.mailto).toBe('mailto:nomadworkz@gmail.com?subject=Photo%20Cleaner%20feedback%20(v0.4.14)');
     expect(page.otherAccounts).toEqual([{ account: 'acc2-0123456789', href: '?account=acc2-0123456789', label: 'account acc2-012…', scanTitle: 'Photos not analysed yet' }]);

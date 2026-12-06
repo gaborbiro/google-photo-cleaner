@@ -439,7 +439,7 @@ export function reviewPageView(input: {
     accountName: selected === null ? null : accountLabel(selected, emailOf(selected)),
     versionLabel: versionLabel(version, localBuild),
     feedback: feedbackView(version),
-    tabLabels: { scan: shown ? scanTabTitle(shown) : '1 · Scan', duplicates: '2 · Duplicates', categories: 'Categories', search: 'Search', settings: 'Settings' },
+    tabLabels: { scan: shown ? scanTabTitle(shown) : '1 · Scan', duplicates: '2 · Duplicates', categories: 'Clutter', search: 'Search', settings: 'Settings' },
     protectionText: selected === null || choices === undefined ? null : protectionText(choices),
     otherAccounts: jobs
       .filter((j): j is ScanJob => j.kind === 'library-scan' && j.account !== selected)

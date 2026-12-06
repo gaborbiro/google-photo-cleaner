@@ -954,11 +954,11 @@ function withLead(record: Record<string, number>, key: string, value: number | u
  * compared when the page's counts are set beside the Categories tab's, and what an export would ship.
  */
 function ShippedView({ lines, copied, onCopy }: { lines: string[]; copied: string | null; onCopy: () => void }) {
-  if (lines.length === 0) return <p className="muted small">The categories and settings are what ships: the Categories tab counts as this page does.</p>;
+  if (lines.length === 0) return <p className="muted small">The categories and settings are what ships: the Clutter tab counts as this page does.</p>;
   return (
     <details className="clutter-list-changes">
       <summary>
-        Differs from what ships · {lines.length.toLocaleString()} <span className="muted small">(the Categories tab and users have what ships; an export would ship these)</span>
+        Differs from what ships · {lines.length.toLocaleString()} <span className="muted small">(the Clutter tab and users have what ships; an export would ship these)</span>
       </summary>
       <ul className="small">{lines.map((l) => <li key={l}>{l}</li>)}</ul>
       <div className="buttons">

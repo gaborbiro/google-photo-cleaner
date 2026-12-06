@@ -33,7 +33,7 @@ and copy the console (right-click the page → Inspect → Console).
    (or **Review N groups ↗** once groups are waiting) and **Open panel in Google Photos ↗**. Texts
    are comfortably readable (not tiny).
 5. **Open in tab**: the review tab opens on **Scan** the first time, with the heading "Photo Cleaner",
-   the account's email, and the tabs **Scan**, **Duplicates**, **Categories**, **Search** and
+   the account's email, and the tabs **Scan**, **Duplicates**, **Clutter**, **Search** and
    **Settings**. Afterwards it opens on the tab last open there; with the review tab already open,
    it only brings that tab forward, as it was.
 6. With groups waiting, the popup's and the panel's button says **Review N groups** and opens
@@ -173,9 +173,9 @@ From here on, approving moves photos to Google Photos' trash: use photos you don
    grid without an error. **H** does nothing while typing in the search field or while another tab
    is active; **Delete** and **Backspace** never hide or trash results.
 
-## 5a. Categories
+## 5a. Clutter (the Categories tab)
 
-1. Open **Categories** after an analysis. The first visit (until the shipped fingerprints file exists) says it is
+1. Open **Clutter** after an analysis. The first visit (until the shipped fingerprints file exists) says it is
    getting the categories ready, then sorting; the list then shows **Probably clutter** (largest first, small ones
    under **A few more**), the tag chips, and **You also have a lot of these** with **Hard to say** last. With part of
    the library still being analysed (faces included) it says how many are sorted and points to **Check for new
@@ -183,14 +183,14 @@ From here on, approving moves photos to Google Photos' trash: use photos you don
    same library and the shipped settings: a category's photos plus its protected or unknown on the page make the tab's count, less any set aside or already in the trash queue.
 2. **↑ ↓** move between folds (held, they slide), **Enter** / **→** open one, **←** closes it. An open fold shows its
    surest photos and its least sure; clicking one opens it large. **R** opens the review page in a tab in the
-   main tab row, after **Categories ›** (**All categories**, then each page open; they leave the row while another main tab shows). Open two categories, select or set aside on one, switch: each
+   main tab row, after **Clutter ›**: a pill per page open, staying there on every main tab; a click on one from Duplicates or Search opens Clutter on that page, and **Clutter** itself shows the list. Open two categories, select or set aside on one, switch: each
    comes back as left. Each tab, here and in the main tabs, scrolls in its own frame (its scrollbar at the window's
    edge): scroll one page to the bottom, open another, come back: still at the bottom, whatever the header did.
    Scrolling down over the photos hides the header first, then the photos move; scrolling up brings the photos to
    their top first, then the header, each as one smooth scroll with no stop in between (mouse wheel and touchpad). **R** opens a new tab at its top (the tab drops in with a purple glow, the page
    slides in). Check that a photo outlined at the left edge isn't cut off, the bars stay pinned at the top of the
    frame, and arrow keys bring the outlined photo into view in the frame. The open tabs slide out
-   from behind **Categories** with the first category, and fold back into it when the last one closes. The
+   from behind **Clutter** with the first category, and fold back into it when the last one closes. The
    page's bar and the outlined photo stay clear of the tabs while scrolling. **×** closes a page. Each bar (here, in
    Search and in Duplicates) is one row at a normal window width; wheeling down over the photos makes it step
    aside, wheeling up or pressing any key brings it back, and a question (D) or the trashed banner keeps it shown.

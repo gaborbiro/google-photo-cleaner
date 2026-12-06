@@ -1,4 +1,4 @@
-# The Categories tab: kinds of clutter for users
+# The Categories tab ("Clutter" for users): kinds of clutter for users
 
 Design agreed with the user on 2026-12-03/04. It replaces the "chips in Search" plan in
 [cleanup-roadmap.md](cleanup-roadmap.md) (milestone 1, "In the product").
@@ -30,7 +30,8 @@ category. What matters most:
 ## The list page
 
 A new tab in the review tab, **Categories**, between Duplicates and Search. Later, other places may deep-link
-to a category.
+to a category. Users see it as **Clutter** (the user, 2026-12-06: it says what the tab is for and matches the
+extension's name, "Duplicates & Clutter"); the code and these docs still call it Categories.
 
 1. **Probably clutter**: the clutter categories as folds, largest first. Under the heading: *"Photos like
    these are rarely worth keeping. Trashing them tidies your library and can free up storage. Best matches
@@ -86,10 +87,12 @@ open review page. Trashing works as usual.
 ## A category's review page
 
 One page per category or tag, inside the tab. Each page opened gets a tab of its own in the main tab row, right after
-**Categories** and a › (the user, 2026-12-05; a second row of its own before that, too many rows over the photos):
-**All categories** first, then the open pages, each with a ×. They show only while the Categories tab does. A page keeps its
-selection, order and place while another shows; Esc (or All categories) returns to the list and leaves the page
-open; × closes it and shows the tab before it. Every tab of the review tab, and each open category's tab, scrolls in a frame of its own and comes back as far
+**Clutter** and a › (the user, 2026-12-05; a second row of its own before that, too many rows over the photos):
+the open pages, each with a ×, as pills, a level below the main tabs. They stay in the row whichever main tab shows
+(2026-12-06), so a click on one brings that page forward from anywhere; the Categories tab itself shows the list
+(there is no "All categories" tab). A page keeps its selection, order and place while another shows; Esc (or the
+page's All categories button) returns to the list and leaves the page open; × closes it and shows the tab before it,
+or the list. Every tab of the review tab, and each open category's tab, scrolls in a frame of its own and comes back as far
 down as it was left, whatever the others and the header did (the user, 2026-12-05; `ui/scrollFrames.tsx`). The page
 itself scrolls only as far as the header: scrolling down over a frame hides the header first, then moves the frame;
 scrolling up moves the frame to its top first, then the header comes back, as one gliding scroll without a stop

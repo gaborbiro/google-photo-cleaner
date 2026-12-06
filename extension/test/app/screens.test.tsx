@@ -1214,14 +1214,14 @@ describe('clicks and keys reach what they should', () => {
 
 const categoryTiles = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('.categories:not([hidden]) .category-tile')];
 const folds = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('.categories:not([hidden]) .fold')];
-const pageTabs = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('nav.tabs .page-tabs:not(.away) .page-tab')].map((t) => [...t.querySelectorAll('button')].map((b) => b.textContent).join(' '));
+const pageTabs = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('nav.tabs .page-tabs .page-tab')].map((t) => [...t.querySelectorAll('button')].map((b) => b.textContent).join(' '));
 const fold = (root: HTMLElement, name: string) => folds(root).find((f) => f.querySelector(':scope > .fold-head strong')?.textContent === name);
 
 /** The review tab on Categories, its list drawn: everything is small, so under "A few more". */
 async function categoriesShown() {
   await scannedAndAnalysed(indexedDB);
   const root = await open('review', '?account=account-a');
-  await click(root, 'Categories');
+  await click(root, 'Clutter');
   await shows(root, 'Probably clutter', 'You also have a lot of these', 'A few more');
   return root;
 }
@@ -1242,11 +1242,11 @@ describe('the Categories tab', () => {
     press('r');
     await shows(root, 'Esc · All categories', '3 photos · 2 selected · 1 protected');
     await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(3));
-    expect(pageTabs(root)).toEqual(['All categories', 'Receipts ×']);
+    expect(pageTabs(root)).toEqual(['Receipts ×']);
     press('Escape');
     await vi.waitFor(() => expect(fold(root, 'Receipts')?.classList.contains('focused')).toBe(true));
     expect(categoryTiles(root)).toHaveLength(0);
-    expect(pageTabs(root)).toEqual(['All categories', 'Receipts ×']); // the page stays open in its tab
+    expect(pageTabs(root)).toEqual(['Receipts ×']); // the page stays open in its tab
   });
 
   it('the magnifier after the order opens the Like box in its place, cursor in it; Esc in it or × closes it, the page stays', async () => {
@@ -1292,8 +1292,10 @@ describe('the Categories tab', () => {
     expect(order()).not.toBeNull();
   });
 
-  it('the open categories’ tabs, in the main row after Categories: each page opened stays a tab; a click shows it as left, × closes it', async () => {
+  it('the open categories’ tabs, always in the main row after Categories: each page opened stays a tab; a click shows it as left, from any tab; Categories shows the list; × closes it', async () => {
     const root = await categoriesShown();
+    const mainTab = (label: string) => [...root.querySelectorAll<HTMLElement>('nav.tabs button.tab')].find((b) => b.textContent!.includes(label))!.click();
+    const selected = () => [...root.querySelectorAll<HTMLElement>('nav.tabs .page-tabs:not(.elsewhere) .page-tab.selected')].map((t) => t.textContent);
     const played = vi.spyOn(Element.prototype, 'animate');
     // A new tab arrives with a movement, once; the page under the tabs plays one at every switch.
     const tabsPlayed = () => played.mock.contexts.filter((el) => (el as Element).classList.contains('page-tab')).map((el) => (el as Element).textContent);
@@ -1310,31 +1312,40 @@ describe('the Categories tab', () => {
     expect(rowPlayed()).toBe(1);
     categoryTiles(root)[2]!.querySelector<HTMLElement>('.search-tile-image')!.click(); // set aside on this page
     await shows(root, '3 photos · 1 selected · 1 protected · 1 set aside');
-    await click(root.querySelector<HTMLElement>('.page-tabs')!, 'All categories');
+    expect(selected()).toEqual(['Receipts×']);
+    mainTab('Clutter'); // the list, the page staying open in its tab
     await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(0));
+    expect(selected()).toEqual([]);
+    expect(pageTabs(root)).toEqual(['Receipts ×']);
     folds(root).filter((f) => f.querySelector(':scope > .fold-head strong')?.textContent === 'A few more')[1]!.querySelector<HTMLElement>('.fold-head')!.click();
     await click(root, '▸People');
     await click(fold(root, 'People')!, 'R · Review');
-    await vi.waitFor(() => expect(pageTabs(root)).toEqual(['All categories', 'Receipts ×', 'People ×']));
+    await vi.waitFor(() => expect(pageTabs(root)).toEqual(['Receipts ×', 'People ×']));
     await shows(root, '2 photos · 0 selected');
     await click(root.querySelector<HTMLElement>('.page-tabs')!, 'Receipts');
     await shows(root, '3 photos · 1 selected · 1 protected · 1 set aside'); // as it was left
     expect(tabsPlayed()).toEqual(['Receipts×', 'People×']);
     expect(pagesPlayed()).toBe(4); // Receipts, the list, People, Receipts again
     expect(rowPlayed()).toBe(1);
-    // In the main tab row, right after Categories; put away while another main tab shows, back as they were without arriving again.
+    // In the main tab row, right after Categories, and still there while another main tab shows (none marked showing
+    // then); a click on one from there brings Categories forward on that page.
     const row = root.querySelector<HTMLElement>('nav.tabs .page-tabs')!;
-    expect(row.parentElement!.previousElementSibling!.textContent).toContain('Categories');
-    [...root.querySelectorAll<HTMLElement>('nav.tabs button.tab')].find((b) => b.textContent!.includes('Search'))!.click();
-    await vi.waitFor(() => expect(row.classList.contains('away')).toBe(true));
-    expect(pageTabs(root)).toEqual([]);
-    [...root.querySelectorAll<HTMLElement>('nav.tabs button.tab')].find((b) => b.textContent!.includes('Categories'))!.click();
-    await vi.waitFor(() => expect(pageTabs(root)).toEqual(['All categories', 'Receipts ×', 'People ×']));
+    expect(row.parentElement!.previousElementSibling!.textContent).toContain('Clutter');
+    mainTab('Search');
+    await vi.waitFor(() => expect(row.classList.contains('elsewhere')).toBe(true));
+    expect(pageTabs(root)).toEqual(['Receipts ×', 'People ×']);
+    expect(selected()).toEqual([]);
+    await click(row, 'People');
+    await shows(root, '2 photos · 0 selected');
+    expect(root.querySelector('.categories')!.hasAttribute('hidden')).toBe(false);
+    expect(selected()).toEqual(['People×']);
     expect(tabsPlayed()).toEqual(['Receipts×', 'People×']);
     expect(rowPlayed()).toBe(1);
+    await click(row, 'Receipts');
+    await shows(root, '3 photos · 1 selected · 1 protected · 1 set aside');
     root.querySelector<HTMLElement>('[aria-label="Close Receipts"]')!.click();
-    await vi.waitFor(() => expect(pageTabs(root)).toEqual(['All categories', 'People ×']));
-    await shows(root, 'Probably clutter'); // the tab before it: the list
+    await vi.waitFor(() => expect(pageTabs(root)).toEqual(['People ×']));
+    await shows(root, 'Probably clutter'); // no tab before it: the list
     await click(root.querySelector<HTMLElement>('.page-tabs')!, 'People');
     await shows(root, '2 photos · 0 selected');
     root.querySelector<HTMLElement>('[aria-label="Close People"]')!.click();
@@ -1372,14 +1383,14 @@ describe('the Categories tab', () => {
       await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(3));
       expect(shown().scrollTop).toBe(0); // a page opened for the first time: at its top
       scrollTo(900);
-      await click(pageTabs(), 'All categories');
+      mainTab('Clutter');
       await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(0));
       expect(shown().scrollTop).toBe(0);
       scrollTo(300);
       await click(pageTabs(), 'Receipts');
       await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(3));
       expect(shown().scrollTop).toBe(900);
-      await click(pageTabs(), 'All categories');
+      mainTab('Clutter');
       await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(0));
       expect(shown().scrollTop).toBe(300);
       // The main tabs keep theirs the same way.
@@ -1387,7 +1398,7 @@ describe('the Categories tab', () => {
       await vi.waitFor(() => expect(shown().classList.contains('scan-tab')).toBe(true));
       expect(shown().scrollTop).toBe(0);
       scrollTo(200);
-      mainTab('Categories');
+      mainTab('Clutter');
       await vi.waitFor(() => expect(shown().classList.contains('category-content')).toBe(true));
       expect(shown().scrollTop).toBe(300);
       mainTab('Scan');
@@ -1432,7 +1443,7 @@ describe('the Categories tab', () => {
     // Duplicates: the burst's photos are in the trash queue, so its group is gone.
     await click(root, '2 · Duplicates');
     await vi.waitFor(() => expect(dupTiles(root)).toHaveLength(0), { timeout: 3_000 });
-    await click(root, 'Categories');
+    await click(root.querySelector<HTMLElement>('nav.tabs .page-tabs')!, 'Receipts'); // straight back to its page
     await click(root, 'Undo');
     await vi.waitFor(async () => expect(await decisions()).toEqual([]));
     await shows(root, 'Undone:');

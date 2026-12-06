@@ -219,13 +219,12 @@ export interface ReviewPageView {
   canSelectAll: boolean;
 }
 
-/** A tab in the second row. [id] null: "All categories", which has no ×. */
+/** The tab of a category open for review, in the main tab row after "Clutter ›" (the Categories tab, named so for users 2026-12-06); each has a ×. */
 export interface PageTabView {
-  id: string | null;
+  id: string;
   text: string;
   selected: boolean;
-  closable: boolean;
-  /** Which opening of a page this tab is, counted up: a page closed and opened again is a new tab (0: All categories). */
+  /** Which opening of a page this tab is, counted up: a page closed and opened again is a new tab (0: the list). */
   opening: number;
 }
 
@@ -257,7 +256,7 @@ export interface CategoriesView {
   chipsText: string | null;
   /** Nothing to show yet: no photo has been sorted. */
   emptyText: string | null;
-  /** The second row of tabs: "All categories", then each category page open; none until one is. */
+  /** The tabs of the categories open for review (the list itself is the Categories tab, 2026-12-06); none until one is. */
   pageTabs: PageTabView[];
   /** The [PageTabView.opening] of the tab showing: 0 on the list. */
   shownOpening: number;
@@ -388,7 +387,7 @@ export class CategoriesModel {
   private pages: Page[] = [];
   /** How many pages were opened, for [PageTabView.opening]. */
   private openings = 0;
-  /** The one showing; null: the list ("All categories"). */
+  /** The one showing; null: the list. */
   private activeId: string | null = null;
   private viewer: Viewer | null = null;
   private columns = 1;
@@ -715,13 +714,7 @@ export class CategoriesModel {
     this.showPage(id);
   }
 
-  /** A click on a tab in the second row ([PageTabView.id]: null for "All categories"). */
-  showTab(id: string | null): void {
-    if (id === null) this.showList();
-    else this.showPage(id);
-  }
-
-  /** A tab in the second row: that category's page, as it was left. */
+  /** A category's tab: that category's page, as it was left. */
   showPage(id: string): void {
     if (!this.pages.some((p) => p.info.id === id)) return;
     this.leaving();
@@ -740,7 +733,7 @@ export class CategoriesModel {
     this.showList();
   }
 
-  /** "All categories": the list again, with its counts as they are now; the pages stay open. */
+  /** The Categories tab, or "All categories" on a page: the list again, with its counts as they are now; the pages stay open. */
   showList(): void {
     const page = this.page;
     this.leaving();
@@ -1446,10 +1439,7 @@ export class CategoriesModel {
       chips,
       chipsText: chips.length > 0 ? 'Tagged across all categories:' : null,
       emptyText: ready && sections.length === 0 && chips.length === 0 ? 'No photo has been analysed yet. Check for new photos on the Scan tab analyses them; then your photos are sorted into categories here.' : null,
-      pageTabs: this.pages.length === 0 ? [] : [
-        { id: null, text: 'All categories', selected: this.activeId === null, closable: false, opening: 0 },
-        ...this.pages.map((p) => ({ id: p.info.id, text: p.info.label, selected: p.info.id === this.activeId, closable: true, opening: p.opening })),
-      ],
+      pageTabs: this.pages.map((p) => ({ id: p.info.id, text: p.info.label, selected: p.info.id === this.activeId, opening: p.opening })),
       shownOpening: this.page?.opening ?? 0,
       page: this.pageView(),
       tilePx: this.size.current.tilePx,
@@ -1534,7 +1524,7 @@ export class CategoriesModel {
 function trashedText(label: string, queued: number, leftOut: number): string {
   const why = leftOut === 1 ? 'it is protected now, gone from the library or already in the trash queue' : 'they are protected now, gone from the library or already in the trash queue';
   if (queued === 0) return `Nothing was moved to the trash: ${count(leftOut, 'photo', 'photos')} changed since the page opened; ${why}.`;
-  const moved = `Moved ${count(queued, 'photo', 'photos')} from ${label} to the trash. You can restore them from the Categories list for ${TRASH_DAYS} days.`;
+  const moved = `Moved ${count(queued, 'photo', 'photos')} from ${label} to the trash. You can restore them from the Clutter list for ${TRASH_DAYS} days.`;
   return leftOut === 0 ? moved : `${moved} ${count(leftOut, 'photo was', 'photos were')} left out: ${why}.`;
 }
 

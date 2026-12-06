@@ -182,7 +182,11 @@ never push it out. The records already exist: each trashed photo is a job in the
   still keeps (30 days), newest first, each named after its category or tag, with Restore. It is the first step of
   the app-wide page below, and the one place to find a trashing whatever the categories' counts do. A category
   trashed empty leaves the list; its batches are here. A fold with photos left says "· 28 in the trash", and each
-  review page shows its own "Trashed from here" under its heading (a tag has no fold).
+  review page shows its own "Trashed from here" under its heading (a tag has no fold). It is quieter than a
+  category (the user, 2026-12-06: it looked exactly like one): no box, a smaller grey heading, and the arrow keys
+  pass it by, so it never gets the selection outline; a click opens it. A batch that can no longer be restored
+  (undone, or past its 30 days) is a grey line, quieter than the ones with Restore, here and in every "Trashed
+  from here".
 - A batch keeps the category's name at the time. After 30 days its Restore disappears; its records stay in the
   choices store until the user erases Photo Cleaner's data.
 - Trashed photos leave the library at the next scan; their fingerprints stay, so restored photos aren't

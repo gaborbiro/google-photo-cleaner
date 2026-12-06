@@ -1470,15 +1470,18 @@ describe('the Categories tab', () => {
     await vi.waitFor(() => expect(fold(root, 'Receipts')?.querySelector('.fold-history')).toBeTruthy());
     expect(fold(root, 'Receipts')!.querySelector('.fold-history')!.textContent).toMatch(/Trashed from here2 photos · .+ · restore until .+Restore/);
     expect(fold(root, 'Receipts')!.querySelector('.fold-head')!.textContent).toContain('1 photo · 1 protected · 2 in the trash');
-    // Recently trashed, first in the list, has it too, named after where it came from.
+    // Recently trashed, a quiet fold first in the list, has it too, named after where it came from.
     const recent = () => root.querySelector<HTMLElement>('.categories:not([hidden]) .category-list > .recently-trashed')!;
     expect(recent().querySelector('.fold-head')!.textContent).toBe('▸Recently trashed1 trashing · 2 photos can be restored');
     recent().querySelector<HTMLElement>('.fold-head')!.click();
     await vi.waitFor(() => expect(recent().querySelector('.fold-history')!.textContent).toMatch(/^Receipts · 2 photos · .+ · restore until .+Restore$/));
+    expect(recent().querySelector('.fold-history li')!.classList.contains('muted')).toBe(false);
     await click(fold(root, 'Receipts')!, 'Restore');
     await shows(root, 'Restored:');
     await vi.waitFor(async () => expect(await decisions()).toEqual([]));
     await vi.waitFor(() => expect(fold(root, 'Receipts')!.querySelector('.fold-history')!.textContent).toContain('undone'));
+    // A trashing that can't be restored any more is a quieter line than one with Restore.
+    expect(recent().querySelector('.fold-history li')!.classList.contains('muted')).toBe(true);
     await vi.waitFor(() => expect(fold(root, 'Receipts')!.querySelector('.fold-head')!.textContent).toContain('3 photos · 1 protected'));
   });
 

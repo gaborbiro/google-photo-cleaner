@@ -430,12 +430,11 @@ describe('a clutter page', () => {
     await settle();
     model.closePage('screenshots');
     expect(view().recentlyTrashed).toMatchObject({ id: RECENTLY_TRASHED, countText: '2 trashings · 5 photos can be restored', open: false, batches: [] });
-    // The arrows reach it first; R there opens nothing.
+    // A quiet fold: the arrows don't stop on it (the first stop is the first category), a click opens it.
     for (let i = 0; i < 10; i++) model.listMove(-1);
-    expect(view().recentlyTrashed!.focused).toBe(true);
-    model.listReview();
-    expect(view().page).toBeNull();
-    model.listOpen();
+    expect(view().sections[0]!.folds[0]!).toMatchObject({ id: 'receipts', focused: true });
+    model.toggleFold(RECENTLY_TRASHED);
+    expect(view().sections[0]!.folds[0]!.focused).toBe(true);
     expect(view().recentlyTrashed!.batches).toEqual([
       { decisionId: 2, text: 'Screenshots · 2 photos · 4 Dec · restore until 3 Jan', canRestore: true },
       { decisionId: 1, text: 'Parking signs · 3 photos · 4 Dec · restore until 3 Jan', canRestore: true },

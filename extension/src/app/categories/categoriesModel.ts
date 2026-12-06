@@ -184,7 +184,6 @@ export interface RecentlyTrashedView {
   id: string;
   countText: string;
   open: boolean;
-  focused: boolean;
   batches: BatchView[];
 }
 
@@ -601,10 +600,12 @@ export class CategoriesModel {
 
   // --- the list page ---
 
-  /** The folds the arrows step through, in order: Recently trashed, then each section's, "A few more" and, while it is open, its own. */
+  /**
+   * The folds the arrows step through, in order: each section's, "A few more" and, while it is open, its own. Not
+   * Recently trashed: a quiet fold, opened with a click (the user, 2026-12-06: it shouldn't look like a category).
+   */
   private foldOrder(): string[] {
-    const recent = this.recentBatches().length > 0 ? [RECENTLY_TRASHED] : [];
-    return [...recent, ...this.sectionFolds().flatMap((s) => s.flatMap((id) => (id.startsWith('few:') && this.openFolds.has(id) ? [id, ...this.fewOf(id)] : [id])))];
+    return this.sectionFolds().flatMap((s) => s.flatMap((id) => (id.startsWith('few:') && this.openFolds.has(id) ? [id, ...this.fewOf(id)] : [id])));
   }
 
   /** Every trashing younger than Google's trash days, newest first: what Recently trashed lists. */
@@ -672,7 +673,7 @@ export class CategoriesModel {
   /** R: the focused fold's review page. */
   listReview(): void {
     const id = this.foldOrder()[this.listFocus];
-    if (id && !id.startsWith('few:') && id !== RECENTLY_TRASHED) this.openReview(id);
+    if (id && !id.startsWith('few:')) this.openReview(id);
   }
 
   /** A click on a fold's heading opens or closes it, and focuses it. */
@@ -690,7 +691,7 @@ export class CategoriesModel {
     }
     const at = this.foldOrder().indexOf(id);
     if (at >= 0) this.listFocus = at;
-    if (open && !id.startsWith('few:')) {
+    if (open && !id.startsWith('few:') && id !== RECENTLY_TRASHED) {
       for (const key of this.previewKeys(id)) this.thumbs.want(key, this.library?.photos.get(key)?.thumbUrl ?? null, this.size.current.previewPx);
     }
     this.publish();
@@ -1478,7 +1479,7 @@ export class CategoriesModel {
     return this.batchList.filter((b) => b.place === id).map((b) => this.batchView(b, nowMs, ''));
   }
 
-  private recentlyTrashedView(focusedId: string | undefined): RecentlyTrashedView | null {
+  private recentlyTrashedView(): RecentlyTrashedView | null {
     const batches = this.recentBatches();
     if (batches.length === 0) return null;
     const nowMs = this.deps.now();
@@ -1489,7 +1490,6 @@ export class CategoriesModel {
       id: RECENTLY_TRASHED,
       countText: restorable.length > 0 ? `${count(restorable.length, 'trashing', 'trashings')} · ${count(photos, 'photo', 'photos')} can be restored` : 'Nothing left to restore',
       open,
-      focused: focusedId === RECENTLY_TRASHED,
       batches: open ? batches.map((b) => this.batchView(b, nowMs, `${b.label} · `)) : [],
     };
   }
@@ -1541,7 +1541,7 @@ export class CategoriesModel {
       coverageText: ready && analysed < library!.photosInLibrary
         ? `Sorted ${n(analysed)} of ${n(library!.photosInLibrary)} photos. The rest aren’t analysed yet: Check for new photos on the Scan tab analyses them, and categories grow as they are.`
         : null,
-      recentlyTrashed: ready ? this.recentlyTrashedView(focusedId) : null,
+      recentlyTrashed: ready ? this.recentlyTrashedView() : null,
       sections,
       chips,
       chipsText: chips.length > 0 ? 'Tagged across all categories:' : null,

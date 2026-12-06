@@ -62,7 +62,7 @@ function TrashedFromHere({ history, model, title = 'Trashed from here' }: { hist
       {title && <span className="muted small">{title}</span>}
       <ul>
         {history.map((b) => (
-          <li key={b.decisionId}>
+          <li key={b.decisionId} className={b.canRestore ? undefined : 'muted'}>
             {b.text}
             {b.canRestore && <button tabIndex={-1} onClick={() => model.restore(b.decisionId)}>Restore</button>}
           </li>
@@ -75,7 +75,7 @@ function TrashedFromHere({ history, model, title = 'Trashed from here' }: { hist
 /** The fold at the top of the list: every trashing from this tab that Google Photos still keeps, newest first. */
 function RecentlyTrashed({ fold, model }: { fold: RecentlyTrashedView; model: CategoriesModel }) {
   return (
-    <section className={`fold recently-trashed${fold.open ? ' open' : ''}${fold.focused ? ' focused' : ''}`}>
+    <section className={`fold recently-trashed${fold.open ? ' open' : ''}`}>
       <button className="fold-head" tabIndex={-1} aria-expanded={fold.open} onClick={() => model.toggleFold(fold.id)}>
         <span className="fold-arrow" aria-hidden="true">{fold.open ? '▾' : '▸'}</span>
         <strong>Recently trashed</strong>

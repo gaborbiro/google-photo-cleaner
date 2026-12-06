@@ -229,9 +229,10 @@ for 30 days.
 8. Categories: trash 2–3 photos from a category (**D**, **Enter**): they appear in Google Photos' trash. **Undo**
    brings them back. Trash again, go back to the list and open the fold: **Trashed from here** lists the batch with
    its date (the page shows it under its heading too); **Restore** brings it back to the library (reload Google
-   Photos), and the line then counts them restored, read back from the trash. **Recently trashed**, first in the
-   list, says how many trashings and photos can be restored; opened, it lists each (named after its category or
-   tag, newest first) with Restore. Trash every photo of a small category and close its tab: it leaves the list,
+   Photos), and the line then counts them restored, read back from the trash, in grey. **Recently trashed**, first
+   in the list, quieter than a category (no box, a small grey heading; the arrow keys skip it), says how many
+   trashings and photos can be restored; clicked open, it lists each (named after its category or tag, newest
+   first) with Restore, and the undone ones in grey. Trash every photo of a small category and close its tab: it leaves the list,
    and its trashing is still in Recently trashed.
 9. A photo saved from someone else (partner sharing, or from a shared album you've left), in no
    album: it is offered like your own. Trash it: it appears in Google Photos' trash; **Z** brings it

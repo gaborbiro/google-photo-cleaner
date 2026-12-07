@@ -126,11 +126,11 @@ function readKindLine(r: ReadKind): string {
 
 /** The quick-refresh check (scan/refreshAudit.ts): what a quick refresh would have skipped, and missed. */
 function refreshAuditLines(outcome: RefreshAuditOutcome): string[] {
-  if (outcome.kind === 'no earlier read') return ['   Quick refresh check: no earlier full read to compare with'];
+  if (outcome.kind === 'no earlier read') return ['   Quick refresh check: no earlier read to compare with'];
   if (outcome.kind === 'failed') return [`   Quick refresh check failed: ${outcome.reason}`];
   const { sincePreviousMs, albums: a, library: l, favourites: f, archive: r } = outcome.audit;
   return [
-    `   Quick refresh check, against the full read ${spanText(sincePreviousMs)} before:`,
+    `   Quick refresh check, against the read ${spanText(sincePreviousMs)} before (a full read or a quick refresh):`,
     `     Albums: ${n(a.now)} (${n(a.added)} new, ${n(a.removed)} gone) · ${n(a.compared)} compared · ${n(a.photosAdded)} with photos added, ${n(a.onlyPhotosRemoved)} with only photos removed · ${n(a.noModifiedTime)} without a modified time`,
     `     Would skip ${n(a.wouldSkip)} albums (${n(a.pagesSkipped)} of ${n(a.pages)} album pages) · MISSED ${n(a.missedByQuickRefresh)} albums with ${n(a.photosMissed)} photos added (must be 0) · read for nothing ${n(a.readForNothing)}`,
     `     Photos added to albums whose count stayed the same: ${n(a.addedButSameCount)} albums · whose modified time stayed the same: ${n(a.addedButSameModifiedTime)} albums`,

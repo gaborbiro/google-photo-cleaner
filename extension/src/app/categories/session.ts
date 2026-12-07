@@ -9,6 +9,7 @@ import { wakeTrashQueue } from '../duplicates/session';
 import { IndexedDbInventoryStore } from '../scan/inventoryStore';
 import { classify } from '../scan/report';
 import { ALL_PROTECTED, IndexedDbPreferences } from '../shared/preferences';
+import { n } from '../shared/format';
 import { browserSizeMemory } from '../shared/photoSize';
 import { previewDataUrl } from '../shared/previews';
 import { SCAN_OUT_OF_DATE_SWEEP } from '../search/searchModel';
@@ -114,12 +115,22 @@ async function loadLibrary({ inventory, analysis, review, preferences }: Categor
       faces,
       status,
       protectedBy: status === 'protected' ? (c!.protectionReasons as ProtectionReason[]) : [],
-      unprotected: status === 'trashable' ? (wouldProtect.get(item.mediaKey) ?? []) : [],
+      unprotected: status === 'trashable' ? reasonsWithAllOn(wouldProtect, item.mediaKey) : [],
       approved: approved.has(item.mediaKey),
       googleScreenshot: googleScreenshots.has(item.mediaKey),
     });
   }
   return { blocked: null, scanOutOfDate: coverage.isStale, photos, photosInLibrary, protection };
+}
+
+/**
+ * What would protect a photo with every protection on. Both classifications are of the same scan, so every photo has an
+ * entry; a missing one is a bug, not "nothing would protect it".
+ */
+export function reasonsWithAllOn(wouldProtect: ReadonlyMap<string, ProtectionReason[]>, mediaKey: string): ProtectionReason[] {
+  const reasons = wouldProtect.get(mediaKey);
+  if (!reasons) throw new Error('A photo of the scan is missing from its classification with every protection on.');
+  return reasons;
 }
 
 /**
@@ -185,8 +196,6 @@ async function fingerprintsFor(shipped: ShippedList, embed: CategoriesDeps['embe
   }
   return known;
 }
-
-const n = (x: number) => x.toLocaleString('en-GB');
 
 /** The search field's AI model, loaded when the Like box or missing fingerprints need it (search-ai.js). */
 type TextModel = { embedQuery(text: string, onProgress: (fraction: number) => void): Promise<Float32Array> };

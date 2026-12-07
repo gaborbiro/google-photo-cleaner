@@ -4,7 +4,7 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it } from 'vitest';
-import { DB_NAME } from '../../src/app/shared/constants';
+import { CLUTTER_CACHE_DB_NAME, DB_NAME, LAB_DB_NAME } from '../../src/app/shared/constants';
 import { eraseAllData } from '../../src/app/shared/erase';
 import { startScanJob } from '../../src/app/shared/job';
 import { ALL_PROTECTED, IndexedDbPreferences } from '../../src/app/shared/preferences';
@@ -36,6 +36,17 @@ describe('erasing Photo Cleaner data', () => {
     // The same store objects (as in a page that stays open) reconnect to a fresh, empty database.
     expect(await jobs.all()).toEqual([]);
     expect(await preferences.protection('acc1')).toEqual(ALL_PROTECTED);
+  });
+
+  it("erases the developer clutter page's own databases too (local builds have them)", async () => {
+    const factory = new IDBFactory();
+    for (const name of [LAB_DB_NAME, CLUTTER_CACHE_DB_NAME]) {
+      const open = factory.open(name, 1);
+      await new Promise((resolve) => (open.onsuccess = resolve));
+      open.result.close();
+    }
+    await eraseAllData(factory, new FakeCaches() as unknown as CacheStorage);
+    expect(await factory.databases()).toEqual([]);
   });
 
   it('a page of an older version holding the database is reported, not waited for forever', async () => {

@@ -90,4 +90,21 @@ describe('the quick-refresh check', () => {
       },
     });
   });
+
+  it('a failed check keeps its reason without addresses or IDs, since Copy diagnostics shows it', async () => {
+    const photos = account();
+    const store = newStore();
+    await scan(photos, store);
+    // Only the check's reading of the earlier read fails; the scan reads the rest as usual.
+    const earlier = (await store.latestRun('account-a'))!.id;
+    const snapshot = store.snapshot.bind(store);
+    store.snapshot = async (runId) => {
+      if (runId === earlier) throw new Error('Could not read https://photos.google.com/photo/AF1QipMadeUpPhotoKey0123456789 for someone@example.com');
+      return snapshot(runId);
+    };
+    const stats = new ScanStats();
+    const { outcome } = await scan(photos, store, { stats, nowMs: NOW + WEEK });
+    expect(outcome).toEqual({ kind: 'completed' });
+    expect(stats.stats.refreshAudit).toEqual({ kind: 'failed', reason: 'Could not read … for …' });
+  });
 });

@@ -1,5 +1,5 @@
-// Clutter by subject and setting (an experiment on the developer page dev-clutter.html, next to the
-// single list in clutter.ts). A photo's one fingerprint mixes what it is of with where it was taken: a
+// Clutter by subject and setting: how the Clutter tab (categories/) sorts every photo, and what the developer page
+// dev-clutter.html tunes, on the scores in clutter.ts. A photo's one fingerprint mixes what it is of with where it was taken: a
 // selfie in a supermarket matches both People and Products. So each category here is either a SUBJECT
 // (what a photo is of) or a SETTING (where it is), and each photo gets its best subject and its best
 // setting, scored separately so they never compete. Each category has a verdict (clutter, keep or

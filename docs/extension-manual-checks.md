@@ -77,6 +77,11 @@ and copy the console (right-click the page → Inspect → Console).
    **Copy report**; detail and **Full speed** stay under step 2. Open the report: its heading is
    larger than its body text, with a separate background, border and footer. Check it in light
    and dark mode and at the panel's narrow width; fold it again to get back to the short summary.
+   Bookmark the review tab beforehand (Ctrl+D) and watch the bookmark during the next scan: while
+   the ring turns, the tab's address carries "scanning" and the bookmark's icon stays still, with no
+   flicker. When the scan ends, "scanning" leaves the address without the tab reloading, and the
+   bookmark still opens the review tab. **Open in tab ↗** from the popup or panel during the scan
+   brings the same tab forward, without reloading it.
 7. **Check for new photos**: it reads the photo list again but only analyses photos that are new;
    with none new it finishes quickly.
    The first time after updating to 0.5.336 or later, it looks for faces in every photo already

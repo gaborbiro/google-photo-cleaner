@@ -11,6 +11,9 @@ export const CHANGES_CHANNEL = 'photo-cleaner-app-changes';
 
 /** The browser database (IndexedDB) for everything the app stores. */
 export const DB_NAME = 'photo-cleaner';
+/** The developer clutter page's own databases (local builds only): the lab folder, and its cache of scores. */
+export const LAB_DB_NAME = 'dev-clutter-lab';
+export const CLUTTER_CACHE_DB_NAME = 'dev-clutter-cache';
 /**
  * 2: library scan stores (M2). 3: analysis stores (M3). 4: review decisions and trash queue (M4). 5: preferences.
  * 6: fingerprints per account (moved from `embeddings`, which was keyed by photo key alone); review summaries.

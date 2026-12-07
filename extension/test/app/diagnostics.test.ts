@@ -171,14 +171,14 @@ describe('the recent runs in the diagnostics text', () => {
       },
     }))).toContain([
       '   No requests yet',
-      '   Quick refresh check, against the full read 26 h 0 min before:',
+      '   Quick refresh check, against the read 26 h 0 min before (a full read or a quick refresh):',
       '     Albums: 120 (1 new, 0 gone) · 118 compared · 3 with photos added, 1 with only photos removed · 0 without a modified time',
       '     Would skip 113 albums (850 of 900 album pages) · MISSED 0 albums with 0 photos added (must be 0) · read for nothing 1',
       '     Photos added to albums whose count stayed the same: 1 albums · whose modified time stayed the same: 0 albums',
       '     Library: 48,000 photos (40 new, 2 gone) · 5 new ones taken before the newest known photo · 1 of 96 pages to the first known photo · favourite flag changed on 1, archive flag on 0',
       '     Favourites: 1 added, 0 removed · Archive: 0 added, 0 removed',
     ].join('\n'));
-    expect(text(run({ kind: 'no earlier read' }))).toContain('   Quick refresh check: no earlier full read to compare with');
+    expect(text(run({ kind: 'no earlier read' }))).toContain('   Quick refresh check: no earlier read to compare with');
     const read = (r: NonNullable<Extract<RunEntry['stats'], { stage: 'library read' }>['read']>): RunEntry => ({ ...run({ kind: 'no earlier read' }), stats: { stage: 'library read', listings: {}, read: r } });
     expect(text(read({ kind: 'full read', fullReadStartedAtMs: start, albumsCarried: 0 }))).toContain('completed · version 0.6.9\n   Full read\n   No requests yet');
     expect(text(read({ kind: 'quick refresh', fullReadStartedAtMs: start - 3 * 86_400_000, albumsCarried: 80 })))

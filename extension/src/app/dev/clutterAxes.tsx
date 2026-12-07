@@ -65,6 +65,7 @@ import { compareScreenshots, otherDocumentAlbums, screenshotComparisonSummary } 
 import { IndexedDbInventoryStore } from '../scan/inventoryStore';
 import { OpPhotosSource, SCREENSHOTS_DOCUMENT_KIND } from '../scan/source';
 import { runPageOp } from '../shared/pageOps';
+import { LAB_DB_NAME } from '../shared/constants';
 import {
   addAxisCategory,
   addDescription,
@@ -508,7 +509,7 @@ async function writeFile(folder: WritableFolder, name: string, content: Blob | s
  * The lab folder, kept in a small database of the developer page's own (a folder can't be kept in
  * localStorage), so it is found again after a reload; Chrome then asks once more for permission.
  */
-const LAB_DB = 'dev-clutter-lab';
+const LAB_DB = LAB_DB_NAME;
 function labStore<T>(mode: IDBTransactionMode, act: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     const open = indexedDB.open(LAB_DB, 1);

@@ -157,7 +157,8 @@ the only say:
 - A protected photo is greyed out with a lock; hovering over it says why ("In an album", "Favourite"…).
 - Clicking it selects it (so H can set it aside) and a message says why it can't be trashed and how: *"This photo
   is protected because it's in an album. To trash it, turn off album protection in Settings."* with **Open
-  Settings**. D trashes only the selected photos that can be trashed; the question says how many selected stay.
+  Settings**. Protected photos are never marked, and D trashes only the marked photos that can still be trashed;
+  the question says how many marked ones stay because they became protected since.
 - A takes trashable photos only. Photos of unknown status get the same treatment, with their own wording; they
   are never trashable.
 - With a protection switched off, those photos are ordinary photos everywhere.

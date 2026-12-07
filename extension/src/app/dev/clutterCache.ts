@@ -5,9 +5,10 @@
 // (2026-11-29), also the faces found in each photo (ai/faces.ts), for the face vote.
 
 import { TEXT_MODEL } from '../categories/fingerprints';
+import { CLUTTER_CACHE_DB_NAME } from '../shared/constants';
 import { FACE_MODEL, type Face } from '../ai/faces';
 
-export const CACHE_DB = 'dev-clutter-cache';
+export const CACHE_DB = CLUTTER_CACHE_DB_NAME;
 const TEXTS = 'texts';
 const SCORES = 'scores';
 const SAVED_AT = 'savedAt';

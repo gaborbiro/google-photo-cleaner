@@ -4,14 +4,14 @@
 
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ABOUT } from '../../src/app/categories/about';
 import { IndexedDbChoicesStore, setAsideByPlace, trashedLabels, type Choice, type NewChoice } from '../../src/app/categories/choices';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { FINGERPRINTS_FILE, packFingerprints, readFingerprints, TEXT_MODEL } from '../../src/app/categories/fingerprints';
 import { GOOGLE_SCREENSHOT_CLOSEST, GOOGLE_SURENESS, HARD_TO_SAY, placeOf } from '../../src/app/categories/places';
-import { listVersion, placesOf } from '../../src/app/categories/session';
+import { listVersion, placesOf, reasonsWithAllOn } from '../../src/app/categories/session';
 import { FACE_CLOSEST, scoredList, sortLibrary } from '../../src/app/categories/sorting';
 import type { Face } from '../../src/app/ai/faces';
 import { FACE_DESCRIPTION, facedOf, withFaceVote } from '../../src/app/search/clutterFaces';
@@ -253,9 +253,27 @@ describe('the choices store', () => {
     await store.record('a', []);
     expect((await store.all('a')).map((c) => [c.account, c.mediaKey, c.kind])).toEqual([['a', 'p1', 'setAside'], ['a', 'p1', 'putBack']]);
     expect(await store.all('b')).toMatchObject([{ account: 'b', mediaKey: 'p9' }]);
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    // A last record from the same store: one sender's messages arrive in order, so once it is heard, any message the empty
+    // record had sent would have been heard before it.
+    await store.record('c', [{ mediaKey: 'p5', kind: 'setAside', atMs: 4, context: context('food') }]);
+    await vi.waitFor(() => expect(heard).toContainEqual({ kind: 'choices-changed', account: 'c' }));
     channel.close();
-    expect(heard).toEqual([{ kind: 'choices-changed', account: 'a' }, { kind: 'choices-changed', account: 'b' }]);
+    expect(heard).toEqual([
+      { kind: 'choices-changed', account: 'a' },
+      { kind: 'choices-changed', account: 'b' },
+      { kind: 'choices-changed', account: 'c' },
+    ]);
+  });
+});
+
+describe('what would protect a trashable photo', () => {
+  it('is read from the classification with every protection on', () => {
+    expect(reasonsWithAllOn(new Map([['p1', ['IN_ALBUM' as const]]]), 'p1')).toEqual(['IN_ALBUM']);
+    expect(reasonsWithAllOn(new Map([['p1', []]]), 'p1')).toEqual([]);
+  });
+
+  it('a photo missing from that classification is a bug, not "nothing would protect it"', () => {
+    expect(() => reasonsWithAllOn(new Map(), 'p1')).toThrow('missing from its classification');
   });
 });
 

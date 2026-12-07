@@ -1,5 +1,5 @@
-// Suggested searches for clutter (an experiment, shown only on the developer page dev-clutter.html):
-// what the subject-and-setting matching (clutterAxes.ts) is built on. Categories described to the AI
+// The scores behind the Clutter tab (categories/) and the developer page dev-clutter.html: what the
+// subject-and-setting matching (clutterAxes.ts) is built on. Categories described to the AI
 // model, every photo's score for every description, evening those scores out over the library, weights,
 // and the pieces the page shows a category's photos with. Which photos may be counted at all comes from
 // the shared protection rules (LibraryPhoto.eligible).

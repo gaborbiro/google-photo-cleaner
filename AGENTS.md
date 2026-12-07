@@ -76,7 +76,7 @@ unless the user explicitly asked for that change. Every write goes through the t
 write path needs tests for refusing protected photos.
 - Search's sweep and the trash queue check every photo again against a fresh scan and the current
   protection choices just before acting. `extension/test/app/sessions.test.ts` tests this through the
-  real wiring (`duplicates/session.ts`, `search/session.ts`); a change to that wiring needs tests there.
+  real wiring (`duplicates/session.ts`, `search/session.ts`, `categories/session.ts`); a change to that wiring needs tests there.
 
 **Google's undocumented requests.** Photo Cleaner talks to Google Photos the way Google's own page
 does, and Google can change that any day. When an answer doesn't fit (`PROTOCOL`, `BAD_REQUEST`),
@@ -144,7 +144,9 @@ log photo keys, URLs, album titles, tokens or account details. Never commit secr
   intended behaviour changed (and say so).
 - Tests must not depend on the time zone or locale: build dates with `new Date(y, m, d, h)` (local
   time), not `Date.UTC`. The tests run in California time (`vitest.config.mjs`), so a mix-up of UTC
-  and local time fails on every machine.
+  and local time fails on every machine. The one exception is a photo's own time with its time zone
+  offset (`takenAtMs` with `takenOffsetMs`, as in `trips.test.ts`): that is an instant plus a known offset, so
+  it is built in UTC and the offset says where it was taken.
 - `extension/test/app/screens.test.tsx` opens each page (popup, panel, review tab and its tabs) in a pretend
   browser with a made-up library, clicks and presses keys as a user would, and fails on any logged
   error. When you add a page, a tab, a button or a key, add it there.

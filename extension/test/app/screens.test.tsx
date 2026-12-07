@@ -534,11 +534,15 @@ describe('clicks and keys reach what they should', () => {
     await click(root, 'Search more like these');
     await vi.waitFor(() => expect(searchTiles(root).length).toBeGreaterThanOrEqual(3), { timeout: 3_000 });
     expect(examples(root, 'More like:')).toBe(3);
+    // Space's checkbox, as in Clutter: not shown while nothing is selected, but it keeps its place.
+    const markBox = () => root.querySelector<HTMLElement>('.search:not([hidden]) [role="checkbox"]')!;
+    expect(markBox().className).toBe('mark-box away');
 
     searchTiles(root)[0]!.querySelector<HTMLElement>('.search-tile-image')!.click();
     await vi.waitFor(() => expect(selectedCount(root)).toBe(1));
     searchTiles(root)[2]!.querySelector<HTMLElement>('.search-tile-image')!.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
     await vi.waitFor(() => expect(selectedCount(root)).toBe(3));
+    expect(markBox().getAttribute('aria-checked')).toBe('false');
     press('ArrowRight'); // the arrows move a single selection
     await vi.waitFor(() => expect(selectedCount(root)).toBe(1));
     press('a');
@@ -552,6 +556,20 @@ describe('clicks and keys reach what they should', () => {
     await vi.waitFor(() => expect(markedCount(root)).toBe(3));
     expect(selectedCount(root)).toBe(3);
     await shows(root, 'D · Trash marked (3)');
+    expect(markBox().getAttribute('aria-checked')).toBe('true');
+    markBox().click(); // as Space: all are marked, so it unmarks them
+    await vi.waitFor(() => expect(markedCount(root)).toBe(0));
+    expect(markBox().getAttribute('aria-checked')).toBe('false');
+    searchTiles(root)[0]!.querySelector<HTMLElement>('.search-tile-image')!.click();
+    await vi.waitFor(() => expect(selectedCount(root)).toBe(1));
+    press(' ');
+    await vi.waitFor(() => expect(markedCount(root)).toBe(1));
+    searchTiles(root)[2]!.querySelector<HTMLElement>('.search-tile-image')!.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+    await vi.waitFor(() => expect(selectedCount(root)).toBe(3));
+    expect(markBox().getAttribute('aria-checked')).toBe('mixed'); // half ticked: one of the three is marked
+    markBox().click(); // as Space: marks the rest
+    await vi.waitFor(() => expect(markedCount(root)).toBe(3));
+    expect(markBox().getAttribute('aria-checked')).toBe('true');
 
     press('d', root.querySelector('input[type="search"]')!);
     // A later change drawn on screen means the key press above was handled by then.

@@ -9,6 +9,7 @@ import { durationBucket } from '../shared/usage';
 import type { AlbumStatus, ScanPhase, ScanRun } from './model';
 import { INCOMPATIBLE_TEXT, logGoogleProblem, refusedText, type GoogleProblem } from '../shared/googleProblems';
 import { ScanStats } from '../shared/runStats';
+import { scrubbed } from '../../shared/scrub';
 import { canCarryAlbum, fullReadStartedAtMs, refreshBasis } from './quickRefresh';
 import { auditRefresh } from './refreshAudit';
 import { SCREENSHOTS_DOCUMENT_KIND, SourceError, waitingForPhotosText, waitsForPhotos, type PhotosSource } from './source';
@@ -200,7 +201,8 @@ class ScanSession {
       this.stats.audited({ kind: 'compared', audit: auditRefresh(await store.snapshot(previous.id), await store.snapshot(this.run.id)) });
     } catch (error) {
       console.warn('Photo Cleaner: the quick-refresh check failed', error);
-      this.stats.audited({ kind: 'failed', reason: error instanceof Error ? error.message : String(error) });
+      // Copy diagnostics shows the reason: scrubbed, as every message the problem log keeps.
+      this.stats.audited({ kind: 'failed', reason: scrubbed(error instanceof Error ? error.message : String(error)) });
     }
   }
 

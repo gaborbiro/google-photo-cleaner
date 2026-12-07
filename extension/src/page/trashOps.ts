@@ -8,8 +8,11 @@
 // reading the trash (listTrashPage), not trusted from Google's reply.
 
 import { MAX_TRASH_BATCH, type OpResult, type WriteOp } from '../shared/protocol';
-import { accountFingerprint, badRequest, requiredString, unexpectedFailure, type PageEnvironment } from './ops';
+import { accountFingerprint, badRequest, diagnosed, requiredString, unexpectedFailure, type PageEnvironment } from './ops';
 import { callRpc, OpFailure, readSessionTokens } from './rpc';
+
+/** Moves photos to the trash and back, depending on the request's second field. */
+const TRASH_RPC = 'XwAOJf';
 
 /** A dedup key as Google writes them (letters, digits and a few separators); anything else never reaches a request. */
 const DEDUP_KEY = /^[\w\-:.+/=]{1,512}$/;
@@ -33,7 +36,13 @@ async function dispatchWrite(env: PageEnvironment, op: WriteOp, params: Record<s
     throw new OpFailure({ kind: 'NO_PHOTOS_TAB', message: 'This tab is not signed in to the account the photos belong to' });
   }
   const request = op === 'moveToTrash' ? [null, 1, keys, 3] : [null, 3, keys, 2];
-  await callRpc('XwAOJf', request, tokens, env.sourcePath(), env.fetcher);
+  try {
+    // Google's reply is not read (the trash is, afterwards); a reply that doesn't fit its envelope
+    // says what it held, as a read's does, for the problem log.
+    await callRpc(TRASH_RPC, request, tokens, env.sourcePath(), env.fetcher);
+  } catch (error) {
+    throw diagnosed(error, TRASH_RPC, undefined);
+  }
   return { sent: keys.length, accountFingerprint: account };
 }
 

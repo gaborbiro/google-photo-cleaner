@@ -6,7 +6,8 @@ import { describe, expect, it } from 'vitest';
 import { runOp, type PageEnvironment } from '../src/page/ops';
 import { envelopeSummary } from '../src/page/rpc';
 import { partAt, skeleton, stringShape } from '../src/page/skeleton';
-import type { AnswerDiagnostic, OpResult } from '../src/shared/protocol';
+import { runWriteOp } from '../src/page/trashOps';
+import { MAX_TRASH_BATCH, type AnswerDiagnostic, type OpResult } from '../src/shared/protocol';
 import { albumKey, albumsPayload, envelope, errorEnvelope, marker, rawAlbum } from './fixtures';
 
 const EMAIL = 'someone.private@example.com';
@@ -111,6 +112,56 @@ describe("a diagnostic of Google's answer", () => {
 
   it('a request that never reached Google has none', async () => {
     expect(await runOp(env(() => ''), 'listAlbumItemsPage', {})).toEqual({ ok: false, error: { kind: 'BAD_REQUEST', message: 'albumKey is required' } });
+  });
+
+  it('Documents albums without the group asked for: a changed answer, with its groups, never read as none', async () => {
+    const result = await runOp(env(() => envelope('yQelMe', [null, [[6, [[[albumKey('doc')], TITLE]]]]])), 'listDocumentAlbums', {});
+    const d = diagnosticOf(result);
+    expect(result).toMatchObject({ ok: false, error: { kind: 'PROTOCOL', message: 'Documents albums: no group 5 among the groups' } });
+    expect(d).toMatchObject({ rpcId: 'yQelMe', at: [1], focus: [[6, [[['key:44'], 's:25']]]] });
+    expectNoSecrets(result);
+  });
+});
+
+describe("a diagnostic of Google's answer to a trash request", () => {
+  const ACCOUNT = 'abcdef0123456789'; // what the fake page's account hashes to
+  const DEDUP = 'AF1QipDedupKeyOfAPrivatePhoto0123456789ab';
+  const params = { account: ACCOUNT, dedupKeys: [DEDUP] };
+
+  it('trash and restore answered without their envelope: which request, what the envelope held, nothing it held', async () => {
+    for (const op of ['moveToTrash', 'restoreFromTrash'] as const) {
+      const result = await runWriteOp(env(() => envelope('zy0IHe', [[DEDUP, TITLE]])), op, params);
+      const d = diagnosticOf(result);
+      expect(result).toMatchObject({ ok: false, error: { kind: 'PROTOCOL', message: 'No wrb.fr envelope for XwAOJf' } });
+      expect(d).toMatchObject({ rpcId: 'XwAOJf', at: null, answer: null, focus: null });
+      expect(d.envelope?.[0]).toMatch(/^5 lines, \d+ characters$/);
+      // The trash listing's entry, not about XwAOJf, by its structure only.
+      expect(d.envelope?.[1]).toMatch(/^wrb\.fr \["s:6","id:6","s:\d+",null,null,null,"id:7"\]$/);
+      expectNoSecrets(result);
+      expect(JSON.stringify(result)).not.toContain('PrivatePhoto');
+    }
+  });
+
+  it("a reply that can't be read: the reading's own error, scrubbed", async () => {
+    const line = JSON.stringify([['wrb.fr', 'XwAOJf', `{${DEDUP}`, null, null, null, 'generic']]);
+    const result = await runWriteOp(env(() => `)]}'\n\n${line.length}\n${line}\n`), 'moveToTrash', params);
+    const d = diagnosticOf(result);
+    expect(result).toMatchObject({ ok: false, error: { kind: 'PROTOCOL', message: 'Unparseable RPC payload' } });
+    expect(d.rpcId).toBe('XwAOJf');
+    expect(d.cause).toMatch(/JSON/);
+    expect(JSON.stringify(result)).not.toContain('PrivatePhoto');
+    expectNoSecrets(result);
+  });
+
+  it('an error code: which request, and its envelope', async () => {
+    const result = await runWriteOp(env(() => errorEnvelope('XwAOJf', 3)), 'moveToTrash', params);
+    expect(result).toMatchObject({ ok: false, error: { kind: 'RPC_ERROR', rpcCode: 3, diagnostic: { rpcId: 'XwAOJf', at: null, answer: null } } });
+    expect(diagnosticOf(result).envelope?.[1]).toBe('wrb.fr XwAOJf ["s:6","id:6",null,null,null,[3],"id:7"]');
+  });
+
+  it('a request refused before it was sent has none', async () => {
+    expect(await runWriteOp(env(() => ''), 'moveToTrash', { account: ACCOUNT, dedupKeys: [] }))
+      .toEqual({ ok: false, error: { kind: 'BAD_REQUEST', message: `dedupKeys must list 1 to ${MAX_TRASH_BATCH} photos` } });
   });
 });
 

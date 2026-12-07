@@ -380,7 +380,8 @@ export function normalizeAlbumsPage(payload: unknown): AlbumsPageDto {
         title: stringOrNull(meta[1]),
         ownerActorId: stringOrNull(album.ownerActorId),
         reportedItemCount: within([...metaPath, 3], () => count(meta[3], 'Album item count')),
-        modifiedAt: within([...metaPath, 2, 9], () => (Array.isArray(meta[2]) ? numberOrNull(meta[2][9]) : null)),
+        // Read leniently: without a time the quick refresh reads the album again in full (quickRefresh.ts).
+        modifiedAt: Array.isArray(meta[2]) ? numberOrNull(meta[2][9]) : null,
         isShared: booleanOrNull(meta[4]),
         kindCode: numberOrNull(meta[0]),
         authKey: stringOrNull(meta[5]),
@@ -440,29 +441,33 @@ const DOCUMENT_ALBUM_ROW_LENGTHS = [14];
 
 /**
  * yQelMe asked for the Documents albums: [null, [[5, [album rows]]]] (December 2026, nine albums). A library
- * whose Documents page has no albums was not seen; a group without rows, or no group 5, is read as none.
+ * whose Documents page has no albums was not seen. Google leaves empty fields out, so an answer without groups,
+ * or with group 5 and no rows, is read as none. Groups without group 5, or with it twice, are not an empty
+ * answer but one that changed: refused, like any other answer that doesn't fit. Other groups are passed over.
  */
 export function normalizeDocumentAlbums(payload: unknown): DocumentAlbumsDto {
   const raw = asArray(payload, 'Documents albums');
   const groups = raw[1] === null || raw[1] === undefined ? [] : within([1], () => asArray(raw[1], 'Documents album groups'));
-  const albums: DocumentAlbumDto[] = [];
-  groups.forEach((value, g) => {
-    const group = within([1, g], () => asArray(value, 'Documents album group'));
-    if (group[0] !== DOCUMENTS_GROUP) return;
-    const list = group[1] === null || group[1] === undefined ? [] : within([1, g, 1], () => asArray(group[1], 'Documents albums'));
-    list.forEach((value, i) => {
+  if (groups.length === 0) return { albums: [] };
+  const asked = groups.flatMap((value, g) => (within([1, g], () => asArray(value, 'Documents album group'))[0] === DOCUMENTS_GROUP ? [g] : []));
+  if (asked.length === 0) throw protocol(`Documents albums: no group ${DOCUMENTS_GROUP} among the groups`, [1]);
+  if (asked.length > 1) throw protocol(`Documents albums: group ${DOCUMENTS_GROUP} more than once`, [1]);
+  const g = asked[0]!;
+  const group = groups[g] as unknown[];
+  const list = group[1] === null || group[1] === undefined ? [] : within([1, g, 1], () => asArray(group[1], 'Documents albums'));
+  return {
+    albums: list.map((value, i) => {
       const at = [1, g, 1, i];
       const albumRow = within(at, () => row(value, DOCUMENT_ALBUM_ROW_LENGTHS, 'Documents album', false));
       const last = albumRow.length - 1;
       const keyHolder = within([...at, 0], () => asArray(albumRow[0], 'Documents album key'));
       const kindHolder = within([...at, last], () => asArray(albumRow[last], 'Documents album kind'));
-      albums.push({
+      return {
         albumKey: within([...at, 0, 0], () => requireKey(keyHolder[0], DOCUMENT_ALBUM_KEY, 'album key')),
         kind: within([...at, last, 0], () => count(kindHolder[0], 'Documents album kind')),
-      });
-    });
-  });
-  return { albums };
+      };
+    }),
+  };
 }
 
 export interface TrashPageDto {

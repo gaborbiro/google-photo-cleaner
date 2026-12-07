@@ -118,8 +118,10 @@ async function fetchPreview(env: PageEnvironment, params: Record<string, unknown
 /**
  * A failed request to Google ([rpcId]) with its diagnostic: the answer's structure and where the
  * reading gave up, made here because only the page script sees the answer. Never its values.
+ * The trash requests (trashOps.ts) use it too, so a write that Google answers unexpectedly is
+ * reported with the same details as a read.
  */
-function diagnosed(error: unknown, rpcId: string, payload: unknown): OpFailure {
+export function diagnosed(error: unknown, rpcId: string, payload: unknown): OpFailure {
   const failure = error instanceof OpFailure ? error
     : new OpFailure({ kind: 'PROTOCOL', message: `${rpcId} answer could not be read` }, error instanceof Error ? { cause: scrubbed(error.message) } : {});
   const { at, cause, envelope } = failure.details;

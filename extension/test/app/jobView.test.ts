@@ -3,7 +3,7 @@ import { NO_ANALYSIS } from '../../src/app/ai/analysis';
 import { endJob, markAlive, NO_PROGRESS, NOT_RESPONDING_TEXT, pauseJob, reportProgress, setFullSpeed, startAnalysisJob, startScanJob } from '../../src/app/shared/job';
 import type { ReportView } from '../../src/app/scan/report';
 import { accountLabel, checkedText, copyReportText, documentTitle, launchButton, protectionText, reviewAccount, reviewPageView, scanTabTitle, scanView, surfaceView, versionLabel, versionLine } from '../../src/app/shared/jobView';
-import { accountAnswer, panelOptions, panelTab, photosTabOf, requestedReviewTab, reviewUrl } from '../../src/app/shared/messages';
+import { accountAnswer, markScanning, panelOptions, panelTab, photosTabOf, requestedReviewTab, reviewUrl } from '../../src/app/shared/messages';
 import { ALL_PROTECTED } from '../../src/app/shared/preferences';
 
 const NOW = new Date(2026, 9, 14, 21, 40).getTime();
@@ -450,6 +450,18 @@ describe("the review tab's address", () => {
     expect(requestedReviewTab('#settings')).toBe('settings');
     expect(requestedReviewTab('')).toBeNull();
     expect(requestedReviewTab('#trash')).toBeNull();
+  });
+
+  it('carries "scanning" during a scan, added once and taken off whole, the rest untouched', () => {
+    const page = 'chrome-extension://x/review.html';
+    expect(markScanning(`${page}?account=acc%201`, true)).toBe(`${page}?account=acc%201&scanning`);
+    expect(markScanning(`${page}?account=acc%201&scanning`, true)).toBe(`${page}?account=acc%201&scanning`);
+    expect(markScanning(`${page}?account=acc%201&scanning`, false)).toBe(`${page}?account=acc%201`);
+    expect(markScanning(`${page}?scanning&account=acc%201`, false)).toBe(`${page}?account=acc%201`);
+    expect(markScanning(page, true)).toBe(`${page}?scanning`);
+    expect(markScanning(`${page}?scanning`, false)).toBe(page);
+    expect(markScanning(`${page}?erased`, false)).toBe(`${page}?erased`);
+    expect(markScanning(`${page}?account=scanningx`, false)).toBe(`${page}?account=scanningx`);
   });
 });
 

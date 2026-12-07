@@ -68,6 +68,22 @@ export function reviewUrl(page: string, account: string | null, tab: ReviewTab |
   return `${page}${account ? `?account=${encodeURIComponent(account)}` : ''}${tab ? `#${tab}` : ''}`;
 }
 
+const SCANNING_MARK = 'scanning';
+
+/**
+ * A page's [address] (without the part after #) with "scanning" added to its query, or taken out of it.
+ * While a scan runs, the review tab's icon turns, and Chrome copies each new icon to the bookmarks of the
+ * page's exact address: a bookmark of the review tab would flicker. The mark makes the address differ
+ * from the bookmark's for the scan's length.
+ */
+export function markScanning(address: string, scanning: boolean): string {
+  const at = address.indexOf('?');
+  const path = at < 0 ? address : address.slice(0, at);
+  const params = at < 0 ? [] : address.slice(at + 1).split('&').filter((p) => p !== '' && p !== SCANNING_MARK);
+  if (scanning) params.push(SCANNING_MARK);
+  return params.length === 0 ? path : `${path}?${params.join('&')}`;
+}
+
 /** The tab asked for in the review tab's address ("#duplicates"); null when none. */
 export function requestedReviewTab(hash: string): ReviewTab | null {
   return REVIEW_TABS.find((t) => `#${t}` === hash) ?? null;

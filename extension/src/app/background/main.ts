@@ -18,7 +18,7 @@ import { INCOMPATIBLE_TEXT, isIncompatible, logGoogleProblem, tabProblem } from 
 import { ENGINE_FAILED_TEXT } from '../shared/job';
 import { keepProblemsHere, problemsSaved, recordUnexpectedReport } from '../shared/problemLog';
 import { IndexedDbJobStore } from '../shared/store';
-import { isAppRequest, panelOptions, reviewUrl, SHOW_EMBEDDING_STATS, type AccountAnswer, type AppRequest, type ReviewTab } from '../shared/messages';
+import { isAppRequest, markScanning, panelOptions, reviewUrl, SHOW_EMBEDDING_STATS, type AccountAnswer, type AppRequest, type ReviewTab } from '../shared/messages';
 
 const PHOTOS_URL = 'https://photos.google.com/';
 const STATS_MENU_ID = 'photo-cleaner-stats-for-nerds';
@@ -340,13 +340,15 @@ async function offerPanel(tab: chrome.tabs.Tab): Promise<void> {
 async function openReview(account: string | null, tab: ReviewTab | null): Promise<void> {
   const base = chrome.runtime.getURL('review.html');
   const existing = (await chrome.tabs.query({ url: `${base}*` }))[0];
-  const url = reviewUrl(base, account, tab);
   if (existing?.id !== undefined) {
-    const sameAccount = existing.url?.split('#')[0] === reviewUrl(base, account, null);
+    // The open tab's address may carry "scanning" (markScanning): it is kept, so Chrome does not reload it.
+    const shown = existing.url?.split('#')[0];
+    const sameAccount = shown !== undefined && markScanning(shown, false) === reviewUrl(base, account, null);
+    const url = sameAccount ? `${shown}${tab ? `#${tab}` : ''}` : reviewUrl(base, account, tab);
     await chrome.tabs.update(existing.id, tab === null && sameAccount ? { active: true } : { active: true, url });
     if (existing.windowId !== undefined) await chrome.windows.update(existing.windowId, { focused: true });
   } else {
-    await chrome.tabs.create({ url });
+    await chrome.tabs.create({ url: reviewUrl(base, account, tab) });
   }
 }
 

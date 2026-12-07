@@ -1105,6 +1105,34 @@ describe('clicks and keys reach what they should', () => {
     await shows(document.getElementById('root')!, 'Scanning');
   });
 
+  it('review tab: while a scan runs its icon turns and its address carries "scanning" (so a bookmark of it keeps still); afterwards both are put back', async () => {
+    const drawing = { clearRect() {}, beginPath() {}, arc() {}, stroke() {} };
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(drawing as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,ring');
+    document.head.innerHTML = '<link rel="icon" type="image/png" href="icon32.png">';
+    const icon = () => document.querySelector<HTMLLinkElement>('link[rel="icon"]')!.href;
+    try {
+      const jobs = new IndexedDbJobStore(indexedDB);
+      await jobs.update(jobId('library-scan', 'account-a'), () => startScanJob('account-a', NOW));
+      const root = await open('review', '?account=account-a');
+      await shows(root, 'Scanning');
+      await vi.waitFor(() => expect(location.search).toBe('?account=account-a&scanning'));
+      expect(icon()).toBe('data:image/png;base64,ring');
+
+      await jobs.update(jobId('library-scan', 'account-a'), (job) => endJob(job!, 'paused', null, NOW));
+      await vi.waitFor(() => expect(location.search).toBe('?account=account-a'));
+      expect(icon()).toBe(new URL('icon32.png', location.href).href);
+    } finally {
+      document.head.innerHTML = '';
+    }
+  });
+
+  it('review tab: opened at an address still marked "scanning" with no scan running, takes the mark off', async () => {
+    const root = await open('review', '?account=account-a&scanning');
+    await shows(root, 'Scan library');
+    await vi.waitFor(() => expect(location.search).toBe('?account=account-a'));
+  });
+
   it('a finished scan whose report lets nothing be trashed names why, and Copy diagnostics explains it without album titles', async () => {
     const source = new FakePhotos(Array.from({ length: 4 }, (_, i) => fakeItem(i)), [fakeAlbum('Wedding in Rome', [1]), fakeAlbum('Family secret', [2])]);
     source.inaccessibleAlbums.add('Family secret');

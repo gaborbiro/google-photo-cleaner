@@ -191,6 +191,23 @@ describe('opening the review tab', () => {
     expect(tabs.update).toHaveBeenCalledExactlyOnceWith(9, { active: true, url: `${open.url}#duplicates` });
     expect(focusWindow).toHaveBeenCalledWith(3, { focused: true });
   });
+
+  it('keeps "scanning" in the address of an open review tab of the same account, so Chrome does not reload it', async () => {
+    const open = { id: 9, windowId: 3, url: `${page}?account=acc1&scanning`, status: 'complete' } as chrome.tabs.Tab;
+    tabs.query.mockResolvedValue([open]);
+    expect(await send({ kind: 'app-open-review', account: 'acc1', tab: 'duplicates' })).toBe(true);
+    expect(tabs.update).toHaveBeenCalledExactlyOnceWith(9, { active: true, url: `${page}?account=acc1&scanning#duplicates` });
+    tabs.update.mockClear();
+    expect(await send({ kind: 'app-open-review', account: 'acc1', tab: null })).toBe(true);
+    expect(tabs.update).toHaveBeenCalledExactlyOnceWith(9, { active: true }); // only brought forward
+  });
+
+  it('opens another account in a scanning review tab at that account\'s own address', async () => {
+    const open = { id: 9, windowId: 3, url: `${page}?account=acc1&scanning#scan`, status: 'complete' } as chrome.tabs.Tab;
+    tabs.query.mockResolvedValue([open]);
+    expect(await send({ kind: 'app-open-review', account: 'acc2', tab: null })).toBe(true);
+    expect(tabs.update).toHaveBeenCalledExactlyOnceWith(9, { active: true, url: `${page}?account=acc2` });
+  });
 });
 
 describe('Stats for nerds', () => {

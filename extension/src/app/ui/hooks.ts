@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { emitUsage } from '../shared/usageClient';
 import { jobId, type AnalysisJob, type Job, type JobKind, type ScanJob } from '../shared/job';
-import { accountAnswer, panelOptions, photosTabOf, type AccountAnswer, type AppRequest } from '../shared/messages';
+import { accountAnswer, markScanning, panelOptions, photosTabOf, type AccountAnswer, type AppRequest } from '../shared/messages';
 import { openDatabase, storageProblemText } from '../shared/db';
 import { IndexedDbJobStore, onErased, onJobsChanged } from '../shared/store';
 import { IndexedDbInventoryStore } from '../scan/inventoryStore';
@@ -367,10 +367,17 @@ const SPINNER_PX = 32;
  * (Chrome's own loading spinner only appears while a page loads). Background tabs get timers about
  * once a second, so there it turns in steps. Afterwards the page's own icon is put back: Chrome keeps
  * showing the last icon set, so removing the ring alone would leave its last frame in the tab.
+ *
+ * Chrome also copies each new icon to the bookmarks of the page's exact address, which would make a
+ * bookmark of this page flicker; so while the ring turns, the address carries "scanning" (markScanning).
+ * It is taken off before the page's own icon is put back, so the bookmark gets that icon and no ring.
  */
 export function useSpinningTabIcon(spinning: boolean): void {
   useEffect(() => {
-    if (!spinning) return;
+    if (!spinning) {
+      markAddressScanning(false); // left by a reload, or a bookmark made during a scan
+      return;
+    }
     const canvas = document.createElement('canvas');
     canvas.width = SPINNER_PX;
     canvas.height = SPINNER_PX;
@@ -379,6 +386,7 @@ export function useSpinningTabIcon(spinning: boolean): void {
     const link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
     if (!link) throw new Error('The page has no tab icon to animate (link rel="icon")');
     const ownIcon = link.href;
+    markAddressScanning(true);
     let turn = 0;
     const draw = () => {
       context.clearRect(0, 0, SPINNER_PX, SPINNER_PX);
@@ -399,7 +407,14 @@ export function useSpinningTabIcon(spinning: boolean): void {
     const timer = setInterval(draw, SPINNER_FRAME_MS);
     return () => {
       clearInterval(timer);
+      markAddressScanning(false);
       link.href = ownIcon;
     };
   }, [spinning]);
+}
+
+/** Adds "scanning" to this page's address or takes it off, without reloading it or adding to its history. */
+function markAddressScanning(scanning: boolean): void {
+  const address = `${markScanning(`${location.pathname}${location.search}`, scanning)}${location.hash}`;
+  if (address !== `${location.pathname}${location.search}${location.hash}`) history.replaceState(history.state, '', address);
 }

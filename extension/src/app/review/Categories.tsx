@@ -4,7 +4,7 @@
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { categoryListKey, categoryReviewKey, searchViewerKey } from '../duplicates/keys';
-import { DOESNT_BELONG, SORTS, type BatchView, type CategoriesModel, type FoldView, type RecentlyTrashedView, type PageTabView, type PreviewTile, type ReviewPageView } from '../categories/categoriesModel';
+import { DOESNT_BELONG, SORTS, type CategoriesModel, type FoldView, type TrashedFoldView, type PageTabView, type PreviewTile, type ReviewPageView } from '../categories/categoriesModel';
 import { ProtectionLine } from '../ui/JobCard';
 import { ScrollFrame, type FramePlace } from '../ui/scrollFrames';
 import { VirtualGrid } from '../ui/VirtualGrid';
@@ -55,37 +55,30 @@ function PreviewRow({ label, tiles }: { label: string; tiles: PreviewTile[] }) {
   );
 }
 
-/** Trashings, each with Restore while Google still has the photos: a category's or tag's ("Trashed from here"), or all of them. */
-function TrashedFromHere({ history, model, title = 'Trashed from here' }: { history: BatchView[]; model: CategoriesModel; title?: string | null }) {
-  if (history.length === 0) return null;
+/**
+ * A quiet fold of trashings, closed until clicked, each with Restore while Google still has the photos: Recently
+ * trashed at the top of the list ([className] `recently-trashed`), and a category's or tag's "Trashed from here".
+ */
+function TrashedFold({ fold, model, className }: { fold: TrashedFoldView | null; model: CategoriesModel; className?: string }) {
+  if (!fold) return null;
   return (
-    <div className="fold-history">
-      {title && <span className="muted small">{title}</span>}
-      <ul>
-        {history.map((b) => (
-          <li key={b.decisionId} className={b.canRestore ? undefined : 'muted'}>
-            {b.text}
-            {b.canRestore && <button tabIndex={-1} onClick={() => model.restore(b.decisionId)}>Restore</button>}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-/** The fold at the top of the list: every trashing from this tab that Google Photos still keeps, newest first. */
-function RecentlyTrashed({ fold, model }: { fold: RecentlyTrashedView; model: CategoriesModel }) {
-  return (
-    <section className={`fold recently-trashed${fold.open ? ' open' : ''}`}>
+    <section className={`fold trashed-fold${className ? ` ${className}` : ''}${fold.open ? ' open' : ''}`}>
       <button className="fold-head" tabIndex={-1} aria-expanded={fold.open} onClick={() => model.toggleFold(fold.id)}>
         <span className="fold-arrow" aria-hidden="true">{fold.open ? '▾' : '▸'}</span>
-        <strong>Recently trashed</strong>
+        <strong>{fold.title}</strong>
         <span className="muted">{fold.countText}</span>
       </button>
       {fold.open && (
         <div className="fold-body">
-          <p className="muted small">What you trashed here, while Google Photos keeps it in its trash. Restore brings back a whole trashing.</p>
-          <TrashedFromHere history={fold.batches} model={model} title={null} />
+          {fold.about && <p className="muted small">{fold.about}</p>}
+          <ul className="fold-history">
+            {fold.batches.map((b) => (
+              <li key={b.decisionId} className={b.canRestore ? undefined : 'muted'}>
+                {b.text}
+                {b.canRestore && <button tabIndex={-1} onClick={() => model.restore(b.decisionId)}>Restore</button>}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
     </section>
@@ -106,7 +99,7 @@ function Fold({ fold, model, onReview }: { fold: FoldView; model: CategoriesMode
           {fold.folds.map((f) => <Fold key={f.id} fold={f} model={model} onReview={onReview} />)}
           {fold.previews.map((row) => <PreviewRow key={row.label} label={row.label} tiles={row.tiles} />)}
           {fold.canReview && <button tabIndex={-1} className="primary" onClick={() => onReview(fold.id)}>Review</button>}
-          <TrashedFromHere history={fold.history} model={model} />
+          <TrashedFold fold={fold.history} model={model} />
         </div>
       )}
     </section>
@@ -139,7 +132,7 @@ function ReviewPage({ page, model, active, protectionText, openSettings, tilePx,
         {page.setAsideText && (
           <p className="muted small">{page.setAsideText} <button tabIndex={-1} onClick={() => model.showSetAside()}>Show</button></p>
         )}
-        <TrashedFromHere history={page.history} model={model} />
+        <TrashedFold fold={page.history} model={model} />
         <ProtectionLine text={protectionText} openSettings={openSettings} />
       </section>
       <section className="pinned-bar category-bar" ref={bar} onMouseDown={(e) => { if (!(e.target as Element).closest('.like-form')) like.current?.blur(); }}>
@@ -377,7 +370,7 @@ export function Categories({ model, active, tabsSlot, openTab, protectionText, o
             )}
             {view.coverageText && <p className="muted">{view.coverageText}</p>}
             {view.emptyText && <p className="muted">{view.emptyText}</p>}
-            {view.recentlyTrashed && <RecentlyTrashed fold={view.recentlyTrashed} model={model} />}
+            <TrashedFold fold={view.recentlyTrashed} model={model} className="recently-trashed" />
             {clutter && (
               <section className="category-section">
                 <h2>{clutter.title}</h2>

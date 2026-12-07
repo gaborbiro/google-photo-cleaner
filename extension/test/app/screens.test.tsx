@@ -1471,10 +1471,18 @@ describe('the Categories tab', () => {
     press('d');
     press('Enter');
     await shows(root, 'Moved 2 photos from Receipts to the trash.');
-    await shows(root, 'Trashed from here'); // on the page too, with its Restore
+    // On the page too: one quiet line, closed until clicked; open, it has the trashing with its Restore.
+    const trashedFold = (within: HTMLElement) => within.querySelector<HTMLElement>('.trashed-fold')!;
+    const pageHead = () => root.querySelector<HTMLElement>('.categories:not([hidden]) .category-head')!;
+    await vi.waitFor(() => expect(trashedFold(pageHead()).querySelector('.fold-head')!.textContent).toBe('▸Trashed from here1 trashing · 2 photos can be restored'));
+    expect(trashedFold(pageHead()).querySelector('.fold-history')).toBeNull();
+    trashedFold(pageHead()).querySelector<HTMLElement>('.fold-head')!.click();
+    await vi.waitFor(() => expect(trashedFold(pageHead()).querySelector('.fold-history')!.textContent).toMatch(/^2 photos · .+ · restore until .+Restore$/));
     press('Escape');
-    await vi.waitFor(() => expect(fold(root, 'Receipts')?.querySelector('.fold-history')).toBeTruthy());
-    expect(fold(root, 'Receipts')!.querySelector('.fold-history')!.textContent).toMatch(/Trashed from here2 photos · .+ · restore until .+Restore/);
+    // Under the category's fold the same, closed again: it was opened on the page, not here.
+    await vi.waitFor(() => expect(trashedFold(fold(root, 'Receipts')!).querySelector('.fold-head')!.textContent).toBe('▸Trashed from here1 trashing · 2 photos can be restored'));
+    trashedFold(fold(root, 'Receipts')!).querySelector<HTMLElement>('.fold-head')!.click();
+    await vi.waitFor(() => expect(fold(root, 'Receipts')!.querySelector('.fold-history')!.textContent).toMatch(/^2 photos · .+ · restore until .+Restore$/));
     expect(fold(root, 'Receipts')!.querySelector('.fold-head')!.textContent).toContain('1 photo · 1 protected · 2 in the trash');
     // Recently trashed, a quiet fold first in the list, has it too, named after where it came from.
     const recent = () => root.querySelector<HTMLElement>('.categories:not([hidden]) .category-list > .recently-trashed')!;

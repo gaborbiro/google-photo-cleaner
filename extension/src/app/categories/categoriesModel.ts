@@ -130,6 +130,8 @@ export const LEAST_SURE_SHOWN = 10;
 export const SAMPLE_SHOWN = 20;
 /** The fold of every trashing still in Google Photos' trash, at the top of the list. */
 export const RECENTLY_TRASHED = 'recently-trashed';
+/** The id of a category's or tag's "Trashed from here": in its fold on the list, and on its review page. */
+export const trashedFromHereId = (where: 'fold' | 'page', placeId: string): string => `trashed:${where}:${placeId}`;
 /** The label, button and viewer word for a photo set aside (the user, 2026-12-06: "Set aside" said the gesture, not what it means). */
 export const DOESNT_BELONG = 'Doesn’t belong';
 /** "3 don’t belong", in a fold's and a page's counts. */
@@ -176,16 +178,25 @@ export interface FoldView {
   canReview: boolean;
   /** Surest and least sure; for Hard to say, a random sample. Rows without photos left out. */
   previews: PreviewRowView[];
-  history: BatchView[];
+  /** "Trashed from here", closed until clicked; null while nothing was, or the fold is closed. */
+  history: TrashedFoldView | null;
   /** "A few more": its smaller categories, folds of their own. */
   folds: FoldView[];
 }
 
-/** "Recently trashed": every trashing from this tab younger than Google's trash days, newest first, each with Restore. */
-export interface RecentlyTrashedView {
+/**
+ * A quiet fold of trashings, each with Restore while it can be: "Recently trashed" (every trashing from this tab younger
+ * than Google's trash days, newest first) and each category's or tag's "Trashed from here". Closed until clicked: a
+ * list always showing was too much (the user, 2026-12-07).
+ */
+export interface TrashedFoldView {
   id: string;
+  title: string;
   countText: string;
+  /** Said above the trashings when open. */
+  about: string | null;
   open: boolean;
+  /** Empty while closed. */
   batches: BatchView[];
 }
 
@@ -247,8 +258,8 @@ export interface ReviewPageView {
   confirm: ConfirmView | null;
   /** After trashing: what was moved, with Undo while it can be undone. */
   trashed: { text: string; canUndo: boolean } | null;
-  /** "Trashed from here", as in the category's fold: the only place a tag's batches can be restored from. */
-  history: BatchView[];
+  /** "Trashed from here", as in the category's fold, closed until clicked; null while nothing was. */
+  history: TrashedFoldView | null;
   canSelectAll: boolean;
 }
 
@@ -285,7 +296,7 @@ export interface CategoriesView {
   /** "Sorted 12,000 of 50,000 photos…", while the analysis isn't done. */
   coverageText: string | null;
   /** Null while nothing was trashed from here in the last [TRASH_DAYS] days. */
-  recentlyTrashed: RecentlyTrashedView | null;
+  recentlyTrashed: TrashedFoldView | null;
   sections: SectionView[];
   chips: ChipView[];
   chipsText: string | null;
@@ -672,7 +683,7 @@ export class CategoriesModel {
     }
   }
 
-  /** A click on a fold's heading opens or closes it, and focuses it. */
+  /** A click on a fold's heading opens or closes it, and focuses it. Folds of trashings too, on the list or on a page. */
   toggleFold(id: string): void {
     const at = this.foldOrder().indexOf(id);
     if (at >= 0) this.listFocus = at;
@@ -687,7 +698,8 @@ export class CategoriesModel {
     }
     const at = this.foldOrder().indexOf(id);
     if (at >= 0) this.listFocus = at;
-    if (open && !id.startsWith('few:') && id !== RECENTLY_TRASHED) {
+    // Only a category's or tag's fold has previews: not "A few more" nor a fold of trashings.
+    if (open && this.groups.has(id)) {
       for (const key of this.previewKeys(id)) this.thumbs.want(key, this.library?.photos.get(key)?.thumbUrl ?? null, this.size.current.previewPx);
     }
     this.publish();
@@ -1434,7 +1446,7 @@ export class CategoriesModel {
       const photos = folds.reduce((sum, f) => sum + this.groups.get(f.id)!.shown, 0);
       return {
         id, name: 'A few more', about: `Categories with fewer than ${FEW} photos.`, countText: `${count(folds.length, 'category', 'categories')} · ${count(photos, 'photo', 'photos')}`,
-        open, focused: id === focusedId, canReview: false, previews: [], history: [], folds: open ? folds : [],
+        open, focused: id === focusedId, canReview: false, previews: [], history: null, folds: open ? folds : [],
       };
     }
     const group = this.groups.get(id)!;
@@ -1444,7 +1456,6 @@ export class CategoriesModel {
     const trashed = this.trashedRecently(id);
     if (trashed > 0) parts.push(`${n(trashed)} in the trash`);
     const previews = open ? this.preview(id) : [];
-    const nowMs = this.deps.now();
     return {
       id,
       name: group.info.label,
@@ -1454,27 +1465,36 @@ export class CategoriesModel {
       focused: id === focusedId,
       canReview: true,
       previews: previews.map((r) => ({ label: r.label, tiles: r.entries.map((e) => this.previewTile(id, e)) })),
-      history: open ? this.historyOf(id, nowMs) : [],
+      history: open ? this.trashedFromHere('fold', id) : null,
       folds: [],
     };
   }
 
-  private historyOf(id: string, nowMs: number): BatchView[] {
-    return this.batchList.filter((b) => b.place === id).map((b) => this.batchView(b, nowMs, ''));
+  /** A category's or tag's own trashings, in its fold or on its page; null while nothing was trashed from it. */
+  private trashedFromHere(where: 'fold' | 'page', placeId: string): TrashedFoldView | null {
+    const batches = this.batchList.filter((b) => b.place === placeId);
+    return this.trashedFold(trashedFromHereId(where, placeId), 'Trashed from here', null, batches, () => '');
   }
 
-  private recentlyTrashedView(): RecentlyTrashedView | null {
-    const batches = this.recentBatches();
+  private recentlyTrashedView(): TrashedFoldView | null {
+    const about = 'What you trashed here, while Google Photos keeps it in its trash. Restore brings back a whole trashing.';
+    return this.trashedFold(RECENTLY_TRASHED, 'Recently trashed', about, this.recentBatches(), (b) => `${b.label} · `);
+  }
+
+  /** A quiet fold of [batches], closed until clicked: how many can still be restored, and each trashing's line when open. */
+  private trashedFold(id: string, title: string, about: string | null, batches: Batch[], prefix: (b: Batch) => string): TrashedFoldView | null {
     if (batches.length === 0) return null;
     const nowMs = this.deps.now();
-    const restorable = batches.filter((b) => !b.undone);
+    const restorable = batches.filter((b) => !b.undone && nowMs < b.atMs + TRASH_DAYS * DAY_MS);
     const photos = restorable.reduce((sum, b) => sum + b.photos, 0);
-    const open = this.openFolds.has(RECENTLY_TRASHED);
+    const open = this.openFolds.has(id);
     return {
-      id: RECENTLY_TRASHED,
+      id,
+      title,
       countText: restorable.length > 0 ? `${count(restorable.length, 'trashing', 'trashings')} · ${count(photos, 'photo', 'photos')} can be restored` : 'Nothing left to restore',
+      about,
       open,
-      batches: open ? batches.map((b) => this.batchView(b, nowMs, `${b.label} · `)) : [],
+      batches: open ? batches.map((b) => this.batchView(b, nowMs, prefix(b))) : [],
     };
   }
 
@@ -1575,7 +1595,7 @@ export class CategoriesModel {
       showingSetAside: page.showSetAside,
       confirm: page.confirming,
       trashed: page.trashed ? { text: page.trashed.text, canUndo: !page.trashed.undone && page.trashed.decisionId !== null } : null,
-      history: this.historyOf(page.info.id, this.deps.now()),
+      history: this.trashedFromHere('page', page.info.id),
       canSelectAll: !page.preselected,
     };
   }

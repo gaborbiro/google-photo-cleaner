@@ -1,4 +1,4 @@
-import type { PageOp } from '../../shared/protocol';
+import { isReadOp, isWriteOp, type PageOp } from '../../shared/protocol';
 import type { UsageEnvelope } from './usageSender';
 
 // Messages from the surfaces (popup, panel, review tab) and the background page to the
@@ -134,7 +134,46 @@ export function photosTabOf(reply: unknown): number {
   throw new Error(typeof error === 'string' ? error : EXTENSION_SILENT);
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+
+/** Whether [value] is a message to the service worker: its kind, and the fields that kind needs, each of the right type. */
 export function isAppRequest(value: unknown): value is AppRequest {
-  return typeof value === 'object' && value !== null && typeof (value as { kind?: unknown }).kind === 'string' &&
-    (value as { kind: string }).kind.startsWith('app-');
+  if (!isRecord(value)) return false;
+  const m = value;
+  switch (m.kind) {
+    case 'app-usage-event':
+      return isRecord(m.input);
+    case 'app-usage-consent':
+      return m.answer === 'yes' || m.answer === 'no';
+    case 'app-account':
+      return m.tabId === undefined || Number.isInteger(m.tabId);
+    case 'app-wake-engine':
+    case 'app-engine-idle':
+    case 'app-restart-engine':
+    case 'app-idle-state':
+    case 'app-open-photos':
+    case 'app-photos-ready':
+    case 'app-erase-all':
+      return true;
+    case 'app-engine-error':
+      return typeof m.started === 'boolean' && typeof m.message === 'string' && (m.stack === null || typeof m.stack === 'string');
+    case 'app-run-op':
+      return typeof m.account === 'string' && (isReadOp(m.op) || isWriteOp(m.op)) && isRecord(m.params);
+    case 'app-open-review':
+      return (m.account === null || typeof m.account === 'string') && (m.tab === null || (REVIEW_TABS as readonly unknown[]).includes(m.tab));
+    case 'app-show-panel':
+      return Number.isInteger(m.tabId);
+    default:
+      return false;
+  }
+}
+
+/**
+ * Whether [value] claims to be a message to the service worker (its kind starts "app-") without being
+ * one [isAppRequest] accepts: a sender out of step with the service worker, which is logged, not ignored.
+ * The service worker's own message to the review tab ([SHOW_EMBEDDING_STATS]) is not one.
+ */
+export function isMalformedAppRequest(value: unknown): boolean {
+  return isRecord(value) && typeof value.kind === 'string' && value.kind.startsWith('app-') &&
+    value.kind !== SHOW_EMBEDDING_STATS && !isAppRequest(value);
 }

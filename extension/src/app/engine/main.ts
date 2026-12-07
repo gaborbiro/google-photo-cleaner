@@ -3,7 +3,7 @@
 // no tab access), which runs each request in a Photos tab signed in to the account. One analysis
 // at a time uses the graphics card. With nothing left to run it asks to be closed.
 
-import type { OpResult, ReadOp } from '../../shared/protocol';
+import type { ReadOp } from '../../shared/protocol';
 import { NO_ANALYSIS, runAnalysis } from '../ai/analysis';
 import { IndexedDbAnalysisStore } from '../ai/analysisStore';
 import { decodePreview, TransformersEmbedder } from '../ai/embedder';
@@ -17,6 +17,7 @@ import { IndexedDbInventoryStore } from '../scan/inventoryStore';
 import { runScan } from '../scan/session';
 import { OpPhotosSource } from '../scan/source';
 import { ENGINE_STARTED_KEY } from '../shared/constants';
+import { runPageOp } from '../shared/pageOps';
 import { ALIVE_EVERY_MS, endJob, jobId, markAlive, reportProgress, startAnalysisJob, type AnalysisJob, type Job, type ScanJob } from '../shared/job';
 import { IndexedDbProblemLog, keepProblemsHere, problemsSaved, recordUnexpected, type RunOutcome } from '../shared/problemLog';
 import { AnalysisStats, ScanStats, type RunStats } from '../shared/runStats';
@@ -102,8 +103,7 @@ async function modelCached(): Promise<boolean | null> {
 }
 
 function sourceFor(account: string) {
-  return new OpPhotosSource((op: ReadOp, params: Record<string, unknown>) =>
-    chrome.runtime.sendMessage({ kind: 'app-run-op', account, op, params }) as Promise<OpResult>);
+  return new OpPhotosSource((op: ReadOp, params: Record<string, unknown>) => runPageOp(account, op, params));
 }
 
 /** When a scan or analysis stopped for a reason nobody foresaw. Nothing in the library was changed. */

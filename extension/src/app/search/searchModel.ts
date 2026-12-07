@@ -12,7 +12,7 @@ import { previewProblem } from '../shared/googleProblems';
 import { TRASH_DAYS } from '../shared/constants';
 import { PhotoSize, type SizeMemory, type SizeStep } from '../shared/photoSize';
 import { ViewRotations } from '../shared/viewRotation';
-import { clearSelection, clickAt, moveBy, newSelection, selectAllOf, toggleKey, type GridSelection } from '../shared/gridSelection';
+import { clearSelection, clickAt, moveBy, newSelection, SELECT_HELP, selectAllOf, type GridSelection } from '../shared/gridSelection';
 import type { ProtectionChoices } from '../shared/preferences';
 import type { LocationField } from '../scan/model';
 import type { Quality } from '../ai/quality';
@@ -95,12 +95,18 @@ export interface SearchTile {
   imageWanted: boolean;
   /** Selected photos are the only ones outlined. */
   selected: boolean;
+  /** Marked for the trash with Space: framed in red, with [note] on it. What D trashes (the user, 2026-12-07). */
+  trash: boolean;
+  /** "Trash" on a marked photo, drawn as a label. */
+  note: string | null;
   /** The photo last clicked or moved to: kept in view and lifted on each click or arrow, but not outlined. */
   current: boolean;
   caption: string;
   link: string;
   /** Why the thumbnail is missing, once fetching it failed (it is tried again when it comes back into view). */
   error: string | null;
+  /** Said on hover: how clicks select. */
+  title: string;
 }
 
 export interface ExampleView {
@@ -132,8 +138,10 @@ export interface SearchView {
   canStartOver: boolean;
   searching: boolean;
   progressText: string | null;
-  /** "300 best matches · 12 selected"; null before a search. */
+  /** "300 best matches"; null before a search. How many are selected is on the Trash button. */
   resultText: string | null;
+  /** "Trash marked (12)": what D trashes (the user, 2026-12-07). */
+  trashButtonText: string;
   hiddenText: string | null;
   blockedText: string | null;
   sort: Sort;
@@ -182,9 +190,9 @@ export function searchIntroText(protection: ProtectionChoices | null): string {
   ];
   const never = [...kinds, 'photos of unknown status'];
   const listed = never.length === 1 ? never[0] : `${never.slice(0, -1).join(', ')} and ${never.at(-1)}`;
+  // How clicks select is said on each photo, and the keys are on their buttons (the user, 2026-12-07).
   return 'Describe what to search for (for example “meal prep boxes in plastic containers”, “printed documents”, “screenshots”). ' +
-    `The strongest matches are shown; ${listed} never appear. Click to select, Ctrl/Cmd-click to add or remove a photo, Shift-click to select a range. ` +
-    'H hides selected photos from these results; a new search shows them again. M finds more like the selected photos, L fewer. D asks before trashing.';
+    `The strongest matches are shown; ${listed} never appear.`;
 }
 
 /** What a sweep did, in words: how many went to the trash queue, and how many were left out and why. */
@@ -241,6 +249,11 @@ export class SearchModel {
   private hidden = { protectedOrUnknown: 0, alreadyApproved: 0, lessLike: 0 };
   /** The selection, the photo last clicked or moved to, and a Shift range's start (shared/gridSelection.ts). */
   private readonly grid: GridSelection = newSelection();
+  /**
+   * Marked for the trash with Space, apart from the selection, as on a Clutter page: a click elsewhere keeps them, and
+   * D trashes them. Only among the results on screen.
+   */
+  private readonly marked = new Set<string>();
   /** Hidden only in this search, including refinements and Show more; never a saved decision. */
   private readonly hiddenResults = new Set<string>();
   private hasMore = false;
@@ -350,6 +363,7 @@ export class SearchModel {
       this.shown = [];
       this.hasMore = false;
       this.grid.selected.clear();
+      this.marked.clear();
       this.confirming = null;
       this.resetFocus();
       return this.publish();
@@ -366,6 +380,7 @@ export class SearchModel {
     this.shown = [];
     this.hidden = { protectedOrUnknown: 0, alreadyApproved: 0, lessLike: 0 };
     this.grid.selected.clear();
+    this.marked.clear();
     this.hiddenResults.clear();
     this.hasMore = false;
     this.confirming = null;
@@ -408,6 +423,7 @@ export class SearchModel {
         this.shown = [];
         this.hasMore = false;
         this.grid.selected.clear();
+        this.marked.clear();
         this.confirming = null;
         if (trackUsage) emitUsage({ name: 'search_results', params: { search_kind: searchKind, state: 'blocked', duration_bucket: durationBucket(Date.now() - startedAt) } });
         return;
@@ -450,12 +466,20 @@ export class SearchModel {
    * selected photo no longer among them is no longer selected (and the user is told).
    */
   private keepSelectedResults(keep: boolean): void {
-    if (!keep) return this.grid.selected.clear();
+    if (!keep) {
+      this.grid.selected.clear();
+      this.marked.clear();
+      return;
+    }
     const results = new Set(this.ranked.map((h) => h.mediaKey));
     const dropped = [...this.grid.selected].filter((key) => !results.has(key));
     for (const key of dropped) this.grid.selected.delete(key);
+    const unmarked = [...this.marked].filter((key) => !results.has(key));
+    for (const key of unmarked) this.marked.delete(key);
     if (dropped.length > 0) {
       this.say(`${count(dropped.length, 'selected photo is', 'selected photos are')} no longer among the best matches, so ${dropped.length === 1 ? 'it is' : 'they are'} not selected now.`, 'caution');
+    } else if (unmarked.length > 0) {
+      this.say(`${count(unmarked.length, 'marked photo is', 'marked photos are')} no longer among the best matches, so ${unmarked.length === 1 ? 'it is' : 'they are'} not marked for the trash now.`, 'caution');
     }
   }
 
@@ -622,6 +646,7 @@ export class SearchModel {
     for (const key of keys) {
       this.hiddenResults.add(key);
       this.grid.selected.delete(key);
+      this.marked.delete(key);
     }
     this.ranked = this.ranked.filter((hit) => !this.hiddenResults.has(hit.mediaKey));
     this.shown = this.shown.filter((hit) => !this.hiddenResults.has(hit.mediaKey));
@@ -639,9 +664,31 @@ export class SearchModel {
 
   // --- the sweep ---
 
-  /** D: asks to confirm moving the selection to the trash. */
+  /**
+   * Space: marks the selected photos for the trash, or unmarks them when they all are already, as on a Clutter page
+   * and as Space toggles the trash in Duplicates (the user, 2026-12-07).
+   */
+  markSelected(): void {
+    if (this.searching) return;
+    if (this.grid.selected.size === 0) return this.sayAndPublish('Select photos first, then press Space to mark them for the trash.', 'caution');
+    const keys = [...this.grid.selected];
+    const unmark = keys.every((key) => this.marked.has(key));
+    for (const key of keys) {
+      if (unmark) this.marked.delete(key);
+      else this.marked.add(key);
+    }
+    this.confirming = null;
+    this.publish();
+  }
+
+  /** The marked photos, in the order shown. */
+  private markedKeys(): string[] {
+    return this.shownKeys().filter((key) => this.marked.has(key));
+  }
+
+  /** D: asks to confirm moving the marked photos to the trash. */
   approve(): void {
-    if (this.grid.selected.size === 0) return this.sayAndPublish('Select photos to trash first.', 'caution');
+    if (this.marked.size === 0) return this.sayAndPublish('Mark photos for the trash first: select them and press Space.', 'caution');
     // Once a new scan may have come in, the question is asked and the sweep checks the scan again.
     if (this.library?.scanOutOfDate && !this.libraryStale) {
       emitUsage({ name: 'feature_blocked', params: { feature: 'search', reason: 'stale_scan' } });
@@ -670,7 +717,7 @@ export class SearchModel {
   }
 
   private async confirm(): Promise<void> {
-    const keys = [...this.grid.selected];
+    const keys = this.markedKeys();
     this.confirming = null;
     let result: SweepResult;
     try {
@@ -699,6 +746,7 @@ export class SearchModel {
     this.shown = this.shown.filter((h) => !gone.has(h.mediaKey));
     this.hidden.alreadyApproved += queued.length;
     this.grid.selected.clear();
+    for (const key of keys) this.marked.delete(key);
     this.grid.rangeStart = null;
     // The photos above may have gone: the outlined one is brought back into view.
     this.focusPulse++;
@@ -782,9 +830,12 @@ export class SearchModel {
     this.publish();
   }
 
+  /** Space in the viewer: the photo shown is marked for the trash or unmarked, as Space does on the grid. */
   viewerToggle(): void {
     if (this.viewerIndex === null) return;
-    toggleKey(this.grid, this.shown[this.viewerIndex]!.mediaKey);
+    const key = this.shown[this.viewerIndex]!.mediaKey;
+    if (this.marked.has(key)) this.marked.delete(key);
+    else this.marked.add(key);
     this.confirming = null;
     this.publish();
   }
@@ -833,7 +884,8 @@ export class SearchModel {
         : this.modelPercent !== null ? `Searching… downloading the AI model (once): ${this.modelPercent}%`
           : this.loadingModel ? 'Searching… the first search also gets the AI model ready on the graphics card (about 10–20 s).'
             : 'Searching…',
-      resultText: this.query && !this.library?.blocked ? `${count(this.shown.length, 'best match', 'best matches')} · ${n(this.grid.selected.size)} selected` : null,
+      resultText: this.query && !this.library?.blocked ? count(this.shown.length, 'best match', 'best matches') : null,
+      trashButtonText: `Trash marked (${n(this.marked.size)})`,
       hiddenText: this.query && hiddenParts.length > 0 ? hiddenParts.join(' · ') : null,
       blockedText: this.library?.blocked ? BLOCKED_TEXT[this.library.blocked] : this.library?.scanOutOfDate ? SCAN_OUT_OF_DATE_TEXT : null,
       sort: this.sort,
@@ -847,10 +899,13 @@ export class SearchModel {
         imageUrl: this.thumbs.get(h.mediaKey)?.url ?? null,
         imageWanted: this.thumbWanted(h.mediaKey),
         selected: this.grid.selected.has(h.mediaKey),
+        trash: this.marked.has(h.mediaKey),
+        note: this.marked.has(h.mediaKey) ? 'Trash' : null,
         current: index === this.grid.focus,
         caption: caption(h),
         link: `https://photos.google.com/photo/${h.mediaKey}`,
         error: this.thumbErrors.get(h.mediaKey) ?? null,
+        title: SELECT_HELP,
       })),
       resultsVersion: this.resultsVersion,
       focusPulse: this.focusPulse,
@@ -862,7 +917,7 @@ export class SearchModel {
       confirmText: this.confirming === 'hide'
         ? `Hide ${count(this.grid.selected.size, 'selected photo', 'selected photos')} from these results? Nothing will be trashed. A new search will show them again.`
         : this.confirming === 'trash'
-          ? `Move ${count(this.grid.selected.size, 'photo', 'photos')} to the trash? They go to Google Photos' trash, where they stay for ${TRASH_DAYS} days.`
+          ? `Move ${count(this.marked.size, 'photo', 'photos')} to the trash? They go to Google Photos' trash, where they stay for ${TRASH_DAYS} days.`
           : null,
       notice: this.notice,
       viewer: this.viewerIndex === null ? null : this.viewerView(this.viewerIndex, caption),
@@ -873,16 +928,16 @@ export class SearchModel {
     const hit = this.shown[index]!;
     const large = this.large.get(hit.mediaKey);
     const failed = large === 'failed';
-    const selected = this.grid.selected.has(hit.mediaKey);
+    const marked = this.marked.has(hit.mediaKey);
     return {
       mediaKey: hit.mediaKey,
       imageUrl: (large && !failed ? large : null) ?? this.thumbs.get(hit.mediaKey)?.url ?? null,
       loading: large === null || large === undefined,
       statusText: failed ? 'The large preview could not be loaded; showing the thumbnail.' : large ? null : 'Loading the large preview…',
       infoText: `${index + 1} of ${n(this.shown.length)} · ${caption(hit)}`,
-      selectionText: selected ? 'Selected' : 'Not selected',
-      toggleText: 'Toggle selection',
-      tone: 'neutral',
+      selectionText: marked ? 'Marked for the trash' : 'Not marked for the trash',
+      toggleText: 'Toggle trash',
+      tone: marked ? 'negative' : 'neutral',
       link: `https://photos.google.com/photo/${hit.mediaKey}`,
       ...this.rotations.of(hit.mediaKey),
     };

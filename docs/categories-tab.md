@@ -80,8 +80,9 @@ protected screenshot shows locked, as any photo. Only analysed photos are sorted
   **Hard to say** has neither: its photos are there because nothing fitted them, so how sure it is means little.
   It shows **A random sample** of 20 instead, drawn when the fold opens and kept until it closes.
 - **Review**, which opens the category's page.
-- **Trashed from here**: each batch trashed from this category ("920 photos · 3 Dec · Restore, until 1 Feb"),
-  tied to the category's id.
+
+Its trashings are not in the fold: they are behind the list's history icon (Recently trashed, below), and behind
+its page's own (the user, 2026-12-07).
 
 Nothing can be selected on the list page. The preview photos are only a glimpse: clicking one does nothing, and
 the fold's **Review** button is where its photos are looked at and chosen. Keys on the list page: arrows move
@@ -100,8 +101,12 @@ One page per category or tag, inside the tab. Each page opened gets a tab of its
 **Clutter** and a › (the user, 2026-12-05; a second row of its own before that, too many rows over the photos):
 the open pages, each with a ×, as pills, a level below the main tabs. They stay in the row whichever main tab shows
 (2026-12-06), so a click on one brings that page forward from anywhere; the Categories tab itself shows the list
-(there is no "All categories" tab). A page keeps its selection, order and place while another shows; Esc (or the
-page's All categories button) returns to the list and leaves the page open; × closes it and shows the tab before it,
+(there is no "All categories" tab). A page keeps its selection, order and place while another shows; the Clutter
+tab returns to the list and leaves the page open. Esc never leaves a page (the user, 2026-12-07): it cancels the
+question, or closes the Like box, or the trashings behind the history icon, and otherwise does nothing. There is no
+button back to the list either, nor a line of how clicks select (each photo says so on hover; the keys are on their
+buttons). Under the page's title, one line says what the grid leaves out: Never trashed (with Change) and the
+photos hidden as not belonging (with Show), as Search and Duplicates do. × closes it and shows the tab before it,
 or the list. Every tab of the review tab, and each open category's tab, scrolls in a frame of its own and comes back as far
 down as it was left, whatever the others and the header did (the user, 2026-12-05; `ui/scrollFrames.tsx`). The page
 itself scrolls only as far as the header: scrolling down over a frame hides the header first, then moves the frame;
@@ -123,13 +128,21 @@ viewer, tile sizes, trash queue) on the category's photos:
   cut-off, so nothing is hidden and left selected). It loads the text model if needed, saying so meanwhile.
 - **Selection** works as Search's results do (the user, 2026-12-07; `shared/gridSelection.ts`, which both use):
   every page, clutter and tags too, opens with nothing selected. A click selects just that photo, Ctrl/Cmd-click
-  adds or removes one, Shift-click selects a range from the photo last clicked, a click on blank space clears;
-  the arrows move the selection (Shift extends it), Home and End select the first and last photo. Only selected
-  photos are outlined: there is no outline apart from the selection, so Space does nothing. The bar: "1,047
-  photos · 920 selected · 127 protected". (Before, clutter and tags opened with every photo selected and a click
-  set one aside.)
-- **Keys**: D trash selected, A select all (trashable photos, or none when all are), H set aside the selected
-  photos, as in Search otherwise. **No Z**: every action here is a visible toggle or a confirmed trashing.
+  adds or removes one, Shift-click selects a range from the photo last clicked, Ctrl/Cmd+Shift-click adds a range,
+  a click on blank space clears; the arrows move the selection (Shift extends it), Home and End select the first
+  and last photo. The selection has the plain outline and is only what you're working on.
+- **Marked for the trash** is apart from the selection (the user, 2026-12-07: a stray click lost a selection built
+  for the trash). **Space** marks the selected photos, or unmarks them when they all are already, as Space toggles
+  the trash in Duplicates; a click never unmarks. A marked photo is framed in red, as in Duplicates, with a small
+  "Trash" label on it, and can be selected too. Only photos that can be trashed from here are marked; one set aside
+  (H) is unmarked. Marks last while the page's tab is open; after a trashing none are left. There is no green:
+  nothing is marked "keep". The bar: "1,047 photos · 127 protected", and how many are marked is on the Trash button,
+  "D · Trash marked (920)", as in Search; it is only a red outline, so it doesn't look like a toggle that is on.
+  (Before, clutter and tags opened with every photo selected and a click set one aside; then for a day the
+  selection itself was what D trashed.)
+- **Keys**: Space mark or unmark the selected photos, D trash the marked ones (asking first), A select all
+  (trashable photos, or none when all are), H set aside the selected photos, as in Search otherwise. In the viewer,
+  Space marks or unmarks the photo shown. **No Z**: every action here is a visible toggle or a confirmed trashing.
 - **Captions**: tag badges on a category's tiles, the category on a tag's tiles. The viewer shows the photo's
   **closest match**, the one description it matched best ("Closest match: a product on a shop shelf").
 
@@ -190,13 +203,14 @@ never push it out. The records already exist: each trashed photo is a job in the
   no longer in the trash").
 - A restored photo comes back as an ordinary photo: in its category after the next scan, like the
   rest. Nothing is recorded as set aside.
-- **Recently trashed**, a fold at the top of the list (the user, 2026-12-06): every batch from this tab that Google
+- **Recently trashed**, behind a history icon (a clock with an arrow turning back) at the top right of the list
+  (the user, 2026-12-07; a fold at the top of the list before that): every batch from this tab that Google
   still keeps (30 days), newest first, each named after its category or tag, with Restore. It is the first step of
   the app-wide page below, and the one place to find a trashing whatever the categories' counts do. A category
   trashed empty leaves the list; its batches are here. A fold with photos left says "· 28 in the trash", and each
-  review page shows its own "Trashed from here" under its heading (a tag has no fold). It is quieter than a
-  category (the user, 2026-12-06: it looked exactly like one): no box, a smaller grey heading, and the arrow keys
-  pass it by, so it never gets the selection outline; a click opens it. A batch that can no longer be restored
+  review page has its own "Trashed from here" behind the same icon at the top right of its head. The icon carries
+  how many trashings can still be restored, says the rest on hover, and is not there while nothing was trashed; a
+  click opens the list below the head, × or a second click closes it. The arrow keys pass it by. A batch that can no longer be restored
   (undone, or past its 30 days) is a grey line, quieter than the ones with Restore, here and in every "Trashed
   from here".
 - A batch keeps the category's name at the time. After 30 days its Restore disappears; its records stay in the

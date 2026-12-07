@@ -118,6 +118,10 @@ button.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--pc-ac
 /* Trashing: soft red, never purple. */
 button.danger { background: var(--pc-trash-fill); border-color: var(--pc-trash); color: var(--pc-trash); font-weight: 600; }
 button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--pc-trash-fill) 80%, var(--pc-trash)); border-color: var(--pc-trash); }
+/* D · Trash selected: only a red outline, so it doesn't read as a toggle that is on (the user, 2026-12-07). The
+   question's Enter · Trash keeps the fill: that is where photos go. */
+button.danger-outline { background: transparent; border-color: var(--pc-trash); color: var(--pc-trash); }
+button.danger-outline:hover:not(:disabled) { background: var(--pc-trash-fill); border-color: var(--pc-trash); }
 /* A button that reads as a link inside a line of text ("Change"). */
 button.link {
   min-height: 0; padding: 0; border: none; background: transparent; color: var(--pc-accent); text-decoration: underline;
@@ -478,27 +482,43 @@ button.settings-tab-button { margin-left: auto; display: inline-flex; align-item
 .fold-history li button { margin-left: var(--space-3); padding: 2px 10px; }
 /* A trashing that can't be restored any more (undone, or emptied by Google): below those that can. */
 .fold-history li.muted { color: var(--pc-muted); font-size: 14px; }
-/* Recently trashed and Trashed from here: a quiet line, closed until clicked, not a category of its own; the arrows don't stop on it. */
-.fold.trashed-fold { background: transparent; border-color: transparent; }
-.trashed-fold > .fold-head { padding-block: 6px; color: var(--pc-muted); font-size: 14px; }
-.trashed-fold > .fold-head strong { font-weight: 600; }
-.trashed-fold > .fold-head:hover { color: var(--pc-text); }
-/* In a category's fold and on its page, its arrow lines up with the text around it. */
-.fold-body > .trashed-fold, .category-head > .trashed-fold { margin-left: -14px; }
+/* A head's top row: what the page is on the left, the history icon at the far right. */
+.head-row { display: flex; align-items: flex-start; gap: var(--space-4); width: 100%; }
+.head-text { flex: 1; display: flex; flex-direction: column; gap: var(--space-2); }
+.head-text > h2, .head-text > p { margin: 0; }
+.list-head { align-items: center; }
+.list-head > .protection-line { flex: 1; }
+/* Recently trashed and Trashed from here: a quiet icon, not a category of its own; a click opens its list below. */
+.history-button {
+  margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 10px;
+  border-color: transparent; background: transparent; color: var(--pc-muted);
+}
+.history-button:hover:not(:disabled), .history-button.open { color: var(--pc-text); background: var(--pc-hover); }
+.history-badge { font-size: 13px; font-weight: 600; }
+.history-panel {
+  align-self: flex-end; width: min(100%, 560px); display: flex; flex-direction: column; gap: var(--space-2);
+  padding: var(--space-3) var(--space-4); border: 1px solid var(--pc-border); border-radius: 8px; background: var(--pc-surface);
+}
+.history-panel > p { margin: 0; }
+.history-panel-head { display: flex; align-items: center; gap: var(--space-3); }
+.history-panel-head > .muted { margin-left: auto; font-size: 14px; }
+/* What the grid leaves out, on one line: the protected photos and those that don't belong. */
+.left-out { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-6); }
+.left-out > p { margin: 0; }
 .tag-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .chip { padding: 6px 12px; border-radius: 999px; }
 .lock-icon { position: absolute; top: 6px; left: 6px; padding: 3px; box-sizing: content-box; border-radius: 50%; background: #000000aa; color: #fff; }
 
 .category-page { display: flex; flex-direction: column; min-height: 100vh; }
 .category-head { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); padding: var(--space-5) 0; }
-.category-head > h2, .category-head > p { margin: 0; }
-.category-head p button { margin-left: var(--space-2); padding: 2px 10px; }
 /* The pinned bar in one row: what is selected, what to do with it, and at the far end the order and the photo
    size. It wraps only when the window is too narrow for it. */
 .bar-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
 .bar-row > .selection { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-4); font-weight: 600; }
 .bar-end { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2) var(--space-3); }
 .bar-end .size-buttons { margin-left: 0; }
+/* Duplicates' "No photo of this moment will be kept": a line of its own, as tall while empty. */
+.bar-warning { margin: 0; min-height: 1lh; font-weight: 600; }
 .search-icon { display: block; flex: none; }
 /* The magnifier closing the order's buttons; it opens the Like box in their place. */
 .segmented button.like-open { padding-inline: 10px; display: inline-flex; align-items: center; }
@@ -519,6 +539,10 @@ button.settings-tab-button { margin-left: auto; display: inline-flex; align-item
 .category-tile { margin: 0; width: var(--tile-px, 160px); }
 /* Outlined as Search's selected results: the selection is what the clicks and keys move, for D and for H alike. */
 .category-tile.selected .search-tile-image { outline-color: var(--pc-focus); }
+/* Marked for the trash with Space, so D trashes it: framed in red as in Duplicates, with "Trash" on it. The
+   selection keeps its own outline around it: a photo can be both (the user, 2026-12-07). */
+.category-tile.trash .search-tile-image, .search-tile.trash .search-tile-image { border-color: var(--pc-trash); }
+.category-tile.trash .tile-note, .search-tile.trash .tile-note { background: var(--pc-trash-fill); border-color: var(--pc-trash); color: var(--pc-trash); }
 /* Set aside: a label, not dimmed (dimmed and grey is protected). */
 .tile-note { position: absolute; top: 6px; right: 6px; padding: 1px 6px; border-radius: 4px; background: var(--pc-surface); color: var(--pc-text); border: 1px solid var(--pc-border); font: 600 11px/16px var(--font-ui); pointer-events: none; }
 .fold-photo .tile-note { top: 3px; right: 3px; padding: 0 4px; font-size: 10px; }

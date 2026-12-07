@@ -23,9 +23,10 @@ function Tile({ tile, index, focusPulse, model, stats }: { tile: SearchTile; ind
     return () => observer.disconnect();
   }, [model, tile.mediaKey, tile.imageWanted]);
   return (
-    <figure ref={ref} className={`search-tile${tile.selected ? ' selected' : ''}`}>
-      <div className="search-tile-image" ref={image} onContextMenu={() => stats.pointAt(tile.mediaKey)} onClick={(e) => model.tileClicked(index, e.shiftKey, e.ctrlKey || e.metaKey)}>
+    <figure ref={ref} className={`search-tile${tile.selected ? ' selected' : ''}${tile.trash ? ' trash' : ''}`}>
+      <div className="search-tile-image" ref={image} title={tile.title} onContextMenu={() => stats.pointAt(tile.mediaKey)} onClick={(e) => model.tileClicked(index, e.shiftKey, e.ctrlKey || e.metaKey)}>
         {tile.imageUrl ? <img src={tile.imageUrl} alt="" draggable={false} /> : <span className="muted small">{tile.error ?? '…'}</span>}
+        {tile.note && <span className="tile-note">{tile.note}</span>}
         <button className="expand" title="View large (Enter)" aria-label="View large" tabIndex={-1} onClick={(e) => { e.stopPropagation(); model.openViewer(index); }}>⤢</button>
         <button className="hide-result" title="Hide this result (nothing is trashed)" aria-label="Hide this result" onClick={(e) => { e.stopPropagation(); model.hideResult(tile.mediaKey); }}>×</button>
       </div>
@@ -65,7 +66,7 @@ export function Search({ model, stats, active, protectionText, openScan, openSet
     gridKey: searchKey,
     viewerKey: searchViewerKey,
     onGrid: {
-      approve: () => model.approve(), selectAll: () => model.selectAll(), enter: () => model.enter(),
+      approve: () => model.approve(), mark: () => model.markSelected(), selectAll: () => model.selectAll(), enter: () => model.enter(),
       hide: () => model.hideSelected(),
       cancel: () => model.cancel(), more: () => model.addExamples('more'), less: () => model.addExamples('less'), undo: () => model.undo(),
       smaller: () => model.resize(-1), larger: () => model.resize(1),
@@ -119,8 +120,11 @@ export function Search({ model, stats, active, protectionText, openScan, openSet
         {view.progressText && <p className="working" role="status"><span className="spinner-inline" />{view.progressText}</p>}
         <Examples label="More like:" examples={view.more} model={model} stats={stats} />
         <Examples label="Less like:" examples={view.less} model={model} stats={stats} />
-        {view.hiddenText && <p className="muted small">{view.hiddenText}</p>}
-        <ProtectionLine text={protectionText} openSettings={openSettings} />
+        {/* What the results leave out, on one line, as on a Clutter page. */}
+        <div className="left-out">
+          <ProtectionLine text={protectionText} openSettings={openSettings} />
+          {view.hiddenText && <p className="muted">{view.hiddenText}</p>}
+        </div>
       </section>
       <div className="search-body">
         <section className="pinned-bar" ref={bar} onMouseDown={() => field.current?.blur()}>
@@ -134,8 +138,9 @@ export function Search({ model, stats, active, protectionText, openScan, openSet
           <div className="bar-row">
             {view.resultText && <div className="selection">{view.resultText}</div>}
             <div className="buttons">
-              <button tabIndex={-1} className="danger" onClick={() => model.approve()}><kbd>D</kbd> · Trash selected</button>
-              <button tabIndex={-1} disabled={!view.canHideSelected} onClick={() => model.hideSelected()}><kbd>H</kbd> · Hide from results</button>
+              <button tabIndex={-1} className="danger-outline" onClick={() => model.approve()}><kbd>D</kbd> · {view.trashButtonText}</button>
+              <button tabIndex={-1} onClick={() => model.markSelected()}><kbd>Space</kbd> · Mark for trash</button>
+              <button tabIndex={-1} disabled={!view.canHideSelected} title="Hidden until a new search" onClick={() => model.hideSelected()}><kbd>H</kbd> · Hide from results</button>
               <button tabIndex={-1} disabled={view.searching} onClick={() => model.addExamples('more')}><kbd>M</kbd> · More like selected</button>
               <button tabIndex={-1} disabled={view.searching} onClick={() => model.addExamples('less')}><kbd>L</kbd> · Less like selected</button>
               <button tabIndex={-1} onClick={() => model.selectAll()}><kbd>A</kbd> · Select all</button>

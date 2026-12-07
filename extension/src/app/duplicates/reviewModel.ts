@@ -84,6 +84,7 @@ export interface GroupView {
   /** Changes with every focus action (arrow, click, A), so the outlined photos bounce again. */
   focusPulse: number;
   selectionText: string;
+  /** On a line of its own under the bar, kept there while empty, so the buttons never move when it comes and goes. */
   warningText: string | null;
   tiles: TileView[];
 }

@@ -78,11 +78,11 @@ describe('Duplicates keys', () => {
     expect(gridKey(press('q'))).toEqual({ kind: 'ignore' });
   });
 
-  it('Search: D trash, A all, M / L more or less like the selection, Enter / Esc for the question, Z undo; Space does nothing', () => {
-    expect(['d', 'a', 'm', 'l', 'Enter', 'Escape', 'z', 'ArrowDown'].map((k) => searchKey(press(k)))).toEqual(
-      ['approve', 'selectAll', 'more', 'less', 'enter', 'cancel', 'undo', 'down'].map((action) => ({ kind: 'act', action })),
+  it('Search: D trash, Space mark, A all, M / L more or less like the selection, Enter / Esc for the question, Z undo', () => {
+    expect(['d', ' ', 'a', 'm', 'l', 'Enter', 'Escape', 'z', 'ArrowDown'].map((k) => searchKey(press(k)))).toEqual(
+      ['approve', 'mark', 'selectAll', 'more', 'less', 'enter', 'cancel', 'undo', 'down'].map((action) => ({ kind: 'act', action })),
     );
-    expect(searchKey(press(' '))).toEqual({ kind: 'swallow' }); // never scrolls the page
+    expect(searchKey(press(' ', { repeat: true }))).toEqual({ kind: 'swallow' }); // held, it marks once and never scrolls the page
     expect(searchKey(press(' ', { inTextField: true }))).toEqual({ kind: 'ignore' }); // a space in the description
     expect(searchKey(press('m', { inTextField: true }))).toEqual({ kind: 'ignore' }); // typing a description
     expect(searchKey(press('d', { repeat: true }))).toEqual({ kind: 'swallow' });
@@ -127,14 +127,14 @@ describe('Categories keys', () => {
     expect(categoryListKey(press('r', { ctrlKey: true }))).toEqual({ kind: 'ignore' }); // reloading the page
   });
 
-  it('a review page: D trash, H set aside, A all, Enter, Esc, Home, End, arrows (Shift too), − and +; no Z, and Space does nothing, as in Search', () => {
-    const keys = ['d', 'h', 'a', 'Enter', 'Escape', 'Home', 'End', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', '-', '+'];
+  it('a review page: D trash, Space mark, H set aside, A all, Enter, Esc, Home, End, arrows (Shift too), − and +; no Z, as in Search', () => {
+    const keys = ['d', ' ', 'h', 'a', 'Enter', 'Escape', 'Home', 'End', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', '-', '+'];
     expect(keys.map((k) => categoryReviewKey(press(k)))).toEqual(
-      ['approve', 'setAside', 'selectAll', 'enter', 'back', 'first', 'last', 'left', 'right', 'up', 'down', 'smaller', 'larger'].map((action) => ({ kind: 'act', action })),
+      ['approve', 'mark', 'setAside', 'selectAll', 'enter', 'escape', 'first', 'last', 'left', 'right', 'up', 'down', 'smaller', 'larger'].map((action) => ({ kind: 'act', action })),
     );
     expect(categoryReviewKey(press('ArrowRight', { shiftKey: true }))).toEqual({ kind: 'act', action: 'right' });
-    // Space neither toggles (there is no outline apart from the selection) nor scrolls the page.
-    expect(categoryReviewKey(press(' '))).toEqual({ kind: 'swallow' });
+    // Space held marks once (and never scrolls the page).
+    expect(categoryReviewKey(press(' ', { repeat: true }))).toEqual({ kind: 'swallow' });
     expect(categoryReviewKey(press('z'))).toEqual({ kind: 'ignore' });
     expect(categoryReviewKey(press('d', { repeat: true }))).toEqual({ kind: 'swallow' });
     // Typing in the Like box: the letters are the description's.

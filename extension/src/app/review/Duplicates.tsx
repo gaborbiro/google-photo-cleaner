@@ -74,8 +74,11 @@ function Tile({ tile, focusPulse, review, stats }: { tile: TileView; focusPulse:
 function Status({ view, protectionText, openScan, openSettings }: { view: DuplicatesView; protectionText: string | null; openScan: () => void; openSettings: () => void }) {
   return (
     <section className="collapsing status-lines">
-      {view.ruleText && <p>{view.ruleText}</p>}
-      <ProtectionLine text={protectionText} openSettings={openSettings} />
+      {/* What counts as a duplicate, then what is left out, as on the Search and Clutter pages. */}
+      {view.ruleText && <p className="muted">{view.ruleText}</p>}
+      <div className="left-out">
+        <ProtectionLine text={protectionText} openSettings={openSettings} />
+      </div>
       {/* Why nothing can be reviewed yet (in the place of the counts), or why nothing can be trashed yet. */}
       {view.blockedText && (
         <div className="banner tone-caution">
@@ -165,16 +168,11 @@ export function DuplicatesScreen({ review, stats, active, protectionText, openSc
           {view.problemText && <div className="banner tone-negative" role="alert"><strong>{view.problemText}</strong></div>}
           {/* One row: the group's selection (and what is being done), the buttons, and the photo size at the far end. */}
           <div className="bar-row">
-            {view.group && (
-              <div className="selection">
-                <span>{view.group.selectionText}</span>
-                {view.group.warningText && <span className="tone-text-negative">{view.group.warningText}</span>}
-              </div>
-            )}
+            {view.group && <div className="selection">{view.group.selectionText}</div>}
             {view.workingText && <span className="working" role="status"><span className="spinner-inline" />{view.workingText}</span>}
             <div className="buttons">
               {BUTTONS.map((b) => (
-                <button key={b.key} tabIndex={-1} className={b.trash ? 'danger' : ''} onClick={() => b.act(review)}><kbd>{b.key}</kbd> · {b.label}</button>
+                <button key={b.key} tabIndex={-1} className={b.trash ? 'danger-outline' : ''} onClick={() => b.act(review)}><kbd>{b.key}</kbd> · {b.label}</button>
               ))}
               <button tabIndex={-1} onClick={() => { const keys = review.groupKeysOrSay(); if (keys) onSearchLike(keys); }}>Search more like these</button>
             </div>
@@ -182,6 +180,9 @@ export function DuplicatesScreen({ review, stats, active, protectionText, openSc
               <SizeButtons canShrink={view.canShrink} canGrow={view.canGrow} onResize={(d) => review.resize(d)} />
             </div>
           </div>
+          {/* Its own line, there while empty too: in the row it pushed the buttons along and wrapped them as it came and
+              went with each Space (the user, 2026-12-07). */}
+          {view.group && <p className="bar-warning tone-text-negative">{view.group.warningText}</p>}
         </section>
         {view.loadingText && <p className="working" role="status"><span className="spinner-inline" />{view.loadingText}</p>}
         {view.emptyText && <p className="muted">{view.emptyText}</p>}

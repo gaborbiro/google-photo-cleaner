@@ -156,8 +156,9 @@ From here on, approving moves photos to Google Photos' trash: use photos you don
    adds or removes a photo (a removed one loses its outline), **Shift-click** selects a range from
    the photo last clicked. The arrows move a single selected photo; **Shift+Arrow** extends or
    shrinks a range. Clicking blank, non-interactive space in the tab clears the selection. **A** selects all,
-   and again clears. Only selected photos have the thin outline; nothing is marked for the trash
-   until **D** and confirmation. With the library scan more than a day old, searching still works
+   and again clears. Only selected photos have the thin outline. **Space** marks them for the trash
+   (a red frame with **Trash** on it; **D · Trash marked (3)** counts them), and again unmarks them; a
+   click elsewhere keeps the marks. **D** asks about the marked ones only. With the library scan more than a day old, searching still works
    but **D** refuses; after **Check for new photos** it works again.
 3. **D** asks to confirm; **Enter** moves them to the trash queue, **Esc** cancels.
    **Z** undoes it.
@@ -204,12 +205,14 @@ From here on, approving moves photos to Google Photos' trash: use photos you don
    smooth, thumbnails arrive as rows come near, and the scrollbar spans every photo. **End** jumps to the least
    sure; the outline never hides under the pinned bar. **−** / **+** change the size and keep the outline in view.
 4. Every page, clutter and tags too, opens with nothing selected, and selects as Search does: a click selects one
-   photo (outlined as in Search), Ctrl/Cmd-click adds or removes one, Shift-click and Shift+arrows select a range, a
-   click on blank space clears, **A** selects every photo that can be trashed. **H** on a selected photo sets it aside
+   photo (the plain outline), Ctrl/Cmd-click adds or removes one, Shift-click and Shift+arrows select a range,
+   Ctrl/Cmd+Shift-click adds another range, a click on blank space clears, **A** selects every photo that can be
+   trashed. **Space** marks the selected photos for the trash (a red frame with a **Trash** label; **D · Trash
+   marked (N)** counts them; a protected one isn't marked and says why), and again unmarks them; clicking elsewhere
+   keeps the marks. **H** on a selected photo sets it aside
    (a **Doesn’t belong** label, not dimmed); on several it asks first; selected again, **H** puts it back. Protected
-   photos are grey with a lock and a click says why, with **Open Settings**; **D** with one selected leaves it out and
-   says so. Leave and come back: the photo is still set aside, counted in the fold, and **Show** brings it back to the page.
-5. Space does nothing on a page; in the viewer it adds the photo to the selection or takes it out.
+   photos are grey with a lock and a click says why, with **Open Settings**; **D** trashes only the marked photos. Leave and come back: the photo is still set aside, counted in the fold, and **Show** brings it back to the page.
+5. In the viewer, Space marks the photo shown for the trash or unmarks it ("Marked for the trash").
 6. **D** before scrolling to the end says you haven't looked at the least sure ones: **Show them** jumps there.
 7. While a Categories page is open, trash from Search or Duplicates in the same review tab: the photos leave the
    Categories page and its fold at once. Trash from Categories: Duplicates' groups and Search's results lose them.
@@ -234,12 +237,12 @@ for 30 days.
    Google Photos again, without opening the review tab: the photos still waiting reach Google
    Photos' trash, each once. Open the review tab: its queue line has the confirmed count.
 8. Categories: trash 2–3 photos from a category (**D**, **Enter**): they appear in Google Photos' trash. **Undo**
-   brings them back. Trash again, go back to the list and open the fold: **Trashed from here** lists the batch with
-   its date (the page shows it under its heading too); **Restore** brings it back to the library (reload Google
-   Photos), and the line then counts them restored, read back from the trash, in grey. **Recently trashed**, first
-   in the list, quieter than a category (no box, a small grey heading; the arrow keys skip it), says how many
-   trashings and photos can be restored; clicked open, it lists each (named after its category or tag, newest
-   first) with Restore, and the undone ones in grey. Trash every photo of a small category and close its tab: it leaves the list,
+   brings them back. Trash again: the history icon (a clock with an arrow turning back) appears at the top right of
+   the page, with **1**; hovering says how many trashings and photos can be restored, and a click lists the batch
+   with its date. **Esc** closes the list, and a second **Esc** leaves the page as it is. Click the **Clutter** tab:
+   the list's own history icon, **Recently trashed**, lists each trashing (named after its category or tag, newest
+   first) with Restore. **Restore** brings it back to the library (reload Google Photos), the line then counts them
+   restored, read back from the trash, in grey, and the icon loses its number. Trash every photo of a small category and close its tab: it leaves the list,
    and its trashing is still in Recently trashed.
 9. A photo saved from someone else (partner sharing, or from a shared album you've left), in no
    album: it is offered like your own. Trash it: it appears in Google Photos' trash; **Z** brings it

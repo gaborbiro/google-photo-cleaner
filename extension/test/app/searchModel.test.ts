@@ -92,7 +92,7 @@ describe('Search & sweep', () => {
     model.hideSelected();
     model.enter();
     expect(keys(model)).toEqual(['tub', 'cat']);
-    expect(view()).toMatchObject({ resultText: '2 best matches · 0 selected', confirmText: null });
+    expect(view()).toMatchObject({ resultText: '2 best matches', trashButtonText: 'Trash marked (0)', confirmText: null });
     expect(fakes.swept).toEqual([]);
     expect(changed).not.toHaveBeenCalled();
   });
@@ -140,12 +140,13 @@ describe('Search & sweep', () => {
   it('hiding every selected result cancels a pending trash confirmation and leaves safe empty results', async () => {
     const { model, view, fakes } = await searched();
     model.selectAll();
+    model.markSelected();
     model.approve();
     model.hideSelected();
     expect(view().confirmKind).toBe('hide');
     model.enter();
     expect(keys(model)).toEqual([]);
-    expect(view()).toMatchObject({ viewer: null, confirmText: null, resultText: '0 best matches · 0 selected' });
+    expect(view()).toMatchObject({ viewer: null, confirmText: null, resultText: '0 best matches', trashButtonText: 'Trash marked (0)' });
     model.enter();
     expect(fakes.swept).toEqual([]);
   });
@@ -153,7 +154,7 @@ describe('Search & sweep', () => {
   it('shows the best matches, none selected; protected photos never appear, only counted', async () => {
     const { model, view } = await searched();
     expect(keys(model)).toEqual(['box1', 'box2', 'tub', 'cat']);
-    expect(view()).toMatchObject({ resultText: '4 best matches · 0 selected', hiddenText: '1 protected or unknown photo hidden', searching: false, progressText: null, showMoreVisible: false });
+    expect(view()).toMatchObject({ resultText: '4 best matches', trashButtonText: 'Trash marked (0)', hiddenText: '1 protected or unknown photo hidden', searching: false, progressText: null, showMoreVisible: false });
     expect(view().tiles[0]).toMatchObject({ selected: false, current: true, caption: '3 Oct 2026 · match #1', link: 'https://photos.google.com/photo/box1' });
   });
 
@@ -187,7 +188,7 @@ describe('Search & sweep', () => {
     expect(view().more.map((e) => e.mediaKey)).toEqual(['cat']);
     // Photos to find more of are usually ones to trash too: they stay selected.
     expect(view().tiles.filter((t) => t.selected).map((t) => t.mediaKey)).toEqual(['cat']);
-    expect(view().resultText).toBe('4 best matches · 1 selected');
+    expect(view().tiles.filter((t) => t.selected)).toHaveLength(1);
     model.tileClicked(keys(model).indexOf('cat'), false, true); // Ctrl-click removes cat from the selection
     const tub = keys(model).indexOf('tub');
     model.tileClicked(tub, false);
@@ -216,6 +217,7 @@ describe('Search & sweep', () => {
     expect(view().tiles.filter((t) => t.selected).map((t) => t.mediaKey)).toEqual(['box2']);
     expect(view().notice).toMatchObject({ text: '1 selected photo is no longer among the best matches, so it is not selected now.', tone: 'caution' });
     // What the trash question counts and the sweep moves is what is shown as selected.
+    model.markSelected();
     model.approve();
     expect(view().confirmText).toContain('Move 1 photo to the trash?');
     model.enter();
@@ -282,10 +284,16 @@ describe('Search & sweep', () => {
   it('D asks first; Enter moves exactly the selection to the trash queue and out of the results', async () => {
     const { model, fakes, view } = await searched();
     model.approve();
-    expect(view().notice!.text).toBe('Select photos to trash first.');
+    expect(view().notice!.text).toBe('Mark photos for the trash first: select them and press Space.');
     model.tileClicked(0, false);
     model.tileClicked(2, true); // shift: box1 to tub
-    expect(view().resultText).toBe('4 best matches · 3 selected');
+    // Selected only: nothing is marked for the trash until Space (the user, 2026-12-07).
+    expect(view()).toMatchObject({ resultText: '4 best matches', trashButtonText: 'Trash marked (0)' });
+    expect(view().tiles.filter((t) => t.trash)).toEqual([]);
+    model.markSelected();
+    expect(view()).toMatchObject({ trashButtonText: 'Trash marked (3)' });
+    expect(view().tiles.filter((t) => t.trash).map((t) => [t.mediaKey, t.note])).toEqual([['box1', 'Trash'], ['box2', 'Trash'], ['tub', 'Trash']]);
+    model.clearSelection(); // a click on blank space: the marks stay
     model.approve();
     expect(view().confirmText).toBe("Move 3 photos to the trash? They go to Google Photos' trash, where they stay for 30 days.");
     model.cancel();
@@ -302,6 +310,7 @@ describe('Search & sweep', () => {
   it('after a sweep the outline goes to the first photo after the trashed ones, not to whichever slid into its place, and is brought into view', async () => {
     const current = (model: SearchModel) => model.getView().tiles.find((t) => t.current)?.mediaKey;
     const trash = async (model: SearchModel) => {
+      model.markSelected();
       model.approve();
       model.enter();
       await settle();
@@ -352,6 +361,7 @@ describe('Search & sweep', () => {
     model.onDecisionsChanged(heard);
     model.tileClicked(0, false);
     fakes.sweepError = new Error('refused');
+    model.markSelected();
     model.approve();
     model.enter();
     await settle();
@@ -377,13 +387,14 @@ describe('Search & sweep', () => {
     const { model, view } = await searched('boxes', fakes);
     model.tileClicked(0, false);
     model.tileClicked(2, true); // box1, box2, tub
+    model.markSelected();
     model.approve();
     model.enter();
     await settle();
     expect(fakes.swept).toEqual([['box1', 'tub']]);
     expect(keys(model)).toEqual(['cat']);
     expect(view().notice).toMatchObject({ tone: 'caution', text: 'Moved 2 photos to the trash queue. Z undoes it. 1 photo was left out: it is protected now, gone from the library or already in the trash queue.' });
-    expect(view().resultText).toBe('1 best match · 0 selected');
+    expect(view()).toMatchObject({ resultText: '1 best match', trashButtonText: 'Trash marked (0)' });
     expect(view().hiddenText).toContain('2 already in the trash queue hidden');
   });
 
@@ -395,6 +406,7 @@ describe('Search & sweep', () => {
     model.onDecisionsChanged(heard);
     model.tileClicked(0, false);
     model.tileClicked(1, true);
+    model.markSelected();
     model.approve();
     model.enter();
     await settle();
@@ -409,11 +421,12 @@ describe('Search & sweep', () => {
     fakes.sweepError = new Error('1 selected photo is no longer eligible or already in the trash queue; search again');
     const { model, view } = await searched('boxes', fakes);
     model.tileClicked(0, false);
+    model.markSelected();
     model.approve();
     model.enter();
     await settle();
     expect(view().notice).toMatchObject({ tone: 'negative', text: '1 selected photo is no longer eligible or already in the trash queue; search again' });
-    expect(view().resultText).toBe('4 best matches · 1 selected');
+    expect(view()).toMatchObject({ resultText: '4 best matches', trashButtonText: 'Trash marked (1)' }); // still marked, to try again
   });
 
   it("the grid's measured width sets how far up and down move; a hidden grid keeps the last width", async () => {
@@ -442,6 +455,7 @@ describe('Search & sweep', () => {
   it('Z undoes and searches again so the photos come back', async () => {
     const { model, fakes, view } = await searched();
     model.tileClicked(0, false);
+    model.markSelected();
     model.approve();
     model.enter();
     await settle();
@@ -486,7 +500,7 @@ describe('Search & sweep', () => {
 
     model.clearSelection();
     expect(selected()).toEqual([]);
-    expect(view().resultText).toBe('4 best matches · 0 selected');
+    expect(view()).toMatchObject({ resultText: '4 best matches', trashButtonText: 'Trash marked (0)' });
     model.focusMove(1, 0, false, true);
     expect(selected()).toEqual([1, 2]);
     model.focusMove(1, 0); // at the row edge, an unshifted arrow returns to one selection in place
@@ -511,11 +525,11 @@ describe('Search & sweep', () => {
     model.selectAll();
     expect(view().tiles.every((t) => t.selected)).toBe(true);
     model.tileClicked(1, false, true); // Ctrl-click takes one off
-    expect(view().resultText).toBe('4 best matches · 3 selected');
+    expect(view().tiles.filter((t) => t.selected)).toHaveLength(3);
     model.selectAll(); // not all selected: A selects them all
-    expect(view().resultText).toBe('4 best matches · 4 selected');
+    expect(view().tiles.filter((t) => t.selected)).toHaveLength(4);
     model.selectAll();
-    expect(view().resultText).toBe('4 best matches · 0 selected');
+    expect(view()).toMatchObject({ resultText: '4 best matches', trashButtonText: 'Trash marked (0)' });
   });
 
   it('plain clicks select one; Ctrl/Cmd-click toggles without changing the other selections', async () => {
@@ -566,6 +580,7 @@ describe('Search & sweep', () => {
     expect(keys(model)).toEqual(['box1', 'box2', 'tub', 'cat']);
     expect(view().blockedText).toBe('The library scan is more than a day old. Searching works, but to trash photos, check for new photos on the Scan tab first (about 2–3 minutes).');
     model.tileClicked(0, false);
+    model.markSelected();
     model.approve();
     expect(view().confirmText).toBeNull();
     expect(view().notice).toMatchObject({ text: 'Nothing was moved to the trash: the library scan is more than a day old. Check for new photos on the Scan tab, then try again.', tone: 'caution' });
@@ -580,6 +595,7 @@ describe('Search & sweep', () => {
     const { model, view } = await searched('boxes', fakes);
     model.libraryChanged();
     model.tileClicked(0, false);
+    model.markSelected();
     model.approve();
     expect(view().confirmText).not.toBeNull();
     model.enter();
@@ -600,9 +616,10 @@ describe('Search & sweep', () => {
     const { model, view } = await searched();
     model.enter();
     await settle();
-    expect(view().viewer).toMatchObject({ infoText: '1 of 4 · 3 Oct 2026 · match #1', selectionText: 'Not selected', imageUrl: 'data:thumb-box1' });
-    model.viewerToggle();
-    expect(view().viewer).toMatchObject({ selectionText: 'Selected', tone: 'neutral' });
+    expect(view().viewer).toMatchObject({ infoText: '1 of 4 · 3 Oct 2026 · match #1', selectionText: 'Not marked for the trash', toggleText: 'Toggle trash', imageUrl: 'data:thumb-box1' });
+    model.viewerToggle(); // Space: marked for the trash, as Space on the grid
+    expect(view().viewer).toMatchObject({ selectionText: 'Marked for the trash', tone: 'negative' });
+    expect(view().tiles[0]).toMatchObject({ trash: true, selected: false });
     model.viewerStep(2);
     model.viewerClose();
     expect(view().tiles.findIndex((t) => t.current)).toBe(2);
@@ -622,7 +639,7 @@ describe('Search & sweep', () => {
     model.viewerClose();
     model.enter();
     expect(view().viewer!.rotationDeg).toBe(270);
-    expect(view().resultText).toBe('4 best matches · 0 selected');
+    expect(view()).toMatchObject({ resultText: '4 best matches', trashButtonText: 'Trash marked (0)' });
     expect(fakes.swept).toEqual([]);
   });
 

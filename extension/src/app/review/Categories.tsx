@@ -4,7 +4,7 @@
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { categoryListKey, categoryReviewKey, searchViewerKey } from '../duplicates/keys';
-import { DOESNT_BELONG, SORTS, type CategoriesModel, type FoldView, type TrashedFoldView, type PageTabView, type PreviewTile, type ReviewPageView } from '../categories/categoriesModel';
+import { DOESNT_BELONG, SORTS, type CategoriesModel, type FoldView, type HistoryView, type PageTabView, type PreviewTile, type ReviewPageView } from '../categories/categoriesModel';
 import { ProtectionLine } from '../ui/JobCard';
 import { ScrollFrame, type FramePlace } from '../ui/scrollFrames';
 import { VirtualGrid } from '../ui/VirtualGrid';
@@ -55,32 +55,49 @@ function PreviewRow({ label, tiles }: { label: string; tiles: PreviewTile[] }) {
   );
 }
 
-/**
- * A quiet fold of trashings, closed until clicked, each with Restore while Google still has the photos: Recently
- * trashed at the top of the list ([className] `recently-trashed`), and a category's or tag's "Trashed from here".
- */
-function TrashedFold({ fold, model, className }: { fold: TrashedFoldView | null; model: CategoriesModel; className?: string }) {
-  if (!fold) return null;
+/** A clock with an arrow turning back around it, for what was trashed and can be restored (Tabler's "history" icon, MIT). */
+function HistoryIcon() {
   return (
-    <section className={`fold trashed-fold${className ? ` ${className}` : ''}${fold.open ? ' open' : ''}`}>
-      <button className="fold-head" tabIndex={-1} aria-expanded={fold.open} onClick={() => model.toggleFold(fold.id)}>
-        <span className="fold-arrow" aria-hidden="true">{fold.open ? '▾' : '▸'}</span>
-        <strong>{fold.title}</strong>
-        <span className="muted">{fold.countText}</span>
-      </button>
-      {fold.open && (
-        <div className="fold-body">
-          {fold.about && <p className="muted small">{fold.about}</p>}
-          <ul className="fold-history">
-            {fold.batches.map((b) => (
-              <li key={b.decisionId} className={b.canRestore ? undefined : 'muted'}>
-                {b.text}
-                {b.canRestore && <button tabIndex={-1} onClick={() => model.restore(b.decisionId)}>Restore</button>}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 8l0 4l2 2" />
+      <path d="M3.05 11a9 9 0 1 1 .5 4m-.5 5v-5h5" />
+    </svg>
+  );
+}
+
+/**
+ * The history icon at the top right: Recently trashed on the list, a category's or tag's "Trashed from here" on its
+ * page, with how many trashings can still be restored. A click opens [HistoryPanel] (the user, 2026-12-07).
+ */
+function HistoryButton({ history, model }: { history: HistoryView | null; model: CategoriesModel }) {
+  if (!history) return null;
+  return (
+    <button className={history.open ? 'history-button open' : 'history-button'} tabIndex={-1} aria-expanded={history.open} aria-label={history.title} title={history.tooltip} onClick={() => model.toggleHistory(history.id)}>
+      <HistoryIcon />
+      {history.badge && <span className="history-badge">{history.badge}</span>}
+    </button>
+  );
+}
+
+/** The trashings behind the history icon, each with Restore while Google still has the photos. */
+function HistoryPanel({ history, model }: { history: HistoryView | null; model: CategoriesModel }) {
+  if (!history?.open) return null;
+  return (
+    <section className="history-panel" aria-label={history.title}>
+      <div className="history-panel-head">
+        <strong>{history.title}</strong>
+        <span className="muted">{history.countText}</span>
+        <button tabIndex={-1} className="ghost" title="Close" aria-label={`Close ${history.title}`} onClick={() => model.toggleHistory(history.id)}>×</button>
+      </div>
+      {history.about && <p className="muted small">{history.about}</p>}
+      <ul className="fold-history">
+        {history.batches.map((b) => (
+          <li key={b.decisionId} className={b.canRestore ? undefined : 'muted'}>
+            {b.text}
+            {b.canRestore && <button tabIndex={-1} onClick={() => model.restore(b.decisionId)}>Restore</button>}
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
@@ -99,7 +116,6 @@ function Fold({ fold, model, onReview }: { fold: FoldView; model: CategoriesMode
           {fold.folds.map((f) => <Fold key={f.id} fold={f} model={model} onReview={onReview} />)}
           {fold.previews.map((row) => <PreviewRow key={row.label} label={row.label} tiles={row.tiles} />)}
           {fold.canReview && <button tabIndex={-1} className="primary" onClick={() => onReview(fold.id)}>Review</button>}
-          <TrashedFold fold={fold.history} model={model} />
         </div>
       )}
     </section>
@@ -126,24 +142,31 @@ function ReviewPage({ page, model, active, protectionText, openSettings, tilePx,
     <div className="category-page" onClick={(e) => {
       if (!(e.target as HTMLElement).closest('.search-tile-image, button, a, input, select, textarea, .confirm')) model.clearSelection();
     }}>
+      {/* What the page is, with the history icon at the top right; then, on one line, what the grid leaves out. */}
       <section className="collapsing category-head">
-        <button tabIndex={-1} onClick={() => model.showList()}><kbd>Esc</kbd> · All categories</button>
-        <h2>{page.title}</h2>
-        <p className="muted">{page.about}</p>
-        {page.kindNote && <p className="muted">{page.kindNote}</p>}
-        <p className="muted small">{page.selectHelp}</p>
-        {page.setAsideText && (
-          <p className="muted small">{page.setAsideText} <button tabIndex={-1} onClick={() => model.showSetAside()}>Show</button></p>
-        )}
-        <TrashedFold fold={page.history} model={model} />
-        <ProtectionLine text={protectionText} openSettings={openSettings} />
+        <div className="head-row">
+          <div className="head-text">
+            <h2>{page.title}</h2>
+            <p className="muted">{page.about}</p>
+            {page.kindNote && <p className="muted">{page.kindNote}</p>}
+          </div>
+          <HistoryButton history={page.history} model={model} />
+        </div>
+        <HistoryPanel history={page.history} model={model} />
+        <div className="left-out">
+          <ProtectionLine text={protectionText} openSettings={openSettings} />
+          {page.setAsideText && (
+            <p className="muted">{page.setAsideText} <button tabIndex={-1} className="link" onClick={() => model.showSetAside()}>Show</button></p>
+          )}
+        </div>
       </section>
       <section className="pinned-bar category-bar" ref={bar} onMouseDown={(e) => { if (!(e.target as Element).closest('.like-form')) like.current?.blur(); }}>
         {/* One row: what is selected, what to do with it, and the order (or the Like box in its place). */}
         <div className="bar-row">
           <div className="selection">{page.barText}</div>
           <div className="buttons">
-            <button tabIndex={-1} className="danger" onClick={() => model.approve()}><kbd>D</kbd> · Trash selected</button>
+            <button tabIndex={-1} className="danger-outline" onClick={() => model.approve()}><kbd>D</kbd> · {page.trashButtonText}</button>
+            <button tabIndex={-1} onClick={() => model.markSelected()}><kbd>Space</kbd> · Mark for trash</button>
             <button tabIndex={-1} onClick={() => model.setAsideSelected()}><kbd>H</kbd> · {DOESNT_BELONG}</button>
             <button tabIndex={-1} onClick={() => model.selectAll()}><kbd>A</kbd> · Select all</button>
             <button tabIndex={-1} onClick={() => model.focusEdge('last')}><kbd>End</kbd> · Least sure</button>
@@ -198,7 +221,7 @@ function ReviewPage({ page, model, active, protectionText, openSettings, tilePx,
         onColumns={model.columnsMeasured}
         renderTile={(i) => {
           const t = model.tileAt(i);
-          const classes = ['category-tile', t.selected && 'selected', t.setAside && 'set-aside', t.status !== 'trashable' && 'protected'].filter(Boolean).join(' ');
+          const classes = ['category-tile', t.selected && 'selected', t.trash && 'trash', t.setAside && 'set-aside', t.status !== 'trashable' && 'protected'].filter(Boolean).join(' ');
           return (
             <figure key={t.mediaKey} className={classes}>
               <div className="search-tile-image" title={t.title} onClick={(e) => model.tileClicked(i, e.shiftKey, e.ctrlKey || e.metaKey)}>
@@ -329,8 +352,8 @@ export function Categories({ model, active, tabsSlot, openTab, protectionText, o
     gridKey: categoryReviewKey,
     viewerKey: searchViewerKey,
     onGrid: {
-      approve: () => model.approve(), setAside: () => model.setAsideSelected(), selectAll: () => model.selectAll(),
-      enter: () => model.enter(), back: () => model.back(), first: () => model.focusEdge('first'), last: () => model.focusEdge('last'),
+      approve: () => model.approve(), mark: () => model.markSelected(), setAside: () => model.setAsideSelected(), selectAll: () => model.selectAll(),
+      enter: () => model.enter(), escape: () => model.escape(), first: () => model.focusEdge('first'), last: () => model.focusEdge('last'),
       left: (h, s) => model.focusMove(-1, 0, h, s), right: (h, s) => model.focusMove(1, 0, h, s), up: (h, s) => model.focusMove(0, -1, h, s), down: (h, s) => model.focusMove(0, 1, h, s),
       smaller: () => model.resize(-1), larger: () => model.resize(1),
     },
@@ -362,7 +385,11 @@ export function Categories({ model, active, tabsSlot, openTab, protectionText, o
           <ReviewPage key={page.id} page={page} model={model} active={active} protectionText={protectionText} openSettings={openSettings} tilePx={view.tilePx} canShrink={view.canShrink} canGrow={view.canGrow} />
         ) : (
           <div className="category-list">
-            <ProtectionLine text={protectionText} openSettings={openSettings} />
+            <div className="head-row list-head">
+              <ProtectionLine text={protectionText} openSettings={openSettings} />
+              <HistoryButton history={view.recentlyTrashed} model={model} />
+            </div>
+            <HistoryPanel history={view.recentlyTrashed} model={model} />
             {view.workingText && <p className="working" role="status"><span className="spinner-inline" />{view.workingText}</p>}
             {view.failureText && <div className="banner tone-negative">{view.failureText}</div>}
             {view.blockedText && (
@@ -373,7 +400,6 @@ export function Categories({ model, active, tabsSlot, openTab, protectionText, o
             )}
             {view.coverageText && <p className="muted">{view.coverageText}</p>}
             {view.emptyText && <p className="muted">{view.emptyText}</p>}
-            <TrashedFold fold={view.recentlyTrashed} model={model} className="recently-trashed" />
             {clutter && (
               <section className="category-section">
                 <h2>{clutter.title}</h2>

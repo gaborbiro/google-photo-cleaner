@@ -204,13 +204,16 @@ describe('the list', () => {
     expect(hard().previews[0]!.tiles.map((t) => t.mediaKey)).not.toEqual(sample);
   });
 
-  it('Review opens a fold in a tab of its own; Esc comes back to it, the page staying open', async () => {
+  it('Review opens a fold in a tab of its own; the Clutter tab comes back to it, the page staying open, and Esc never leaves it', async () => {
     const { model, view } = await opened();
     expect(view().pageTabs).toEqual([]);
     model.openReview('people');
     expect(view().page).toMatchObject({ id: 'people', title: 'People', count: 25 });
     expect(view().pageTabs).toEqual([{ id: 'people', text: 'People', selected: true, opening: 1 }]);
-    model.back();
+    // Esc with nothing to cancel or close stays on the page (the user, 2026-12-07: the tabs go back, not Esc).
+    model.escape();
+    expect(view().page).toMatchObject({ id: 'people' });
+    model.showList();
     expect(view().page).toBeNull();
     expect(view().pageTabs.map((t) => [t.text, t.selected])).toEqual([['People', false]]);
     expect(view().sections[1]!.folds[0]!).toMatchObject({ name: 'People', focused: true });
@@ -227,11 +230,12 @@ describe('the tabs of the open categories', () => {
     const { model, view } = await opened();
     model.openReview('people');
     model.tileClicked(2);
+    model.markSelected(); // and its marks
     model.setSort('newest');
     model.openReview('receipts');
     expect(view().page).toMatchObject({ id: 'receipts', sort: 'best' });
     model.showPage('people');
-    expect(view().page).toMatchObject({ id: 'people', sort: 'newest', barText: '25 photos · 1 selected' });
+    expect(view().page).toMatchObject({ id: 'people', sort: 'newest', barText: '25 photos', trashButtonText: 'Trash marked (1)' });
     model.showList();
     expect(view().page).toBeNull();
     model.openReview('receipts'); // from the list again: the same page, not a second tab
@@ -273,6 +277,7 @@ describe('the tabs of the open categories', () => {
     const { model, view, fake } = await opened();
     model.openReview('parking');
     model.selectAll();
+    model.markSelected();
     model.approve();
     expect(view().page!.confirm).not.toBeNull();
     model.showList();
@@ -288,6 +293,7 @@ describe('the tabs of the open categories', () => {
     model.openReview('receipts');
     model.rangeShown(0, 29);
     model.selectAll();
+    model.markSelected();
     model.approve();
     model.enter();
     await settle();
@@ -304,7 +310,7 @@ describe('a clutter page', () => {
   it('opens with nothing selected (the user, 2026-12-07); a click selects one photo, and a protected one says why', async () => {
     const { model, view } = await opened();
     model.openReview('receipts');
-    expect(view().page).toMatchObject({ barText: '30 photos · 0 selected · 1 protected', kindNote: null, sort: 'best' });
+    expect(view().page).toMatchObject({ barText: '30 photos · 1 protected', trashButtonText: 'Trash marked (0)', kindNote: null, sort: 'best' });
     const all = tiles(model);
     expect(all.map((t) => t.mediaKey)).toEqual(Array.from({ length: 30 }, (_, i) => `r-${i}`));
     expect(selected(model)).toEqual([]);
@@ -313,10 +319,18 @@ describe('a clutter page', () => {
     model.tileClicked(1);
     expect(view().protectedNote).toEqual({ text: 'This photo is protected because it’s in an album. To trash it, turn off album protection in Settings.', settings: true });
     expect(selected(model)).toEqual(['r-1']); // selected, so H can act on it; D never trashes it
+    expect(model.tileAt(1)).toMatchObject({ selected: true, trash: false, note: null });
+    model.markSelected(); // never marked for the trash
+    expect(view().notice!.text).toBe('None of the selected photos can be trashed: they are protected, or you said they don’t belong here.');
+    expect(model.tileAt(1)).toMatchObject({ selected: true, trash: false, note: null });
+    expect(view().page!.trashButtonText).toBe('Trash marked (0)');
     model.dismissProtectedNote();
     expect(view().protectedNote).toBeNull();
     model.tileClicked(4);
     expect(selected(model)).toEqual(['r-4']);
+    // Selected only: the plain outline, nothing for the trash yet.
+    expect(model.tileAt(4)).toMatchObject({ selected: true, trash: false, note: null });
+    expect(view().page!.trashButtonText).toBe('Trash marked (0)');
     expect(view().protectedNote).toBeNull();
   });
 
@@ -333,11 +347,11 @@ describe('a clutter page', () => {
     model.tileClicked(10, false, true);
     model.tileClicked(12, true, true);
     expect(selected(model)).toEqual(['r-2', 'r-3', 'r-4', 'r-5', 'r-6', 'r-7', 'r-10', 'r-11', 'r-12']);
-    expect(view().page!.barText).toBe('30 photos · 9 selected · 1 protected');
+    expect(view().page).toMatchObject({ barText: '30 photos · 1 protected', trashButtonText: 'Trash marked (0)' });
     model.clearSelection();
     expect(selected(model)).toEqual([]);
     model.selectAll();
-    expect(view().page!.barText).toBe('30 photos · 29 selected · 1 protected');
+    expect(selected(model)).toHaveLength(29);
     expect(model.tileAt(1).selected).toBe(false); // protected: A leaves it
     model.selectAll();
     expect(selected(model)).toEqual([]);
@@ -349,7 +363,7 @@ describe('a clutter page', () => {
     model.tileClicked(3);
     model.setAsideSelected();
     expect(model.tileAt(3)).toMatchObject({ selected: false, setAside: true, title: 'Doesn’t belong: it won’t be offered here again (“Show” at the top of the page brings it back). Select it and press H to bring it back now' });
-    expect(view().page!.barText).toBe('30 photos · 0 selected · 1 protected · 1 doesn’t belong');
+    expect(view().page).toMatchObject({ barText: '30 photos · 1 protected · 1 doesn’t belong', trashButtonText: 'Trash marked (0)' });
     await settle();
     expect(fake.choices).toMatchObject([{ mediaKey: 'r-3', kind: 'setAside', atMs: NOW, context: { place: 'receipts', list: 'list-1', where: 'review' } }]);
     model.tileClicked(3);
@@ -421,8 +435,9 @@ describe('a clutter page', () => {
     const { model, view, fake } = await opened();
     model.openReview('receipts');
     model.approve();
-    expect(view().notice!.text).toBe('Select photos to trash first.');
+    expect(view().notice!.text).toBe('Mark photos for the trash first: select them and press Space.');
     model.selectAll();
+    model.markSelected();
     model.approve();
     expect(view().page!.confirm).toEqual({
       kind: 'trash',
@@ -434,7 +449,7 @@ describe('a clutter page', () => {
     expect(fake.trashCalls).toEqual([]);
     // Show them: the end of the Best order, where the least sure are; once drawn, they count as seen.
     model.showLeastSure();
-    expect(view().page).toMatchObject({ confirm: null, focusIndex: 29, barText: '30 photos · 29 selected · 1 protected' });
+    expect(view().page).toMatchObject({ confirm: null, focusIndex: 29, barText: '30 photos · 1 protected', trashButtonText: 'Trash marked (29)' });
     model.rangeShown(18, 29);
     model.approve();
     expect(view().page!.confirm).toMatchObject({ leastSureUnseen: false, buttonText: 'Trash' });
@@ -443,23 +458,46 @@ describe('a clutter page', () => {
     expect(fake.trashCalls).toEqual([]);
   });
 
-  it('D trashes only the selected photos that can be: protected ones and those that don’t belong stay, and the question says so', async () => {
+  it('Space marks for the trash only the selected photos that can be; D trashes the marked ones, wherever the selection is', async () => {
     const { model, view, fake } = await opened();
     model.openReview('receipts');
-    model.tileClicked(1); // protected
+    model.tileClicked(4, true); // r-0 to r-4; r-1 is protected
+    model.markSelected();
+    expect(tiles(model).filter((t) => t.trash).map((t) => t.mediaKey)).toEqual(['r-0', 'r-2', 'r-3', 'r-4']);
+    // A click elsewhere selects again, and the marks stay (the user, 2026-12-07).
+    model.tileClicked(8);
+    model.tileClicked(10, true, true); // Ctrl+Shift: another stretch, added to the selection
+    expect(selected(model)).toEqual(['r-8', 'r-9', 'r-10']);
+    expect(tiles(model).filter((t) => t.trash).map((t) => t.mediaKey)).toEqual(['r-0', 'r-2', 'r-3', 'r-4']);
+    model.markSelected();
+    expect(view().page!.trashButtonText).toBe('Trash marked (7)');
+    // Space again on photos all marked unmarks them; on a mix, it marks the rest.
+    model.tileClicked(9);
+    model.markSelected();
+    expect(model.tileAt(9)).toMatchObject({ trash: false, note: null });
+    model.tileClicked(10, true);
+    model.markSelected();
+    expect(tiles(model).filter((t) => t.trash).map((t) => t.mediaKey)).toEqual(['r-0', 'r-2', 'r-3', 'r-4', 'r-8', 'r-9', 'r-10']);
+    // A photo said not to belong is unmarked: it is never trashed from here.
+    model.tileClicked(0);
+    model.setAsideSelected();
+    expect(model.tileAt(0)).toMatchObject({ setAside: true, trash: false });
+    expect(view().page!.trashButtonText).toBe('Trash marked (6)');
+    model.clearSelection();
     model.approve();
-    expect(view().notice!.text).toBe('None of the selected photos can be trashed: they are protected, or you said they don’t belong here.');
-    expect(view().page!.confirm).toBeNull();
-    model.tileClicked(4, true); // r-1 to r-4
-    model.approve();
-    expect(view().page!.confirm!.lines.slice(0, 2)).toEqual([
-      'Trash 3 photos from Receipts? They stay in Google Photos’ trash for 30 days, and you can restore them from here.',
-      '1 selected photo stays: protected, or you said it doesn’t belong here.',
-    ]);
+    expect(view().page!.confirm!.lines[0]).toBe('Trash 6 photos from Receipts? They stay in Google Photos’ trash for 30 days, and you can restore them from here.');
     model.enter();
     await settle();
-    expect(fake.trashCalls.map((c) => c.keys)).toEqual([['r-2', 'r-3', 'r-4']]);
+    expect(fake.trashCalls.map((c) => c.keys)).toEqual([['r-2', 'r-3', 'r-4', 'r-8', 'r-9', 'r-10']]);
     expect(selected(model)).toEqual([]); // as after Search's sweep
+    expect(view().page!.trashButtonText).toBe('Trash marked (0)');
+  });
+
+  it('Space with nothing selected says what to do', async () => {
+    const { model, view } = await opened();
+    model.openReview('receipts');
+    model.markSelected();
+    expect(view().notice!.text).toBe('Select photos first, then press Space to mark them for the trash.');
   });
 
   it('Enter trashes what is selected, in one batch; the page and the other tabs lose them; Undo brings them back', async () => {
@@ -471,6 +509,7 @@ describe('a clutter page', () => {
     model.setAsideSelected(); // set aside: stays
     model.rangeShown(0, 29);
     model.selectAll();
+    model.markSelected();
     model.approve();
     model.enter();
     await settle();
@@ -500,13 +539,25 @@ describe('a clutter page', () => {
     model.openReview('parking');
     model.rangeShown(0, 2);
     model.selectAll();
+    model.markSelected();
     model.approve();
     model.enter();
     await settle();
-    // On the page, its trashings are a fold closed until clicked: one line, not the list (the user, 2026-12-07).
-    expect(view().page).toMatchObject({ count: 0, history: { id: trashedFromHereId('page', 'parking'), title: 'Trashed from here', countText: '1 trashing · 3 photos can be restored', open: false, batches: [] } });
-    model.toggleFold(trashedFromHereId('page', 'parking'));
+    // On the page, its trashings are behind the history icon, closed until clicked (the user, 2026-12-07).
+    expect(view().page).toMatchObject({
+      count: 0,
+      history: {
+        id: trashedFromHereId('parking'), title: 'Trashed from here', countText: '1 trashing · 3 photos can be restored', badge: '1',
+        tooltip: 'Trashed from here: 1 trashing · 3 photos can be restored', open: false, batches: [],
+      },
+    });
+    model.toggleHistory(trashedFromHereId('parking'));
     expect(view().page!.history).toMatchObject({ open: true, batches: [{ text: '3 photos · 4 Dec · restore until 3 Jan', canRestore: true }] });
+    // Esc closes it, and then stays on the page.
+    model.escape();
+    expect(view().page!.history!.open).toBe(false);
+    model.escape();
+    expect(view().page).toMatchObject({ id: 'parking' });
     model.closePage('parking');
     // Its only small clutter category, so "A few more" is gone with it.
     expect(view().sections.find((s) => s.key === 'clutter')!.folds.map((f) => f.id)).toEqual(['receipts']);
@@ -515,15 +566,16 @@ describe('a clutter page', () => {
     model.openReview('screenshots');
     model.rangeShown(0, 1);
     model.selectAll();
+    model.markSelected();
     model.approve();
     model.enter();
     await settle();
     model.closePage('screenshots');
-    expect(view().recentlyTrashed).toMatchObject({ id: RECENTLY_TRASHED, countText: '2 trashings · 5 photos can be restored', open: false, batches: [] });
-    // A quiet fold: the arrows don't stop on it (the first stop is the first category), a click opens it.
+    expect(view().recentlyTrashed).toMatchObject({ id: RECENTLY_TRASHED, countText: '2 trashings · 5 photos can be restored', badge: '2', open: false, batches: [] });
+    // Behind the list's history icon: the arrows don't stop on it (the first stop is the first category), a click opens it.
     for (let i = 0; i < 10; i++) model.listMove(-1);
     expect(view().sections[0]!.folds[0]!).toMatchObject({ id: 'receipts', focused: true });
-    model.toggleFold(RECENTLY_TRASHED);
+    model.toggleHistory(RECENTLY_TRASHED);
     expect(view().sections[0]!.folds[0]!.focused).toBe(true);
     expect(view().recentlyTrashed!.batches).toEqual([
       { decisionId: 2, text: 'Screenshots · 2 photos · 4 Dec · restore until 3 Jan', canRestore: true },
@@ -532,7 +584,7 @@ describe('a clutter page', () => {
     model.restore(1);
     await settle();
     expect(fake.batches.find((b) => b.decisionId === 1)!.undone).toBe(true);
-    expect(view().recentlyTrashed!.countText).toBe('1 trashing · 2 photos can be restored');
+    expect(view().recentlyTrashed).toMatchObject({ countText: '1 trashing · 2 photos can be restored', badge: '1' });
     expect(view().recentlyTrashed!.batches[1]!).toMatchObject({ text: 'Parking signs · 3 photos · 4 Dec · undone: restoring, 0 of 3 back in Google Photos so far', canRestore: false });
   });
 
@@ -550,6 +602,7 @@ describe('a clutter page', () => {
     fake.protectedNow.add('k-0');
     model.rangeShown(0, 2);
     model.selectAll();
+    model.markSelected();
     model.approve();
     model.enter();
     await settle();
@@ -563,6 +616,7 @@ describe('a clutter page', () => {
     await settle();
     model.openReview('parking');
     model.selectAll();
+    model.markSelected();
     model.approve();
     expect(view().page!.confirm).toBeNull();
     expect(view().notice!.text).toMatch(/more than a day old/);
@@ -575,6 +629,7 @@ describe('a clutter page', () => {
     model.focusEdge('last'); // selects r-29, the least sure
     model.setAsideSelected();
     model.selectAll();
+    model.markSelected();
     model.approve();
     model.enter(); // trash anyway
     await settle();
@@ -587,22 +642,25 @@ describe('keep, neutral and Hard to say pages', () => {
   it('nothing is selected; clicks and A select; the confirm warns that these are not suggestions', async () => {
     const { model, view } = await opened();
     model.openReview('people');
-    expect(view().page).toMatchObject({ barText: '25 photos · 0 selected', kindNote: 'Most people keep photos like these.' });
+    expect(view().page).toMatchObject({ barText: '25 photos', trashButtonText: 'Trash marked (0)', kindNote: 'Most people keep photos like these.' });
     model.approve();
-    expect(view().notice!.text).toBe('Select photos to trash first.');
+    expect(view().notice!.text).toBe('Mark photos for the trash first: select them and press Space.');
     model.tileClicked(2);
     expect(model.tileAt(2).selected).toBe(true);
+    model.markSelected();
     model.approve();
     expect(view().page!.confirm!.lines).toEqual(['Trash 1 photo from People? They stay in Google Photos’ trash for 30 days, and you can restore them from here.', 'Most people keep photos like these: check them before you trash them.']);
     model.cancel();
     model.selectAll();
-    expect(view().page!.barText).toBe('25 photos · 25 selected');
-    model.selectAll();
-    expect(view().page!.barText).toBe('25 photos · 0 selected');
+    model.markSelected();
+    expect(view().page!.trashButtonText).toBe('Trash marked (25)');
+    model.markSelected();
+    expect(view().page!.trashButtonText).toBe('Trash marked (0)');
 
-    model.back();
+    model.showList();
     model.openReview(HARD_TO_SAY);
     model.selectAll();
+    model.markSelected();
     model.approve();
     expect(view().page!.confirm!.lines[1]).toBe('These aren’t suggestions: most people don’t trash photos like these.');
   });
@@ -610,7 +668,7 @@ describe('keep, neutral and Hard to say pages', () => {
   it('a tag page opens with nothing selected too, with their category in the caption', async () => {
     const { model, view } = await opened();
     model.openReview('screenshots');
-    expect(view().page).toMatchObject({ count: 2, barText: '2 photos · 0 selected', kindNote: null });
+    expect(view().page).toMatchObject({ count: 2, barText: '2 photos', trashButtonText: 'Trash marked (0)', kindNote: null });
     expect(model.tileAt(0)).toMatchObject({ mediaKey: 'r-0', badges: [], caption: expect.stringMatching(/ · Receipts$/) });
   });
 });
@@ -652,17 +710,16 @@ describe('order and moving around', () => {
     expect(view().page).toMatchObject({ likeOpen: false, sort: 'oldest', likeText: '', likeStatus: null, focusIndex: 0 });
     expect(order()).toEqual(['f-0', 'f-1', 'f-2', 'f-3']);
 
-    // Esc closes the box first, even with the cursor out of it after Enter; the next Esc shows the list.
+    // Esc closes the box, even with the cursor out of it after Enter; the next Esc stays on the page.
     model.openLike();
     model.setLikeText('a big bowl');
     model.sortLike();
     await settle();
     expect(view().page).toMatchObject({ likeOpen: true, sort: 'like' });
-    model.back();
+    model.escape();
     expect(view().page).toMatchObject({ likeOpen: false, sort: 'oldest' });
-    model.back();
-    expect(view().page).toBeNull();
-    model.openReview('food');
+    model.escape();
+    expect(view().page).toMatchObject({ id: 'food', likeOpen: false, sort: 'oldest' });
 
     // Enter on an empty box closes it too; opened and closed without sorting, the order stays as it was.
     model.setSort('least');
@@ -715,9 +772,12 @@ describe('order and moving around', () => {
     model.focusEdge('first');
     model.enter();
     await settle();
-    expect(view().viewer).toMatchObject({ mediaKey: 'r-0', imageUrl: 'data:thumb:r-0', selectionText: 'Selected for the trash', toggleText: 'Toggle selection' });
-    model.viewerToggle(); // Space: out of the selection, as in Search
-    expect(view().viewer!.selectionText).toBe('Not selected');
+    expect(view().viewer).toMatchObject({ mediaKey: 'r-0', imageUrl: 'data:thumb:r-0', selectionText: 'Not marked for the trash', toggleText: 'Toggle trash', tone: 'neutral' });
+    model.viewerToggle(); // Space: marked for the trash, as Space on the page
+    expect(view().viewer).toMatchObject({ selectionText: 'Marked for the trash', tone: 'negative' });
+    expect(view().page!.trashButtonText).toBe('Trash marked (1)');
+    model.viewerToggle();
+    expect(view().viewer!.selectionText).toBe('Not marked for the trash');
     model.viewerSetAside(); // H: the photo shown doesn't belong
     expect(view().viewer!.selectionText).toBe('Doesn’t belong: not offered here');
     model.viewerStep(1);
@@ -728,7 +788,7 @@ describe('order and moving around', () => {
 });
 
 describe('Trashed from here', () => {
-  it('lists the fold\'s batches with until when they can be restored; Restore brings one back', async () => {
+  it('lists the page\'s batches with until when they can be restored; Restore brings one back', async () => {
     const { model, view, fake } = await opened();
     fake.batches = [
       { decisionId: 7, place: 'receipts', label: 'Receipts', photos: 12, atMs: NOW - 2 * DAY, undone: false, restoring: 0, restored: 0, cancelled: 0 },
@@ -738,12 +798,11 @@ describe('Trashed from here', () => {
     ];
     model.libraryChanged();
     await settle();
-    model.toggleFold('receipts');
+    model.openReview('receipts');
     // Closed until clicked, saying how much can still come back: only #7 (#6 was emptied by Google, #5 undone).
-    expect(view().sections[0]!.folds[0]!.history).toMatchObject({ title: 'Trashed from here', countText: '1 trashing · 12 photos can be restored', open: false, batches: [] });
-    model.toggleFold(trashedFromHereId('fold', 'receipts'));
-    expect(view().sections[0]!.folds[0]!.focused).toBe(true); // the arrows stay on the category
-    const history = view().sections[0]!.folds[0]!.history!.batches;
+    expect(view().page!.history).toMatchObject({ title: 'Trashed from here', countText: '1 trashing · 12 photos can be restored', badge: '1', open: false, batches: [] });
+    model.toggleHistory(trashedFromHereId('receipts'));
+    const history = view().page!.history!.batches;
     expect(history.map((b) => [b.decisionId, b.canRestore])).toEqual([[7, true], [6, false], [5, false]]);
     expect(history[0]!.text).toMatch(/^12 photos · .+ · restore until .+$/);
     expect(history[1]!.text).toMatch(/Google Photos has emptied its trash$/);
@@ -755,33 +814,33 @@ describe('Trashed from here', () => {
     expect(fake.batches[0]!.undone).toBe(true);
     expect(told).toBe(1);
     expect(view().notice!.text).toMatch(/^Restored:/);
-    expect(view().sections[0]!.folds[0]!.history!.batches[0]!.canRestore).toBe(false);
-    expect(view().sections[0]!.folds[0]!.history!.countText).toBe('Nothing left to restore');
+    expect(view().page!.history!.batches[0]!.canRestore).toBe(false);
+    expect(view().page!.history).toMatchObject({ countText: 'Nothing left to restore', badge: null });
   });
 
   it('follows the trash queue without working the categories out again', async () => {
     const { model, view, fake } = await opened();
     fake.batches = [{ decisionId: 1, place: 'receipts', label: 'Receipts', photos: 2, atMs: NOW, undone: true, restoring: 2, restored: 0, cancelled: 0 }];
-    model.toggleFold('receipts');
-    model.toggleFold(trashedFromHereId('fold', 'receipts'));
+    model.openReview('receipts');
+    model.toggleHistory(trashedFromHereId('receipts'));
     model.queueChanged();
     model.queueChanged();
     await settle();
-    expect(view().sections[0]!.folds[0]!.history!.batches[0]!.text).toMatch(/restoring, 0 of 2 back in Google Photos so far$/);
+    expect(view().page!.history!.batches[0]!.text).toMatch(/restoring, 0 of 2 back in Google Photos so far$/);
     fake.batches[0]!.restoring = 0;
     fake.batches[0]!.restored = 2;
     model.queueChanged();
     await settle();
-    expect(view().sections[0]!.folds[0]!.history!.batches[0]!.text).toMatch(/undone: all back in Google Photos$/);
+    expect(view().page!.history!.batches[0]!.text).toMatch(/undone: all back in Google Photos$/);
     // Those an undo took back before they were sent never left: 13 restored and 13 never sent is all 26 back.
     fake.batches[0] = { ...fake.batches[0]!, photos: 26, restored: 13, cancelled: 13 };
     model.queueChanged();
     await settle();
-    expect(view().sections[0]!.folds[0]!.history!.batches[0]!.text).toMatch(/^26 photos · .+ · undone: all back in Google Photos$/);
+    expect(view().page!.history!.batches[0]!.text).toMatch(/^26 photos · .+ · undone: all back in Google Photos$/);
     fake.batches[0] = { ...fake.batches[0]!, cancelled: 12 };
     model.queueChanged();
     await settle();
-    expect(view().sections[0]!.folds[0]!.history!.batches[0]!.text).toMatch(/undone: 25 of 26 back in Google Photos$/);
+    expect(view().page!.history!.batches[0]!.text).toMatch(/undone: 25 of 26 back in Google Photos$/);
     expect(fake.sorts).toBe(1);
   });
 });
@@ -794,7 +853,7 @@ describe('other tabs', () => {
     model.libraryChanged();
     await settle();
     expect(tiles(model).map((t) => t.mediaKey)).toEqual(['k-0', 'k-2']);
-    model.back();
+    model.showList();
     expect(view().sections[0]!.folds[1]!.countText).toBe('1 category · 2 photos');
     expect(fake.sorts).toBe(1);
   });

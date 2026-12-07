@@ -7,7 +7,7 @@ import { emitUsage } from '../shared/usageClient';
 import type { UsageEvent } from '../shared/usage';
 import { PhotoSize, type SizeMemory } from '../shared/photoSize';
 import { ViewRotations } from '../shared/viewRotation';
-import { clearSelection, clickAt, moveBy, newSelection, selectAllOf, selectOnly, toggleKey, type GridSelection } from '../shared/gridSelection';
+import { clearSelection, clickAt, moveBy, newSelection, SELECT_HELP, selectAllOf, selectOnly, type GridSelection } from '../shared/gridSelection';
 import { Thumbnails } from '../shared/thumbnails';
 import { previewProblem } from '../shared/googleProblems';
 import { TRASH_DAYS } from '../shared/constants';
@@ -129,10 +129,10 @@ export const SUREST_SHOWN = 8;
 export const LEAST_SURE_SHOWN = 10;
 /** Hard to say has no surest or least sure worth showing, only what it holds: this many of its photos at random. */
 export const SAMPLE_SHOWN = 20;
-/** The fold of every trashing still in Google Photos' trash, at the top of the list. */
+/** The history of every trashing still in Google Photos' trash, behind the list's history icon. */
 export const RECENTLY_TRASHED = 'recently-trashed';
-/** The id of a category's or tag's "Trashed from here": in its fold on the list, and on its review page. */
-export const trashedFromHereId = (where: 'fold' | 'page', placeId: string): string => `trashed:${where}:${placeId}`;
+/** The id of a category's or tag's "Trashed from here", behind its review page's history icon. */
+export const trashedFromHereId = (placeId: string): string => `trashed:${placeId}`;
 /** The label, button and viewer word for a photo set aside (the user, 2026-12-06: "Set aside" said the gesture, not what it means). */
 export const DOESNT_BELONG = 'Doesn’t belong';
 /** "3 don’t belong", in a fold's and a page's counts. */
@@ -179,21 +179,23 @@ export interface FoldView {
   canReview: boolean;
   /** Surest and least sure; for Hard to say, a random sample. Rows without photos left out. */
   previews: PreviewRowView[];
-  /** "Trashed from here", closed until clicked; null while nothing was, or the fold is closed. */
-  history: TrashedFoldView | null;
   /** "A few more": its smaller categories, folds of their own. */
   folds: FoldView[];
 }
 
 /**
- * A quiet fold of trashings, each with Restore while it can be: "Recently trashed" (every trashing from this tab younger
- * than Google's trash days, newest first) and each category's or tag's "Trashed from here". Closed until clicked: a
- * list always showing was too much (the user, 2026-12-07).
+ * Trashings, each with Restore while it can be: "Recently trashed" (every trashing from this tab younger than Google's
+ * trash days, newest first) on the list, and a category's or tag's "Trashed from here" on its page. Behind a history
+ * icon at the top right, opened with a click: a line of its own on the page was too much (the user, 2026-12-07).
  */
-export interface TrashedFoldView {
+export interface HistoryView {
   id: string;
   title: string;
   countText: string;
+  /** On the icon: how many trashings can still be restored; null when none can. */
+  badge: string | null;
+  /** On hover over the icon: its title and what can be restored. */
+  tooltip: string;
   /** Said above the trashings when open. */
   about: string | null;
   open: boolean;
@@ -228,8 +230,13 @@ export interface ReviewTile {
   imageUrl: string | null;
   error: string | null;
   selected: boolean;
+  /**
+   * Marked for the trash with Space, so D trashes it: framed in red with "Trash" on it (the user, 2026-12-07). The
+   * selection is only the plain outline, and a photo can be both.
+   */
+  trash: boolean;
   setAside: boolean;
-  /** "Set aside" on a photo set aside, drawn as a label (not dimmed: dimmed is protected). */
+  /** "Doesn’t belong" on a photo set aside, or "Trash" on one D would trash, drawn as a label (not dimmed: dimmed is protected). */
   note: string | null;
   status: PhotoStatus;
   caption: string;
@@ -245,9 +252,10 @@ export interface ReviewPageView {
   about: string;
   /** For keep and neutral categories: these are not suggestions. */
   kindNote: string | null;
-  /** How clicks and keys select, as in Search. */
-  selectHelp: string;
+  /** How many photos and how many are protected or don't belong; how many are selected is on the Trash button. */
   barText: string;
+  /** "Trash marked (2)": the photos D would trash (the user, 2026-12-07). */
+  trashButtonText: string;
   sort: Sort;
   /** The Like box is open in place of the order's buttons (the magnifier, 2026-12-05). */
   likeOpen: boolean;
@@ -262,8 +270,8 @@ export interface ReviewPageView {
   confirm: ConfirmView | null;
   /** After trashing: what was moved, with Undo while it can be undone. */
   trashed: { text: string; canUndo: boolean } | null;
-  /** "Trashed from here", as in the category's fold, closed until clicked; null while nothing was. */
-  history: TrashedFoldView | null;
+  /** "Trashed from here", behind the page's history icon; null while nothing was. */
+  history: HistoryView | null;
 }
 
 /** The tab of a category open for review, in the main tab row after "Clutter ›" (the Categories tab, named so for users 2026-12-06); each has a ×. */
@@ -299,7 +307,7 @@ export interface CategoriesView {
   /** "Sorted 12,000 of 50,000 photos…", while the analysis isn't done. */
   coverageText: string | null;
   /** Null while nothing was trashed from here in the last [TRASH_DAYS] days. */
-  recentlyTrashed: TrashedFoldView | null;
+  recentlyTrashed: HistoryView | null;
   sections: SectionView[];
   chips: ChipView[];
   chipsText: string | null;
@@ -385,9 +393,15 @@ interface Page {
   /**
    * What the user selected, as in Search (shared/gridSelection.ts): every page opens with nothing selected (the user,
    * 2026-12-07; clutter and tags opened with every photo selected before). Protected photos and photos that don’t
-   * belong may be selected, for H; D trashes only the others.
+   * belong may be selected, for H. Space marks the selected photos for the trash ([marked]); D trashes those.
    */
   grid: GridSelection;
+  /**
+   * Marked for the trash with Space, apart from the selection (the user, 2026-12-07: a click elsewhere must not lose
+   * them, and the selection can be built in several stretches): what D trashes. Only photos that can be trashed from
+   * here are marked; one set aside since is unmarked. Kept while the page is open.
+   */
+  marked: Set<string>;
   /** The least sure trashable photos (smallest leads), and those of them that have been on screen. */
   leastSure: Set<string>;
   seen: Set<string>;
@@ -689,10 +703,15 @@ export class CategoriesModel {
     }
   }
 
-  /** A click on a fold's heading opens or closes it, and focuses it. Folds of trashings too, on the list or on a page. */
+  /** A click on a fold's heading opens or closes it, and focuses it. */
   toggleFold(id: string): void {
     const at = this.foldOrder().indexOf(id);
     if (at >= 0) this.listFocus = at;
+    this.setFold(id, !this.openFolds.has(id));
+  }
+
+  /** A click on a history icon ([RECENTLY_TRASHED] or [trashedFromHereId]) opens or closes its list of trashings. */
+  toggleHistory(id: string): void {
     this.setFold(id, !this.openFolds.has(id));
   }
 
@@ -776,6 +795,7 @@ export class CategoriesModel {
       likePercent: null,
       likeRun: 0,
       grid: newSelection(),
+      marked: new Set(),
       leastSure: new Set(),
       seen: new Set(),
       confirming: null,
@@ -803,15 +823,19 @@ export class CategoriesModel {
 
   /**
    * Esc on a page: cancels the question if one is asked, or else closes the Like box if it is open (the user,
-   * 2026-12-05: Esc ends the word sort first, even with the cursor out of the box), or else shows the list.
+   * 2026-12-05: Esc ends the word sort first, even with the cursor out of the box), or else the trashings behind the
+   * history icon. It never leaves the page: the Clutter tab shows the list (the user, 2026-12-07).
    */
-  back(): void {
-    if (this.page?.confirming) return this.cancel();
-    if (this.page?.likeOpen) return this.closeLike();
-    this.showList();
+  escape(): void {
+    const page = this.page;
+    if (!page) return;
+    if (page.confirming) return this.cancel();
+    if (page.likeOpen) return this.closeLike();
+    const history = trashedFromHereId(page.info.id);
+    if (this.openFolds.has(history)) this.setFold(history, false);
   }
 
-  /** The Categories tab, or "All categories" on a page: the list again, with its counts as they are now; the pages stay open. */
+  /** The Clutter tab: the list again, with its counts as they are now; the pages stay open. */
   showList(): void {
     const page = this.page;
     this.leaving();
@@ -1030,9 +1054,29 @@ export class CategoriesModel {
     return page.order.filter((e) => page.grid.selected.has(e.mediaKey)).map((e) => e.mediaKey);
   }
 
-  /** The photos D would trash: the selected ones that can be trashed from here, in the page's order. */
+  /** The photos D would trash: the marked ones that can still be trashed from here, in the page's order. */
   private keysToTrash(page: Page): string[] {
-    return this.selectedKeys(page).filter((key) => this.trashableHere(page, key));
+    return page.order.filter((e) => page.marked.has(e.mediaKey) && this.trashableHere(page, e.mediaKey)).map((e) => e.mediaKey);
+  }
+
+  /**
+   * Space: marks the selected photos for the trash, or unmarks them when they all are already, as Space toggles the
+   * trash in Duplicates (the user, 2026-12-07). Those that can't be trashed from here are left as they are.
+   */
+  markSelected(): void {
+    const page = this.page;
+    if (!page || !this.hasPhotos(page)) return;
+    const selected = this.selectedKeys(page);
+    if (selected.length === 0) return this.sayAndPublish('Select photos first, then press Space to mark them for the trash.', 'caution');
+    const markable = selected.filter((key) => this.trashableHere(page, key));
+    if (markable.length === 0) return this.sayAndPublish('None of the selected photos can be trashed: they are protected, or you said they don’t belong here.', 'caution');
+    const unmark = markable.every((key) => page.marked.has(key));
+    for (const key of markable) {
+      if (unmark) page.marked.delete(key);
+      else page.marked.add(key);
+    }
+    page.confirming = null;
+    this.publish();
   }
 
   /**
@@ -1131,6 +1175,7 @@ export class CategoriesModel {
           const at = this.bestPlace(place, key);
           if (at) page.setAsideHere.set(key, at);
           page.grid.selected.delete(key);
+          page.marked.delete(key);
         } else page.setAsideHere.delete(key);
       }
       if (page.confirming) page.confirming = this.confirmView(page, page.confirming.kind);
@@ -1186,10 +1231,7 @@ export class CategoriesModel {
   approve(): void {
     const page = this.page;
     if (!page) return;
-    if (this.keysToTrash(page).length === 0) {
-      const none = this.selectedKeys(page).length === 0 ? 'Select photos to trash first.' : 'None of the selected photos can be trashed: they are protected, or you said they don’t belong here.';
-      return this.sayAndPublish(none, 'caution');
-    }
+    if (this.keysToTrash(page).length === 0) return this.sayAndPublish('Mark photos for the trash first: select them and press Space.', 'caution');
     if (this.library?.scanOutOfDate) {
       emitUsage({ name: 'feature_blocked', params: { feature: 'categories', reason: 'stale_scan' } });
       return this.sayAndPublish(SCAN_OUT_OF_DATE_SWEEP, 'caution');
@@ -1215,8 +1257,9 @@ export class CategoriesModel {
     const keys = this.keysToTrash(page);
     const unseen = page.suggests && [...page.leastSure].some((k) => keys.includes(k) && !page.seen.has(k));
     const lines = [`Trash ${count(keys.length, 'photo', 'photos')} from ${page.info.label}? They stay in Google Photos’ trash for ${TRASH_DAYS} days, and you can restore them from here.`];
-    const staying = this.selectedKeys(page).length - keys.length;
-    if (staying > 0) lines.push(`${count(staying, 'selected photo stays', 'selected photos stay')}: protected, or you said ${staying === 1 ? 'it doesn’t' : 'they don’t'} belong here.`);
+    // Marked, then protected since (in Settings, or in Google Photos): never trashed.
+    const staying = page.order.filter((e) => page.marked.has(e.mediaKey)).length - keys.length;
+    if (staying > 0) lines.push(`${count(staying, 'marked photo stays', 'marked photos stay')}: ${staying === 1 ? 'it is' : 'they are'} protected now.`);
     if (unseen) lines.push('You haven’t looked at the least sure ones yet.');
     if (page.info.kind === 'keep') lines.push('Most people keep photos like these: check them before you trash them.');
     if (page.info.kind === 'neutral' || page.info.kind === 'hard') lines.push('These aren’t suggestions: most people don’t trash photos like these.');
@@ -1292,8 +1335,9 @@ export class CategoriesModel {
     page.base = page.base.filter((e) => !gone.has(e.mediaKey));
     this.applyOrder(page);
     page.grid.focus = Math.max(0, focusKey ? page.order.findIndex((e) => e.mediaKey === focusKey) : page.order.length - 1);
-    // As after Search's sweep: nothing is selected afterwards.
+    // As after Search's sweep: nothing is selected or marked afterwards; those left out are no longer trashable.
     clearSelection(page.grid);
+    for (const key of keys) page.marked.delete(key);
     page.trashed = { decisionId: result.decisionId, text: trashedText(page.info.label, queued.length, leftOut.length), undone: false };
     this.focusPulse++;
     // Left out: changed since the page opened (protected now, or queued elsewhere); read again.
@@ -1398,12 +1442,15 @@ export class CategoriesModel {
     this.publish();
   }
 
-  /** Space in the viewer: the photo shown is added to the selection or taken out of it, as in Search. */
+  /** Space in the viewer: the photo shown is marked for the trash or unmarked, as Space does on the page. */
   viewerToggle(): void {
     const viewer = this.viewer;
     const page = this.page;
     if (!viewer || !page) return;
-    toggleKey(page.grid, viewer.keys[viewer.index]!);
+    const key = viewer.keys[viewer.index]!;
+    if (!this.trashableHere(page, key)) return this.sayAndPublish('This photo can’t be trashed: it is protected, or you said it doesn’t belong here.', 'caution');
+    if (page.marked.has(key)) page.marked.delete(key);
+    else page.marked.add(key);
     page.confirming = null;
     this.publish();
   }
@@ -1457,13 +1504,16 @@ export class CategoriesModel {
     const place = this.places.get(key);
     const setAside = this.isSetAside(page.info.id, key);
     const onTag = page.info.kind === 'tag';
+    const selected = page.grid.selected.has(key);
+    const trash = page.marked.has(key) && this.trashableHere(page, key);
     return {
       mediaKey: key,
       imageUrl: this.thumbs.url(key),
       error: this.thumbs.error(key),
-      selected: page.grid.selected.has(key),
+      selected,
+      trash,
       setAside,
-      note: setAside ? DOESNT_BELONG : null,
+      note: setAside ? DOESNT_BELONG : trash ? 'Trash' : null,
       status: photo.approved ? 'unknown' : photo.status,
       caption: onTag && place ? `${photoDay(photo.takenAtMs)} · ${this.infoById.get(place.category.id)?.label ?? ''}` : photoDay(photo.takenAtMs),
       badges: onTag || !place ? [] : place.tags.map((t) => this.infoById.get(t.id)?.label ?? t.id),
@@ -1476,7 +1526,7 @@ export class CategoriesModel {
     if (photo.status === 'protected') return protectedTitle(photo);
     if (photo.status === 'unknown' || photo.approved) return 'Never trashed: its status is unknown';
     if (setAside) return 'Doesn’t belong: it won’t be offered here again (“Show” at the top of the page brings it back). Select it and press H to bring it back now';
-    return 'Click to select, Ctrl/Cmd-click to add or remove a photo, Shift-click to select a range';
+    return SELECT_HELP;
   }
 
   private previewTile(id: string, e: Entry): PreviewTile {
@@ -1500,7 +1550,7 @@ export class CategoriesModel {
       const photos = folds.reduce((sum, f) => sum + this.groups.get(f.id)!.shown, 0);
       return {
         id, name: 'A few more', about: `Categories with fewer than ${FEW} photos.`, countText: `${count(folds.length, 'category', 'categories')} · ${count(photos, 'photo', 'photos')}`,
-        open, focused: id === focusedId, canReview: false, previews: [], history: null, folds: open ? folds : [],
+        open, focused: id === focusedId, canReview: false, previews: [], folds: open ? folds : [],
       };
     }
     const group = this.groups.get(id)!;
@@ -1519,33 +1569,35 @@ export class CategoriesModel {
       focused: id === focusedId,
       canReview: true,
       previews: previews.map((r) => ({ label: r.label, tiles: r.entries.map((e) => this.previewTile(id, e)) })),
-      history: open ? this.trashedFromHere('fold', id) : null,
       folds: [],
     };
   }
 
-  /** A category's or tag's own trashings, in its fold or on its page; null while nothing was trashed from it. */
-  private trashedFromHere(where: 'fold' | 'page', placeId: string): TrashedFoldView | null {
+  /** A category's or tag's own trashings, on its page; null while nothing was trashed from it. */
+  private trashedFromHere(placeId: string): HistoryView | null {
     const batches = this.batchList.filter((b) => b.place === placeId);
-    return this.trashedFold(trashedFromHereId(where, placeId), 'Trashed from here', null, batches, () => '');
+    return this.history(trashedFromHereId(placeId), 'Trashed from here', null, batches, () => '');
   }
 
-  private recentlyTrashedView(): TrashedFoldView | null {
+  private recentlyTrashedView(): HistoryView | null {
     const about = 'What you trashed here, while Google Photos keeps it in its trash. Restore brings back a whole trashing.';
-    return this.trashedFold(RECENTLY_TRASHED, 'Recently trashed', about, this.recentBatches(), (b) => `${b.label} · `);
+    return this.history(RECENTLY_TRASHED, 'Recently trashed', about, this.recentBatches(), (b) => `${b.label} · `);
   }
 
-  /** A quiet fold of [batches], closed until clicked: how many can still be restored, and each trashing's line when open. */
-  private trashedFold(id: string, title: string, about: string | null, batches: Batch[], prefix: (b: Batch) => string): TrashedFoldView | null {
+  /** The trashings behind a history icon, closed until clicked: how many can still be restored, and each trashing's line when open. */
+  private history(id: string, title: string, about: string | null, batches: Batch[], prefix: (b: Batch) => string): HistoryView | null {
     if (batches.length === 0) return null;
     const nowMs = this.deps.now();
     const restorable = batches.filter((b) => !b.undone && nowMs < b.atMs + TRASH_DAYS * DAY_MS);
     const photos = restorable.reduce((sum, b) => sum + b.photos, 0);
     const open = this.openFolds.has(id);
+    const countText = restorable.length > 0 ? `${count(restorable.length, 'trashing', 'trashings')} · ${count(photos, 'photo', 'photos')} can be restored` : 'Nothing left to restore';
     return {
       id,
       title,
-      countText: restorable.length > 0 ? `${count(restorable.length, 'trashing', 'trashings')} · ${count(photos, 'photo', 'photos')} can be restored` : 'Nothing left to restore',
+      countText,
+      badge: restorable.length > 0 ? n(restorable.length) : null,
+      tooltip: `${title}: ${countText}`,
       about,
       open,
       batches: open ? batches.map((b) => this.batchView(b, nowMs, prefix(b))) : [],
@@ -1620,10 +1672,9 @@ export class CategoriesModel {
   private pageView(): ReviewPageView | null {
     const page = this.page;
     if (!page) return null;
-    const selected = this.selectedKeys(page).length;
     const protectedCount = page.order.filter((e) => this.library!.photos.get(e.mediaKey)!.status !== 'trashable').length;
     const asideNow = page.order.filter((e) => this.isSetAside(page.info.id, e.mediaKey)).length;
-    const bar = [count(page.order.length, 'photo', 'photos'), `${n(selected)} selected`];
+    const bar = [count(page.order.length, 'photo', 'photos')];
     if (protectedCount > 0) bar.push(`${n(protectedCount)} protected`);
     if (asideNow > 0) bar.push(dontBelong(asideNow));
     const kind = page.info.kind;
@@ -1634,8 +1685,8 @@ export class CategoriesModel {
       kindNote: kind === 'keep' ? 'Most people keep photos like these.'
         : kind === 'neutral' || kind === 'hard' ? 'Not suggestions, just what’s in your library.'
           : null,
-      selectHelp: 'Click to select, Ctrl/Cmd-click to add or remove a photo, Shift-click to select a range. H says the selected photos don’t belong here; D asks before trashing.',
       barText: bar.join(' · '),
+      trashButtonText: `Trash marked (${n(this.keysToTrash(page).length)})`,
       sort: page.sort,
       likeOpen: page.likeOpen,
       likeText: page.likeText,
@@ -1650,7 +1701,7 @@ export class CategoriesModel {
       showingSetAside: page.showSetAside,
       confirm: page.confirming,
       trashed: page.trashed ? { text: page.trashed.text, canUndo: !page.trashed.undone && page.trashed.decisionId !== null } : null,
-      history: this.trashedFromHere('page', page.info.id),
+      history: this.trashedFromHere(page.info.id),
     };
   }
 
@@ -1666,10 +1717,10 @@ export class CategoriesModel {
     const membership = place ? [place.category, ...place.tags].find((m) => m.id === viewer.place) : undefined;
     const setAside = this.isSetAside(viewer.place, key);
     const page = this.page;
-    const selected = page?.grid.selected.has(key) ?? false;
+    const marked = page !== null && page.marked.has(key) && this.trashableHere(page, key);
     const selectionText = photo.status !== 'trashable' || photo.approved ? this.tileTitle(photo, false)
       : setAside ? 'Doesn’t belong: not offered here'
-        : selected ? 'Selected for the trash' : 'Not selected';
+        : marked ? 'Marked for the trash' : 'Not marked for the trash';
     return {
       mediaKey: key,
       imageUrl: (large && !failed ? large : null) ?? this.thumbs.url(key),
@@ -1678,8 +1729,8 @@ export class CategoriesModel {
       detailText: membership ? `Closest match: “${membership.closest}”` : null,
       infoText: `${viewer.index + 1} of ${n(viewer.keys.length)} · ${photoDay(photo.takenAtMs)}`,
       selectionText,
-      toggleText: 'Toggle selection',
-      tone: selected && page !== null && this.trashableHere(page, key) ? 'negative' : 'neutral',
+      toggleText: 'Toggle trash',
+      tone: marked ? 'negative' : 'neutral',
       link: `https://photos.google.com/photo/${key}`,
       ...this.rotations.of(key),
     };

@@ -161,6 +161,17 @@ async function open(page: 'popup' | 'panel' | 'review', query = page === 'panel'
 }
 
 const shows = (root: HTMLElement, ...texts: string[]) => vi.waitFor(() => { for (const t of texts) expect(root.textContent).toContain(t); }, { timeout: 3_000 });
+/**
+ * The open Clutter page: its bar's counts, exactly; how many photos are selected (the plain outline); and how many are
+ * marked for the trash (the red frame), which the Trash button counts.
+ */
+const pageBarShows = (root: HTMLElement, counts: string, selected: number, marked = 0) => vi.waitFor(() => {
+  const page = root.querySelector<HTMLElement>('.categories:not([hidden]) .category-page')!;
+  expect(page.querySelector('.category-bar .selection')!.textContent).toBe(counts);
+  expect(page.querySelectorAll('.category-tile.selected')).toHaveLength(selected);
+  expect(page.querySelectorAll('.category-tile.trash')).toHaveLength(marked);
+  expect(page.querySelector('.category-bar button.danger-outline')!.textContent).toBe(`D · Trash marked (${marked})`);
+}, { timeout: 3_000 });
 
 /** Clicks the button whose text starts with [label], once it is on screen. */
 async function click(root: HTMLElement, label: string) {
@@ -333,12 +344,16 @@ describe('the pages draw', () => {
     await click(root, 'Duplicates');
     await vi.waitFor(() => expect(root.querySelectorAll('.duplicates:not([hidden]) .tiles > *')).toHaveLength(3), { timeout: 3_000 });
     await shows(root, 'D · Trash selected');
-    expect(root.querySelector('.duplicates:not([hidden]) .protection-line')?.textContent).toBe(`${allProtected} Change`);
+    // Each tab says what is left out on one line under what the page is (the user, 2026-12-07: in step across the tabs).
+    expect(root.querySelector('.duplicates:not([hidden]) .left-out > .protection-line')?.textContent).toBe(`${allProtected} Change`);
 
     await click(root, 'Search more like these');
     await vi.waitFor(() => expect(root.querySelectorAll('.search-grid > *').length).toBeGreaterThan(0), { timeout: 3_000 });
     await shows(root, 'More like:');
-    expect(root.querySelector('.search:not([hidden]) .protection-line')?.textContent).toBe(`${allProtected} Change`);
+    expect(root.querySelector('.search:not([hidden]) .left-out > .protection-line')?.textContent).toBe(`${allProtected} Change`);
+    // How clicks select is said on each photo, not at the top, as on a Clutter page.
+    expect(root.textContent).not.toContain('Click to select');
+    expect(root.querySelector<HTMLElement>('.search-grid .search-tile-image')!.title).toBe('Click to select, Ctrl/Cmd-click to add or remove a photo, Shift-click to select a range');
 
     await click(root, 'Settings');
     await vi.waitFor(() => expect(root.querySelector('.settings-tab')?.hasAttribute('hidden')).toBe(false));
@@ -387,6 +402,8 @@ const labels = (root: HTMLElement) => dupTiles(root).map((t) => t.querySelector(
 const focusedTile = (tiles: HTMLElement[]) => tiles.findIndex((t) => t.classList.contains('focused'));
 const searchTiles = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('.search:not([hidden]) .search-grid > figure')];
 const selectedCount = (root: HTMLElement) => searchTiles(root).filter((t) => t.classList.contains('selected')).length;
+/** Search's results marked for the trash with Space: framed in red. */
+const markedCount = (root: HTMLElement) => searchTiles(root).filter((t) => t.classList.contains('trash')).length;
 const examples = (root: HTMLElement, label: string) =>
   [...root.querySelectorAll('.search:not([hidden]) .examples')].find((e) => e.textContent?.startsWith(label))?.querySelectorAll('.example').length ?? 0;
 const decisions = () => new IndexedDbReviewStore(indexedDB).activeDecisions('account-a');
@@ -432,6 +449,10 @@ describe('clicks and keys reach what they should', () => {
     await vi.waitFor(() => expect(focusedTile(dupTiles(root))).toBe(0));
     await shows(root, '2 of 3 photos selected for the trash');
     expect([...root.querySelectorAll('.duplicates .buttons > button')].slice(0, 2).map((b) => b.textContent)).toEqual(['D · Trash selected', 'Space · Toggle trash']);
+    // "No photo of this moment will be kept" has a line of its own under the buttons, there while empty too, so the
+    // buttons never move as it comes and goes (the user, 2026-12-07).
+    expect(root.querySelector('.duplicates .pinned-bar > .bar-warning')!.textContent).toBe('');
+    expect(root.querySelector('.duplicates .bar-row .tone-text-negative')).toBeNull();
     await shows(root, 'A · Select all photos');
 
     press('ArrowRight');
@@ -517,14 +538,16 @@ describe('clicks and keys reach what they should', () => {
     await vi.waitFor(() => expect(selectedCount(root)).toBe(3));
     const space = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
     window.dispatchEvent(space);
-    expect(space.defaultPrevented).toBe(true); // Space does nothing, and never scrolls the page
+    expect(space.defaultPrevented).toBe(true); // Space never scrolls the page: it marks the selected photos for the trash
+    await vi.waitFor(() => expect(markedCount(root)).toBe(3));
     expect(selectedCount(root)).toBe(3);
+    await shows(root, 'D · Trash marked (3)');
 
     press('d', root.querySelector('input[type="search"]')!);
     // A later change drawn on screen means the key press above was handled by then.
     searchTiles(root)[2]!.querySelector<HTMLElement>('.search-tile-image')!.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
     await vi.waitFor(() => expect(selectedCount(root)).toBe(2));
-    expect(searchTiles(root)[2]!.className).toBe('search-tile'); // unselected by Ctrl-click: nothing marks it
+    expect(searchTiles(root)[2]!.className).toBe('search-tile trash'); // unselected by Ctrl-click, and still marked: a click never unmarks
     expect(root.textContent).not.toContain('to the trash?');
     searchTiles(root)[2]!.querySelector<HTMLElement>('.search-tile-image')!.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
     await vi.waitFor(() => expect(selectedCount(root)).toBe(3));
@@ -563,7 +586,7 @@ describe('clicks and keys reach what they should', () => {
     await vi.waitFor(() => expect(selectedCount(root)).toBe(1));
     const before = root.querySelectorAll('.search .examples').length;
     press('m');
-    await shows(root, '1 selected');
+    await shows(root, 'D · Trash marked (0)');
     expect(root.querySelectorAll('.search .examples').length).toBe(before);
     expect(selectedCount(root)).toBe(1);
   });
@@ -686,8 +709,8 @@ describe('clicks and keys reach what they should', () => {
     searchTiles(root)[0]!.querySelector<HTMLElement>('.search-tile-image')!.click();
     await vi.waitFor(() => expect(selectedCount(root)).toBe(1));
     press('Enter');
-    await shows(root, 'Toggle selection');
-    expect(root.querySelector('.viewer-info strong')!.textContent).toBe('Selected');
+    await shows(root, 'Toggle trash');
+    expect(root.querySelector('.viewer-info strong')!.textContent).toBe('Not marked for the trash');
     press('h');
     await vi.waitFor(() => expect(searchTiles(root)).toHaveLength(before - 1));
     expect(root.querySelector('.viewer')).not.toBeNull();
@@ -762,6 +785,7 @@ describe('clicks and keys reach what they should', () => {
     await click(root, 'Search more like these');
     await vi.waitFor(() => expect(searchTiles(root).length).toBeGreaterThan(0), { timeout: 3_000 });
     searchTiles(root)[0]!.querySelector<HTMLElement>('.search-tile-image')!.click();
+    press(' ');
     press('d');
     await shows(root, "They go to Google Photos' trash, where they stay for 30 days.");
   }, 15_000);
@@ -1255,9 +1279,9 @@ async function categoriesShown() {
 }
 
 describe('the Categories tab', () => {
-  it('the list: arrows and Enter open "A few more" and a category, with its surest photos; Review opens its review page, Esc comes back', async () => {
+  it('the list: arrows and Enter open "A few more" and a category, with its surest photos; Review opens its review page, the Clutter tab comes back, Esc doesn’t', async () => {
     const root = await categoriesShown();
-    expect(root.querySelector('.categories:not([hidden]) .protection-line')?.textContent).toBe('Never trashed: favourites, photos in an album and archived photos. Change');
+    expect(root.querySelector('.categories:not([hidden]) .list-head > .protection-line')?.textContent).toBe('Never trashed: favourites, photos in an album and archived photos. Change');
     press('Enter'); // the first fold: the clutter's "A few more"
     await vi.waitFor(() => expect(fold(root, 'Receipts')).toBeDefined());
     expect(fold(root, 'Receipts')!.querySelector('.fold-head')!.textContent).toContain('3 photos · 1 protected');
@@ -1272,11 +1296,19 @@ describe('the Categories tab', () => {
     fold(root, 'Receipts')!.querySelector<HTMLElement>('.fold-photo')!.click();
     press('r'); // no key opens Review: several folds can be open at once
     await click(fold(root, 'Receipts')!, 'Review');
-    await shows(root, 'Esc · All categories', '3 photos · 0 selected · 1 protected');
+    await pageBarShows(root, '3 photos · 1 protected', 0);
     expect(root.querySelector('.viewer')).toBeNull();
     await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(3));
     expect(pageTabs(root)).toEqual(['Receipts ×']);
+    // No button back to the list, nor a line of how clicks select (each photo says so on hover): the tabs go back.
+    expect(root.textContent).not.toContain('All categories');
+    expect(root.textContent).not.toContain('Click to select');
+    // Esc leaves the page as it is (the user, 2026-12-07).
     press('Escape');
+    press('a'); // a later change drawn on screen means Esc was handled by then
+    await pageBarShows(root, '3 photos · 1 protected', 2);
+    expect(categoryTiles(root)).toHaveLength(3);
+    [...root.querySelectorAll<HTMLElement>('nav.tabs button.tab')].find((b) => b.textContent!.includes('Clutter'))!.click();
     await vi.waitFor(() => expect(fold(root, 'Receipts')?.classList.contains('focused')).toBe(true));
     expect(categoryTiles(root)).toHaveLength(0);
     expect(pageTabs(root)).toEqual(['Receipts ×']); // the page stays open in its tab
@@ -1290,7 +1322,7 @@ describe('the Categories tab', () => {
     await vi.waitFor(() => expect(fold(root, 'Receipts')!.classList.contains('focused')).toBe(true));
     press('ArrowRight');
     await click(fold(root, 'Receipts')!, 'Review');
-    await shows(root, 'Esc · All categories');
+    await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(3));
     const bar =() => root.querySelector<HTMLElement>('.categories:not([hidden]) .category-bar')!;
     const order = () => bar().querySelector('.segmented[aria-label="Order"]');
     const likeBox = () => bar().querySelector<HTMLInputElement>('#category-like');
@@ -1308,7 +1340,7 @@ describe('the Categories tab', () => {
     press('Escape', likeBox()!);
     await vi.waitFor(() => expect(likeBox()).toBeNull());
     expect(order()).not.toBeNull();
-    await shows(root, 'Esc · All categories'); // Esc closed the box only, not the page
+    expect(categoryTiles(root)).toHaveLength(3); // Esc closed the box only, not the page
 
     bar().querySelector<HTMLButtonElement>('button[aria-label="Sort by words"]')!.click();
     await vi.waitFor(() => expect(likeBox()).not.toBeNull());
@@ -1317,7 +1349,7 @@ describe('the Categories tab', () => {
     likeBox()!.blur();
     press('Escape');
     await vi.waitFor(() => expect(likeBox()).toBeNull());
-    await shows(root, 'Esc · All categories');
+    expect(categoryTiles(root)).toHaveLength(3);
 
     bar().querySelector<HTMLButtonElement>('button[aria-label="Sort by words"]')!.click();
     await vi.waitFor(() => expect(likeBox()).not.toBeNull());
@@ -1346,7 +1378,7 @@ describe('the Categories tab', () => {
     expect(rowPlayed()).toBe(1);
     categoryTiles(root)[2]!.querySelector<HTMLElement>('.search-tile-image')!.click();
     press('h'); // set aside on this page
-    await shows(root, '3 photos · 0 selected · 1 protected · 1 doesn’t belong');
+    await pageBarShows(root, '3 photos · 1 protected · 1 doesn’t belong', 0);
     expect(selected()).toEqual(['Receipts×']);
     mainTab('Clutter'); // the list, the page staying open in its tab
     await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(0));
@@ -1356,9 +1388,9 @@ describe('the Categories tab', () => {
     await click(root, '▸People');
     await click(fold(root, 'People')!, 'Review');
     await vi.waitFor(() => expect(pageTabs(root)).toEqual(['Receipts ×', 'People ×']));
-    await shows(root, '2 photos · 0 selected');
+    await pageBarShows(root, '2 photos', 0);
     await click(root.querySelector<HTMLElement>('.page-tabs')!, 'Receipts');
-    await shows(root, '3 photos · 0 selected · 1 protected · 1 doesn’t belong'); // as it was left
+    await pageBarShows(root, '3 photos · 1 protected · 1 doesn’t belong', 0); // as it was left
     expect(tabsPlayed()).toEqual(['Receipts×', 'People×']);
     expect(pagesPlayed()).toBe(4); // Receipts, the list, People, Receipts again
     expect(rowPlayed()).toBe(1);
@@ -1371,18 +1403,18 @@ describe('the Categories tab', () => {
     expect(pageTabs(root)).toEqual(['Receipts ×', 'People ×']);
     expect(selected()).toEqual([]);
     await click(row, 'People');
-    await shows(root, '2 photos · 0 selected');
+    await pageBarShows(root, '2 photos', 0);
     expect(root.querySelector('.categories')!.hasAttribute('hidden')).toBe(false);
     expect(selected()).toEqual(['People×']);
     expect(tabsPlayed()).toEqual(['Receipts×', 'People×']);
     expect(rowPlayed()).toBe(1);
     await click(row, 'Receipts');
-    await shows(root, '3 photos · 0 selected · 1 protected · 1 doesn’t belong');
+    await pageBarShows(root, '3 photos · 1 protected · 1 doesn’t belong', 0);
     root.querySelector<HTMLElement>('[aria-label="Close Receipts"]')!.click();
     await vi.waitFor(() => expect(pageTabs(root)).toEqual(['People ×']));
     await shows(root, 'Probably clutter'); // no tab before it: the list
     await click(root.querySelector<HTMLElement>('.page-tabs')!, 'People');
-    await shows(root, '2 photos · 0 selected');
+    await pageBarShows(root, '2 photos', 0);
     root.querySelector<HTMLElement>('[aria-label="Close People"]')!.click();
     await vi.waitFor(() => expect(root.querySelector<HTMLElement>('.page-tabs')!.hidden).toBe(true));
     await shows(root, 'Probably clutter');
@@ -1463,16 +1495,24 @@ describe('the Categories tab', () => {
     await vi.waitFor(() => expect(categoryTiles(root)[2]!.className).toBe('category-tile set-aside'));
     expect(categoryTiles(root)[2]!.querySelector('.tile-note')!.textContent).toBe('Doesn’t belong'); // a label, not dimmed like a protected photo
     expect(categoryTiles(root)[1]!.querySelector('.tile-note')).toBeNull();
-    await shows(root, '3 photos · 0 selected · 1 protected · 1 doesn’t belong');
+    await pageBarShows(root, '3 photos · 1 protected · 1 doesn’t belong', 0);
     image(2).click();
     press('h'); // put back
-    await shows(root, '3 photos · 1 selected · 1 protected');
+    await pageBarShows(root, '3 photos · 1 protected', 1);
+    // Selected only: the plain outline. Space marks it for the trash: framed in red with "Trash" on it (the user, 2026-12-07).
+    expect(categoryTiles(root)[2]!.className).toBe('category-tile selected');
+    press(' ');
+    await pageBarShows(root, '3 photos · 1 protected', 1, 1);
+    expect(categoryTiles(root)[2]!.className).toBe('category-tile selected trash');
+    expect(categoryTiles(root)[2]!.querySelector('.tile-note')!.textContent).toBe('Trash');
     image(1).dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true })); // a range
-    await shows(root, '3 photos · 2 selected · 1 protected');
-    root.querySelector<HTMLElement>('.categories:not([hidden]) .category-head h2')!.click(); // blank space clears
-    await shows(root, '3 photos · 0 selected · 1 protected');
+    await pageBarShows(root, '3 photos · 1 protected', 2, 1);
+    root.querySelector<HTMLElement>('.categories:not([hidden]) .category-head h2')!.click(); // blank space clears the selection, not the marks
+    await pageBarShows(root, '3 photos · 1 protected', 0, 1);
     press('a'); // every photo that can be trashed
-    await shows(root, '3 photos · 2 selected · 1 protected');
+    await pageBarShows(root, '3 photos · 1 protected', 2, 1);
+    press(' '); // one of them marked already: Space marks the other too
+    await pageBarShows(root, '3 photos · 1 protected', 2, 2);
 
     press('d');
     await shows(root, 'Trash 2 photos from Receipts? They stay in Google Photos’ trash for 30 days');
@@ -1485,7 +1525,8 @@ describe('the Categories tab', () => {
     await vi.waitFor(async () => expect(await decisions()).toMatchObject([{ kind: 'APPROVED', groupId: expect.stringMatching(/^category:receipts:/), items: [{ mediaKey: 'lib-1' }, { mediaKey: 'lib-2' }] }]));
     expect(requests('app-wake-engine')).toHaveLength(1); // the background page sends them
     await shows(root, 'Moved 2 photos from Receipts to the trash.');
-    await shows(root, 'Trashed from here'); // on the page too, with its Restore
+    // Behind the page's history icon too, with its Restore.
+    await vi.waitFor(() => expect(root.querySelector('.categories:not([hidden]) .category-head .history-button[aria-label="Trashed from here"]')).not.toBeNull());
     await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(1));
 
     // Duplicates: the burst's photos are in the trash queue, so its group is gone.
@@ -1501,42 +1542,59 @@ describe('the Categories tab', () => {
     await vi.waitFor(() => expect(labels(root)).toEqual(['KEEP · protected (favourite)', 'TRASH', 'TRASH']), { timeout: 3_000 });
   });
 
-  it('a trashing shows under the category as "Trashed from here", where Restore brings it back', async () => {
+  it('a trashing is behind the history icon at the top right, on its page and on the list, where Restore brings it back', async () => {
     const root = await categoriesShown();
+    const listHistory = () => root.querySelector<HTMLElement>('.categories:not([hidden]) .category-list .history-button');
+    expect(listHistory()).toBeNull(); // nothing trashed yet: no icon
     await click(root, '▸A few more');
     await click(root, '▸Receipts');
     await click(root, 'Review');
     await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(3));
     press('a');
+    press(' ');
     press('d');
     press('Enter');
     await shows(root, 'Moved 2 photos from Receipts to the trash.');
-    // On the page too: one quiet line, closed until clicked; open, it has the trashing with its Restore.
-    const trashedFold = (within: HTMLElement) => within.querySelector<HTMLElement>('.trashed-fold')!;
+    // On the page: an icon with how many trashings can be restored, its list closed until clicked.
     const pageHead = () => root.querySelector<HTMLElement>('.categories:not([hidden]) .category-head')!;
-    await vi.waitFor(() => expect(trashedFold(pageHead()).querySelector('.fold-head')!.textContent).toBe('▸Trashed from here1 trashing · 2 photos can be restored'));
-    expect(trashedFold(pageHead()).querySelector('.fold-history')).toBeNull();
-    trashedFold(pageHead()).querySelector<HTMLElement>('.fold-head')!.click();
-    await vi.waitFor(() => expect(trashedFold(pageHead()).querySelector('.fold-history')!.textContent).toMatch(/^2 photos · .+ · restore until .+Restore$/));
+    const pageHistory = () => pageHead().querySelector<HTMLElement>('.history-button');
+    const panel = (within: HTMLElement) => within.querySelector<HTMLElement>('.history-panel');
+    await vi.waitFor(() => expect(pageHistory()?.textContent).toBe('1'));
+    expect(pageHistory()!.getAttribute('aria-label')).toBe('Trashed from here');
+    expect(pageHistory()!.title).toBe('Trashed from here: 1 trashing · 2 photos can be restored');
+    expect(panel(pageHead())).toBeNull();
+    pageHistory()!.click();
+    await vi.waitFor(() => expect(panel(pageHead())!.querySelector('.fold-history')!.textContent).toMatch(/^2 photos · .+ · restore until .+Restore$/));
+    expect(panel(pageHead())!.querySelector('.history-panel-head')!.textContent).toBe('Trashed from here1 trashing · 2 photos can be restored×');
+    // Esc closes it, and then leaves the page as it is.
     press('Escape');
-    // Under the category's fold the same, closed again: it was opened on the page, not here.
-    await vi.waitFor(() => expect(trashedFold(fold(root, 'Receipts')!).querySelector('.fold-head')!.textContent).toBe('▸Trashed from here1 trashing · 2 photos can be restored'));
-    trashedFold(fold(root, 'Receipts')!).querySelector<HTMLElement>('.fold-head')!.click();
-    await vi.waitFor(() => expect(fold(root, 'Receipts')!.querySelector('.fold-history')!.textContent).toMatch(/^2 photos · .+ · restore until .+Restore$/));
-    expect(fold(root, 'Receipts')!.querySelector('.fold-head')!.textContent).toContain('1 photo · 1 protected · 2 in the trash');
-    // Recently trashed, a quiet fold first in the list, has it too, named after where it came from.
-    const recent = () => root.querySelector<HTMLElement>('.categories:not([hidden]) .category-list > .recently-trashed')!;
-    expect(recent().querySelector('.fold-head')!.textContent).toBe('▸Recently trashed1 trashing · 2 photos can be restored');
-    recent().querySelector<HTMLElement>('.fold-head')!.click();
-    await vi.waitFor(() => expect(recent().querySelector('.fold-history')!.textContent).toMatch(/^Receipts · 2 photos · .+ · restore until .+Restore$/));
-    expect(recent().querySelector('.fold-history li')!.classList.contains('muted')).toBe(false);
-    await click(fold(root, 'Receipts')!, 'Restore');
+    await vi.waitFor(() => expect(panel(pageHead())).toBeNull());
+    press('Escape');
+    press('ArrowRight'); // a later change drawn on screen means Esc was handled by then
+    await vi.waitFor(() => expect(categoryTiles(root)[0]!.classList.contains('selected')).toBe(true));
+    expect(categoryTiles(root)).toHaveLength(1);
+    // The category's fold says how many are in the trash; its trashings are on the list's history icon, named after where they came from.
+    [...root.querySelectorAll<HTMLElement>('nav.tabs button.tab')].find((b) => b.textContent!.includes('Clutter'))!.click();
+    await vi.waitFor(() => expect(fold(root, 'Receipts')!.querySelector('.fold-head')!.textContent).toContain('1 photo · 1 protected · 2 in the trash'));
+    expect(fold(root, 'Receipts')!.querySelector('.history-panel, .fold-history')).toBeNull();
+    const listPanel = () => panel(root.querySelector<HTMLElement>('.categories:not([hidden]) .category-list')!);
+    expect(listHistory()!.getAttribute('aria-label')).toBe('Recently trashed');
+    expect(listHistory()!.textContent).toBe('1');
+    expect(listPanel()).toBeNull();
+    listHistory()!.click();
+    await vi.waitFor(() => expect(listPanel()!.querySelector('.fold-history')!.textContent).toMatch(/^Receipts · 2 photos · .+ · restore until .+Restore$/));
+    expect(listPanel()!.querySelector('.fold-history li')!.classList.contains('muted')).toBe(false);
+    await click(listPanel()!, 'Restore');
     await shows(root, 'Restored:');
     await vi.waitFor(async () => expect(await decisions()).toEqual([]));
-    await vi.waitFor(() => expect(fold(root, 'Receipts')!.querySelector('.fold-history')!.textContent).toContain('undone'));
-    // A trashing that can't be restored any more is a quieter line than one with Restore.
-    expect(recent().querySelector('.fold-history li')!.classList.contains('muted')).toBe(true);
+    await vi.waitFor(() => expect(listPanel()!.querySelector('.fold-history')!.textContent).toContain('undone'));
+    // A trashing that can't be restored any more is a quieter line than one with Restore; the icon has no number then.
+    expect(listPanel()!.querySelector('.fold-history li')!.classList.contains('muted')).toBe(true);
+    expect(listHistory()!.textContent).toBe('');
     await vi.waitFor(() => expect(fold(root, 'Receipts')!.querySelector('.fold-head')!.textContent).toContain('3 photos · 1 protected'));
+    // × closes the list.
+    listPanel()!.querySelector<HTMLElement>('button[aria-label="Close Recently trashed"]')!.click();
+    await vi.waitFor(() => expect(listPanel()).toBeNull());
   });
 
   it('a keep page: nothing selected; arrows and Home/End move the selection, Shift extends it; A selects; Enter views large, Esc closes', async () => {
@@ -1546,9 +1604,11 @@ describe('the Categories tab', () => {
     await click(root, '▸People');
     await click(root, 'Review');
     await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(2));
-    await shows(root, 'Most people keep photos like these.', 'Click to select, Ctrl/Cmd-click to add or remove a photo, Shift-click to select a range.', '2 photos · 0 selected');
+    await shows(root, 'Most people keep photos like these.');
+    await pageBarShows(root, '2 photos', 0);
     const selected = () => categoryTiles(root).map((t) => t.classList.contains('selected'));
-    press(' '); // nothing to toggle, as in Search
+    press(' '); // nothing selected: says what to do
+    await shows(root, 'Select photos first, then press Space to mark them for the trash.');
     press('ArrowRight'); // nothing selected: the first press selects the first photo
     await vi.waitFor(() => expect(selected()).toEqual([true, false]));
     press('ArrowRight');
@@ -1556,23 +1616,29 @@ describe('the Categories tab', () => {
     press('Home');
     await vi.waitFor(() => expect(selected()).toEqual([true, false]));
     press('ArrowRight', window, { shiftKey: true });
-    await shows(root, '2 photos · 2 selected');
+    await pageBarShows(root, '2 photos', 2);
     press('a');
-    await shows(root, '2 photos · 0 selected');
+    await pageBarShows(root, '2 photos', 0);
     press('a');
-    await shows(root, '2 photos · 2 selected');
+    await pageBarShows(root, '2 photos', 2);
     press('End');
     await vi.waitFor(() => expect(selected()).toEqual([false, true]));
     press('Enter');
     await vi.waitFor(() => expect(root.querySelector('.viewer')).toBeTruthy());
-    expect(root.querySelector('.viewer-info')!.textContent).toContain('Selected for the trash');
+    expect(root.querySelector('.viewer-info')!.textContent).toContain('Not marked for the trash');
+    press(' '); // Space in the viewer marks the photo shown
+    await vi.waitFor(() => expect(root.querySelector('.viewer-info')!.textContent).toContain('Marked for the trash'));
     press('Escape');
     await vi.waitFor(() => expect(root.querySelector('.viewer')).toBeNull());
+    await pageBarShows(root, '2 photos', 1, 1);
     press('-');
     press('+');
     root.querySelector<HTMLElement>('.categories:not([hidden]) .category-head h2')!.click();
-    await shows(root, '2 photos · 0 selected');
+    await pageBarShows(root, '2 photos', 0, 1);
+    press('End');
+    press(' '); // unmarked again
+    await pageBarShows(root, '2 photos', 1, 0);
     press('d');
-    await shows(root, 'Select photos to trash first.');
+    await shows(root, 'Mark photos for the trash first: select them and press Space.');
   });
 });

@@ -10,6 +10,12 @@ export interface GridSelection {
   rangeStart: number | null;
 }
 
+/**
+ * How a click selects, said on hover over each photo the grid can select: not as a line at the top of the page (the
+ * user, 2026-12-07: too much going on there; the keys are on their buttons).
+ */
+export const SELECT_HELP = 'Click to select, Ctrl/Cmd-click to add or remove a photo, Shift-click to select a range';
+
 export function newSelection(): GridSelection {
   return { selected: new Set(), focus: 0, rangeStart: null };
 }

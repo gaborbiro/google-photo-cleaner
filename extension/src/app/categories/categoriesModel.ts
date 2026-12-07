@@ -405,6 +405,11 @@ interface Page {
   /** The least sure trashable photos (smallest leads), and those of them that have been on screen. */
   leastSure: Set<string>;
   seen: Set<string>;
+  /**
+   * The places in [order] the grid draws now (none: last < first). Kept so a new order (Like, a sort, a trashing)
+   * fetches the thumbnails of the photos it brings there: the grid reports only when it scrolls or resizes.
+   */
+  shown: { first: number; last: number };
   confirming: ConfirmView | null;
   trashed: { decisionId: number | null; text: string; undone: boolean } | null;
   // For the usage event when the page is left: its size as it opened, and where in the Best order each photo set
@@ -798,6 +803,7 @@ export class CategoriesModel {
       marked: new Set(),
       leastSure: new Set(),
       seen: new Set(),
+      shown: { first: 0, last: -1 },
       confirming: null,
       trashed: null,
       openedSize: 0,
@@ -893,6 +899,8 @@ export class CategoriesModel {
     page.grid.focus = Math.min(page.grid.focus, Math.max(0, page.order.length - 1));
     // A Shift range counts places in the order, which has just changed.
     page.grid.rangeStart = null;
+    // Other photos now sit where the grid draws: their thumbnails, without waiting for a scroll.
+    if (page === this.page) this.wantShown(page);
   }
 
   private emitReviewed(page: Page): void {
@@ -1015,6 +1023,13 @@ export class CategoriesModel {
   rangeShown = (first: number, last: number): void => {
     const page = this.page;
     if (!page) return;
+    page.shown = { first, last };
+    this.wantShown(page);
+  };
+
+  /** The thumbnails of the photos in [page]'s shown places, in its order as it is now. */
+  private wantShown(page: Page): void {
+    const { first, last } = page.shown;
     this.thumbs.dropWaiting();
     let seenMore = false;
     for (let i = Math.max(0, first); i <= last && i < page.order.length; i++) {
@@ -1029,7 +1044,7 @@ export class CategoriesModel {
       page.confirming = this.confirmView(page, 'trash');
       this.publish();
     }
-  };
+  }
 
   private trashable(key: string): boolean {
     const photo = this.library?.photos.get(key);

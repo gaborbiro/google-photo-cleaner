@@ -693,6 +693,28 @@ describe('order and moving around', () => {
     expect(order()).toEqual(['f-3', 'f-2', 'f-1', 'f-0']);
   });
 
+  it('a new order fetches the thumbnails of the photos it brings on screen, without waiting for a scroll', async () => {
+    const { model } = await opened();
+    model.openReview('food');
+    // The grid draws the first photo, and doesn't report again: its places haven't changed.
+    model.rangeShown(0, 0);
+    await settle();
+    expect(model.tileAt(0)).toMatchObject({ mediaKey: 'f-0', imageUrl: 'data:thumb:f-0' });
+    model.setLikeText('a big bowl');
+    model.sortLike();
+    await settle();
+    expect(model.tileAt(0)).toMatchObject({ mediaKey: 'f-3', imageUrl: 'data:thumb:f-3' });
+    model.closeLike();
+    model.setSort('oldest');
+    model.setSort('least');
+    await settle();
+    expect(model.tileAt(0)).toMatchObject({ mediaKey: 'f-3', imageUrl: 'data:thumb:f-3' });
+    model.setSort('newest');
+    await settle();
+    // Nothing outside the drawn places is fetched.
+    expect(model.tileAt(1)).toMatchObject({ mediaKey: 'f-2', imageUrl: null });
+  });
+
   it('the magnifier opens the Like box in place of the order; × closes it, emptied, back to the order before', async () => {
     const { model, view } = await opened();
     model.openReview('food');

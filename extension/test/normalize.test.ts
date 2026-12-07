@@ -388,13 +388,39 @@ describe("Google's Documents albums", () => {
     expect(page).toEqual({ albums: [{ albumKey: documentAlbumKey('shots'), kind: 14 }, { albumKey: documentAlbumKey('receipts'), kind: 5 }] });
   });
 
-  it('a library without Documents albums has none', () => {
+  it('a library without Documents albums has none: an answer without groups, or group 5 without rows', () => {
+    expect(normalizeDocumentAlbums([]).albums).toEqual([]);
     expect(normalizeDocumentAlbums([null]).albums).toEqual([]);
     expect(normalizeDocumentAlbums([null, []]).albums).toEqual([]);
     expect(normalizeDocumentAlbums([null, [[5]]]).albums).toEqual([]);
     expect(normalizeDocumentAlbums([null, [[5, null]]]).albums).toEqual([]);
-    // Another group, not asked for, is passed over.
-    expect(normalizeDocumentAlbums([null, [[6, [rawDocumentAlbum(documentAlbumKey('x'), 14)]]]]).albums).toEqual([]);
+  });
+
+  it('another group, not asked for, is passed over beside group 5', () => {
+    const shots = rawDocumentAlbum(documentAlbumKey('shots'), 14);
+    expect(normalizeDocumentAlbums([null, [[6, [rawDocumentAlbum(documentAlbumKey('x'), 14)]], [5, [shots]]]]).albums)
+      .toEqual([{ albumKey: documentAlbumKey('shots'), kind: 14 }]);
+  });
+
+  it('groups without group 5, or with it twice, are a changed answer, not an empty one', () => {
+    const shots = rawDocumentAlbum(documentAlbumKey('shots'), 14);
+    for (const payload of [
+      [null, [[6, [shots]]]], // only a group that was not asked for (this used to be read as no albums)
+      [null, [[6]]],
+      [null, [['5', [shots]]]], // the group's number in a new form
+      [null, [[null, [shots]]]],
+      [null, [[5, [shots]], [5, []]]],
+    ]) {
+      try {
+        normalizeDocumentAlbums(payload);
+      } catch (error) {
+        expect(error, JSON.stringify(payload)).toBeInstanceOf(OpFailure);
+        expect((error as OpFailure).error.kind).toBe('PROTOCOL');
+        expect((error as OpFailure).details.at).toEqual([1]);
+        continue;
+      }
+      throw new Error(`expected a PROTOCOL failure for ${JSON.stringify(payload)}`);
+    }
   });
 
   it('refuses rows of another length, keys of the wrong form and kinds that are not numbers, saying where', () => {

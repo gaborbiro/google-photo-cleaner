@@ -4,8 +4,9 @@
 // What counts is where each photo is afterwards, read back from Google's trash, not what Google
 // answered: a request can fail after doing its work, or succeed without it. A photo whose request
 // failed for a passing reason is "uncertain": the trash queue checks it again on its next pass and
-// sends it again if it isn't in the trash. While Google is limiting requests, or no Photos tab is
-// signed in to the account, the queue waits instead of trying every two seconds.
+// sends it again if it isn't in the trash, up to MAX_SENDS_PER_PHOTO times; after that it has failed,
+// saying why, instead of being sent without end. While Google is limiting requests, or no Photos tab
+// is signed in to the account, the queue waits instead of trying every two seconds.
 
 import { MAX_TRASH_BATCH, type OpError, type OpResult, type PageOp } from '../../shared/protocol';
 import { INCOMPATIBLE_TEXT, isIncompatible, logGoogleProblem } from '../shared/googleProblems';
@@ -19,12 +20,26 @@ const MAX_TRASH_PAGES = 400;
 /** How long the queue rests after Google limited requests, or when no Photos tab was signed in to the account. */
 export const REST_AFTER_RATE_LIMIT_MS = 60_000;
 export const REST_WITHOUT_PHOTOS_MS = 15_000;
+/**
+ * How many requests may leave the same photo where it was, each failing for a reason that is tried
+ * again straight away (RETRIED_AT_ONCE), before it counts as failed. Counted while this page runs (the
+ * background page, for the trash queue): a new page starts counting again.
+ */
+export const MAX_SENDS_PER_PHOTO = 5;
 
 const PASSING: ReadonlySet<OpError['kind']> = new Set(['TRANSIENT', 'RATE_LIMIT', 'NO_PHOTOS_TAB', 'SESSION', 'RPC_ERROR']);
+/**
+ * The passing failures the queue tries again on its next pass, two seconds later. The others make it
+ * rest first (Google limiting requests, no Photos tab signed in to the account) and are not counted:
+ * waiting for the user to open Google Photos is no reason to give up on a photo.
+ */
+const RETRIED_AT_ONCE: ReadonlySet<OpError['kind']> = new Set(['TRANSIENT', 'RPC_ERROR']);
 
 export class GoogleTrash implements TrashService {
   private restUntilMs = 0;
   private restReason: string | null = null;
+  /** Requests sent for a photo (by account, request and dedup key) that left it where it was. */
+  private readonly sendsLeftUnmoved = new Map<string, number>();
 
   constructor(private readonly run: RunPageOp, private readonly now: () => number = Date.now) {}
 
@@ -51,10 +66,9 @@ export class GoogleTrash implements TrashService {
       if (++pages > MAX_TRASH_PAGES) throw new Error(`The trash is longer than ${MAX_TRASH_PAGES} pages; it can't be checked`);
       const result = await this.call(account, 'listTrashPage', token ? { pageToken: token } : {});
       if (!result.ok) {
-        if (isIncompatible(result.error.kind)) {
-          this.noteProblem(result.error, 'trash: list');
-          throw new StopTrashQueue(INCOMPATIBLE_TEXT);
-        }
+        // Rests too while Google limits requests or no Photos tab is signed in, as after a trash request.
+        this.noteProblem(result.error, 'trash: list');
+        if (isIncompatible(result.error.kind)) throw new StopTrashQueue(INCOMPATIBLE_TEXT);
         throw new Error(`The trash could not be read: ${result.error.message}`);
       }
       const page = result.data as { dedupKeys: string[]; nextPageToken: string | null; accountFingerprint: string };
@@ -70,7 +84,8 @@ export class GoogleTrash implements TrashService {
     for (let i = 0; i < targets.length; i += MAX_TRASH_BATCH) {
       const keys = targets.slice(i, i + MAX_TRASH_BATCH).map((t) => t.dedupKey);
       // A request held back while resting counts as failed for a passing reason: tried again later.
-      const answer: OpResult = this.waitingReason() !== null
+      const heldBack = this.waitingReason() !== null;
+      const answer: OpResult = heldBack
         ? { ok: false, error: { kind: 'TRANSIENT', message: 'Waiting before trying again' } }
         : await this.call(account, op, { account, dedupKeys: keys });
       const problem = answer.ok ? null : answer.error;
@@ -83,21 +98,39 @@ export class GoogleTrash implements TrashService {
       } catch (error) {
         if (error instanceof StopTrashQueue) throw error;
         console.warn('Photo Cleaner: could not check the trash after a trash request', error);
+        // Where the photos are is unknown, so this send is not counted against them.
         outcomes.push(...keys.map((dedupKey) => ({ dedupKey, succeeded: false, uncertain: true, error: "Couldn't check Google Photos' trash afterwards" })));
         continue;
       }
       for (const dedupKey of keys) {
-        if (where.get(dedupKey) === wantInTrash) outcomes.push({ dedupKey, succeeded: true, error: null });
-        else outcomes.push(this.failure(dedupKey, problem, wantInTrash));
+        const tally = `${account} ${op} ${dedupKey}`; // dedup keys hold no spaces (trashOps.ts)
+        if (where.get(dedupKey) === wantInTrash) {
+          this.sendsLeftUnmoved.delete(tally);
+          outcomes.push({ dedupKey, succeeded: true, error: null });
+          continue;
+        }
+        const counted = !heldBack && problem !== null && RETRIED_AT_ONCE.has(problem.kind);
+        const sends = (this.sendsLeftUnmoved.get(tally) ?? 0) + (counted ? 1 : 0);
+        this.sendsLeftUnmoved.set(tally, sends);
+        const outcome = this.failure(dedupKey, problem, wantInTrash, sends);
+        if (!outcome.uncertain) this.sendsLeftUnmoved.delete(tally);
+        outcomes.push(outcome);
       }
     }
     return outcomes;
   }
 
-  private failure(dedupKey: string, problem: OpError | null, wantInTrash: boolean): TrashOutcome {
-    if (problem && PASSING.has(problem.kind)) return { dedupKey, succeeded: false, uncertain: true, error: problem.message };
-    if (problem && isIncompatible(problem.kind)) return { dedupKey, succeeded: false, error: INCOMPATIBLE_TEXT };
-    return { dedupKey, succeeded: false, error: wantInTrash ? 'Google Photos accepted the request, but the photo is not in its trash' : 'Google Photos accepted the request, but the photo is still in its trash' };
+  /**
+   * A photo the request left where it was, after [sends] counted such requests: for a passing reason,
+   * tried again later until MAX_SENDS_PER_PHOTO; otherwise, or after that, failed, saying why. (A
+   * changed answer from Google never gets here: it stops the queue first.)
+   */
+  private failure(dedupKey: string, problem: OpError | null, wantInTrash: boolean, sends: number): TrashOutcome {
+    const where = wantInTrash ? "the photo is not in Google Photos' trash" : "the photo is still in Google Photos' trash";
+    if (problem === null) return { dedupKey, succeeded: false, error: `Google Photos accepted the request, but ${where}` };
+    if (!PASSING.has(problem.kind)) return { dedupKey, succeeded: false, error: `${problem.message}; ${where}` };
+    if (sends < MAX_SENDS_PER_PHOTO) return { dedupKey, succeeded: false, uncertain: true, error: problem.message };
+    return { dedupKey, succeeded: false, error: `Tried ${sends} times, but ${where} (last problem: ${problem.message})` };
   }
 
   private noteProblem(problem: OpError, where: string): void {

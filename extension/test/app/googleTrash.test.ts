@@ -4,7 +4,7 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it, vi } from 'vitest';
-import { GoogleTrash, REST_AFTER_RATE_LIMIT_MS } from '../../src/app/duplicates/googleTrash';
+import { GoogleTrash, MAX_SENDS_PER_PHOTO, REST_AFTER_RATE_LIMIT_MS } from '../../src/app/duplicates/googleTrash';
 import { IndexedDbReviewStore } from '../../src/app/duplicates/reviewStore';
 import { processTrashQueue, readTrashQueueStatus, type TrashQueueDeps } from '../../src/app/duplicates/trash';
 import { INCOMPATIBLE_TEXT } from '../../src/app/shared/googleProblems';
@@ -63,6 +63,72 @@ describe('the real trash', () => {
     now += REST_AFTER_RATE_LIMIT_MS;
     expect(trash.waitingReason()).toBeNull();
   });
+
+  it('rests too when Google limits the reading of its trash, or no Photos tab is signed in to read it', async () => {
+    let now = 0;
+    for (const [kind, reason] of [['RATE_LIMIT', /limiting requests/], ['NO_PHOTOS_TAB', /open Google Photos/], ['SESSION', /open Google Photos/]] as const) {
+      const trash = new GoogleTrash(async () => ({ ok: false, error: { kind, message: 'refused' } }), () => now);
+      await expect(trash.inTrash('acc', [fakeDedupKey(1)])).rejects.toThrow('The trash could not be read: refused');
+      expect(trash.waitingReason(), kind).toMatch(reason);
+      now += REST_AFTER_RATE_LIMIT_MS;
+    }
+  });
+
+  it('Google answering yes while the photo stays where it was is a failure at once, saying so', async () => {
+    const google = new FakeGoogle();
+    const trash = new GoogleTrash(async (account, op, params) => (op === 'listTrashPage' ? google.run(account, op, params) : { ok: true, data: { sent: 1 } }));
+    expect(await trash.moveToTrash('acc', [target(1)])).toEqual([{ dedupKey: fakeDedupKey(1), succeeded: false, error: "Google Photos accepted the request, but the photo is not in Google Photos' trash" }]);
+    google.trash.add(fakeDedupKey(2));
+    expect(await trash.restore('acc', [target(2)])).toEqual([{ dedupKey: fakeDedupKey(2), succeeded: false, error: "Google Photos accepted the request, but the photo is still in Google Photos' trash" }]);
+  });
+
+  it(`a photo Google keeps failing to move is sent ${MAX_SENDS_PER_PHOTO} times, then has failed, saying why`, async () => {
+    const google = new FakeGoogle();
+    const trash = new GoogleTrash(google.run);
+    for (let send = 1; send < MAX_SENDS_PER_PHOTO; send++) {
+      google.fail = { error: { kind: send % 2 === 0 ? 'RPC_ERROR' : 'TRANSIENT', message: 'connection reset' }, workDone: false };
+      expect(await trash.moveToTrash('acc', [target(1)]), `send ${send}`).toMatchObject([{ succeeded: false, uncertain: true }]);
+    }
+    google.fail = { error: { kind: 'TRANSIENT', message: 'connection reset' }, workDone: false };
+    expect(await trash.moveToTrash('acc', [target(1)])).toEqual([{
+      dedupKey: fakeDedupKey(1),
+      succeeded: false,
+      error: `Tried ${MAX_SENDS_PER_PHOTO} times, but the photo is not in Google Photos' trash (last problem: connection reset)`,
+    }]);
+    expect(google.changes()).toHaveLength(MAX_SENDS_PER_PHOTO);
+  });
+
+  it('only failures tried again at once count: not resting, waiting for Google Photos, or an unreadable trash; a success starts again', async () => {
+    let now = 0;
+    const google = new FakeGoogle();
+    const trash = new GoogleTrash(google.run, () => now);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const sendFailing = async (kind: 'TRANSIENT' | 'RATE_LIMIT' | 'NO_PHOTOS_TAB' | 'SESSION', key = 1) => {
+      now += REST_AFTER_RATE_LIMIT_MS; // past any rest
+      google.fail = { error: { kind, message: kind }, workDone: false };
+      return (await trash.moveToTrash('acc', [target(key)]))[0]!;
+    };
+    for (let i = 0; i < MAX_SENDS_PER_PHOTO - 1; i++) expect((await sendFailing('TRANSIENT')).uncertain).toBe(true);
+    for (const kind of ['RATE_LIMIT', 'NO_PHOTOS_TAB', 'SESSION'] as const) expect((await sendFailing(kind)).uncertain, kind).toBe(true);
+    // Held back while resting: nothing was sent, nothing is counted.
+    google.fail = { error: { kind: 'RATE_LIMIT', message: 'HTTP 429' }, workDone: false };
+    await trash.moveToTrash('acc', [target(2)]);
+    expect(await trash.moveToTrash('acc', [target(1)])).toMatchObject([{ uncertain: true, error: 'Waiting before trying again' }]);
+    // The trash could not be read afterwards: where the photo is is unknown, so not counted either.
+    now += REST_AFTER_RATE_LIMIT_MS;
+    google.unreadable = true;
+    google.fail = { error: { kind: 'TRANSIENT', message: 'connection reset' }, workDone: false };
+    expect(await trash.moveToTrash('acc', [target(1)])).toMatchObject([{ uncertain: true }]);
+    google.unreadable = false;
+    // Another photo's count is its own; a photo that reached the trash starts again.
+    expect((await sendFailing('TRANSIENT', 3)).uncertain).toBe(true);
+    expect(await trash.moveToTrash('acc', [target(3)])).toMatchObject([{ succeeded: true }]);
+    google.trash.delete(fakeDedupKey(3));
+    for (let i = 0; i < MAX_SENDS_PER_PHOTO - 1; i++) expect((await sendFailing('TRANSIENT', 3)).uncertain).toBe(true);
+    // Photo 1's last counted send.
+    expect(await sendFailing('TRANSIENT')).toMatchObject({ succeeded: false, error: expect.stringMatching(/^Tried 5 times/) });
+    warn.mockRestore();
+  });
 });
 
 describe('the trash queue with the real trash', () => {
@@ -89,6 +155,24 @@ describe('the trash queue with the real trash', () => {
     await processTrashQueue(deps); // sent
     expect(await review.jobs('account-a', ['COMPLETED'])).toHaveLength(1);
     expect(google.trash.has(fakeDedupKey(1))).toBe(true);
+  });
+
+  it(`a photo Google keeps refusing is not sent without end: after ${MAX_SENDS_PER_PHOTO} tries it has failed, saying why`, async () => {
+    const { review, google, deps } = await setup();
+    deps.trash = new GoogleTrash(async (account, op, params) => {
+      if (op === 'moveToTrash') google.fail = { error: { kind: 'RPC_ERROR', message: 'RPC XwAOJf returned error code 9', rpcCode: 9 }, workDone: false };
+      return google.run(account, op, params);
+    });
+    await review.recordDecision('account-a', 'g1', 'APPROVED', [target(1)], ['lib-0', 'lib-1'], NOW);
+    for (let pass = 0; pass < MAX_SENDS_PER_PHOTO * 3; pass++) await processTrashQueue(deps);
+    expect(google.changes()).toEqual(Array.from({ length: MAX_SENDS_PER_PHOTO }, () => `moveToTrash: ${fakeDedupKey(1)}`));
+    expect(await review.jobs('account-a', ['FAILED'])).toMatchObject([{
+      mediaKey: 'lib-1',
+      attempts: MAX_SENDS_PER_PHOTO,
+      lastError: `Tried ${MAX_SENDS_PER_PHOTO} times, but the photo is not in Google Photos' trash (last problem: RPC XwAOJf returned error code 9)`,
+    }]);
+    expect((await readTrashQueueStatus(deps)).counts).toEqual({ FAILED: 1 });
+    expect(await review.trashWorkAccounts()).toEqual([]);
   });
 
   it('a changed trash-list answer stops the account instead of being retried', async () => {

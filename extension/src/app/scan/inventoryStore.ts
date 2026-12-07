@@ -55,6 +55,15 @@ export class IndexedDbInventoryStore {
     return runs.reduce<ScanRun | null>((latest, run) => (latest === null || run.id > latest.id ? run : latest), null);
   }
 
+  /** The newest completed run of [account] other than [runId]: the full read before it, kept until [runId] completes. */
+  async previousCompletedRun(account: string, runId: number): Promise<ScanRun | null> {
+    const tx = await this.tx([STORES.runs], 'readonly');
+    const runs = await request(tx.objectStore(STORES.runs).index('account').getAll(account) as IDBRequest<ScanRun[]>);
+    return runs
+      .filter((run) => run.id !== runId && run.status === 'COMPLETED')
+      .reduce<ScanRun | null>((latest, run) => (latest === null || run.id > latest.id ? run : latest), null);
+  }
+
   async createRun(account: string, startedAtMs: number): Promise<ScanRun> {
     const tx = await this.tx([STORES.runs], 'readwrite');
     const draft = { accountFingerprint: account, startedAtMs, finishedAtMs: null, status: 'RUNNING' as RunStatus, statusReason: null };

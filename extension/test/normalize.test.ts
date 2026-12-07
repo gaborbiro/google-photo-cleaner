@@ -274,6 +274,14 @@ describe('the album list', () => {
     expect(page.nextPageToken).toBe(marker());
   });
 
+  it('reads when the album last changed where GPTK does, and null when Google sends no such time', () => {
+    const modified = (times: unknown) => normalizeAlbumsPage(albumsPayload([rawAlbum({ times })], null)).albums[0].modifiedAt;
+    expect(normalizeAlbumsPage(albumsPayload([rawAlbum()], null)).albums[0].modifiedAt).toBe(1_650_000_000_000);
+    expect(modified([1, 2, null, null, 3])).toBeNull();
+    expect(modified([1, 2, null, null, 3, null, null, null, null, '1650000000000'])).toBeNull();
+    expect(modified(null)).toBeNull();
+  });
+
   it('the last page is [albums], or null where the marker belongs; anything else there is refused', () => {
     expect(normalizeAlbumsPage(albumsPayload([rawAlbum()], null)).nextPageToken).toBeNull();
     for (const value of [...NOT_MARKERS.filter((v) => v !== null), '']) protocolFailure(() => normalizeAlbumsPage([[rawAlbum()], value]));

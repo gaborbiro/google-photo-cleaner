@@ -150,6 +150,38 @@ describe('the recent runs in the diagnostics text', () => {
     expect(text).toContain('   Time: AI 46 min 50 s (fingerprints 46 min 40 s · faces 21 min 40 s, side by side) · waiting for previews 1 min 0 s · ');
   });
 
+  it('a finished library read says what a quick refresh would have skipped and missed', () => {
+    const start = new Date(2026, 11, 7, 9, 0, 0).getTime();
+    const run = (refreshAudit: NonNullable<Extract<RunEntry['stats'], { stage: 'library read' }>['refreshAudit']>): RunEntry => ({
+      type: 'run', runKey: 'library-scan:acc1@4', version: '0.6.9', startedAtMs: start, atMs: start + 600_000, outcome: 'completed',
+      stats: { stage: 'library read', listings: {}, refreshAudit },
+    });
+    const text = (r: RunEntry) => diagnosticsText({ version: '0.6.9', nowMs: NOW, scan: null, analysis: null, problems: [], runs: [r], report: null, usageAnswer: 'unknown', usageConfigured: true });
+    expect(text(run({
+      kind: 'compared',
+      audit: {
+        sincePreviousMs: 26 * 3_600_000,
+        albums: {
+          now: 120, added: 1, removed: 0, compared: 118, photosAdded: 3, onlyPhotosRemoved: 1, noModifiedTime: 0, addedButSameCount: 1, addedButSameModifiedTime: 0,
+          wouldSkip: 113, missedByQuickRefresh: 0, photosMissed: 0, readForNothing: 1, pages: 900, pagesSkipped: 850,
+        },
+        library: { now: 48_000, added: 40, removed: 2, addedBeyondKnown: 5, pages: 96, pagesToFirstKnown: 1, favouriteChanged: 1, archiveChanged: 0 },
+        favourites: { added: 1, removed: 0 },
+        archive: { added: 0, removed: 0 },
+      },
+    }))).toContain([
+      '   No requests yet',
+      '   Quick refresh check, against the full read 26 h 0 min before:',
+      '     Albums: 120 (1 new, 0 gone) · 118 compared · 3 with photos added, 1 with only photos removed · 0 without a modified time',
+      '     Would skip 113 albums (850 of 900 album pages) · MISSED 0 albums with 0 photos added (must be 0) · read for nothing 1',
+      '     Photos added to albums whose count stayed the same: 1 albums · whose modified time stayed the same: 0 albums',
+      '     Library: 48,000 photos (40 new, 2 gone) · 5 new ones taken before the newest known photo · 1 of 96 pages to the first known photo · favourite flag changed on 1, archive flag on 0',
+      '     Favourites: 1 added, 0 removed · Archive: 0 added, 0 removed',
+    ].join('\n'));
+    expect(text(run({ kind: 'no earlier read' }))).toContain('   Quick refresh check: no earlier full read to compare with');
+    expect(text(run({ kind: 'failed', reason: 'Out of memory' }))).toContain('   Quick refresh check failed: Out of memory');
+  });
+
   it('writes spans of time plainly', () => {
     expect([0, 450, 8_100, 42_000, 242_000, 5_400_000].map(spanText)).toEqual(['0 s', '0.5 s', '8.1 s', '42 s', '4 min 2 s', '1 h 30 min']);
   });

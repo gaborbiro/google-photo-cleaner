@@ -3,6 +3,8 @@
 // the background page keeps them in the problem log (problemLog.ts), so that Copy diagnostics can
 // show why a run was slow, also after it ended. Counts and times only, never photo data.
 
+import type { RefreshAudit } from '../scan/refreshAudit';
+
 /** One listing's requests during a library read ("library", "album contents"…). */
 export interface ListingStats {
   /** Requests that came back with a page. */
@@ -18,9 +20,17 @@ export interface ListingStats {
   waitedMs: number;
 }
 
+/** What the quick-refresh check (scan/refreshAudit.ts) found when a full read finished. */
+export type RefreshAuditOutcome =
+  | { kind: 'compared'; audit: RefreshAudit }
+  | { kind: 'no earlier read' }
+  | { kind: 'failed'; reason: string };
+
 export interface ScanRunStats {
   stage: 'library read';
   listings: Record<string, ListingStats>;
+  /** Set once the read finished (2026-12-07; absent in stats saved before). */
+  refreshAudit?: RefreshAuditOutcome;
 }
 
 export interface AnalysisRunStats {
@@ -90,6 +100,10 @@ export class ScanStats {
 
   waited(label: string, ms: number): void {
     this.listing(label).waitedMs += ms;
+  }
+
+  audited(outcome: RefreshAuditOutcome): void {
+    this.stats.refreshAudit = outcome;
   }
 }
 

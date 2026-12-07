@@ -9,6 +9,7 @@ import { durationBucket } from '../shared/usage';
 import type { AlbumStatus, ScanPhase, ScanRun } from './model';
 import { INCOMPATIBLE_TEXT, logGoogleProblem, refusedText, type GoogleProblem } from '../shared/googleProblems';
 import { ScanStats } from '../shared/runStats';
+import { auditRefresh } from './refreshAudit';
 import { SCREENSHOTS_DOCUMENT_KIND, SourceError, waitingForPhotosText, waitsForPhotos, type PhotosSource } from './source';
 
 export interface ScanPolicy {
@@ -158,6 +159,8 @@ class ScanSession {
       this.phase = null;
       this.notice = null;
       await store.updateRunStatus(this.run.id, 'COMPLETED', null, this.now());
+      // Before the previous read is dropped: what a quick refresh would have done (spike, refreshAudit.ts).
+      await this.auditRefresh();
       await store.deleteOtherRuns(account, this.run.id);
       await this.emitProgress();
       emitUsage({ name: 'scan_finished', params: { duration_bucket: durationBucket(this.now() - this.run.startedAtMs) } }, `scan:${this.run.id}:finished`);
@@ -175,6 +178,26 @@ class ScanSession {
         return e.outcome === 'paused' ? { kind: 'paused', reason: e.message, untilPhotosOpen: waitsForPhotos(e.cause) } : { kind: 'failed', reason: e.message };
       }
       throw e;
+    }
+  }
+
+  /**
+   * Compares this finished read with the previous one and keeps the outcome in the run's numbers. A
+   * spike that changes nothing: if it fails, the scan still completes, and the failure is logged and
+   * shows in Copy diagnostics.
+   */
+  private async auditRefresh(): Promise<void> {
+    const { store, account } = this.deps;
+    try {
+      const previous = await store.previousCompletedRun(account, this.run.id);
+      if (previous === null) {
+        this.stats.audited({ kind: 'no earlier read' });
+        return;
+      }
+      this.stats.audited({ kind: 'compared', audit: auditRefresh(await store.snapshot(previous.id), await store.snapshot(this.run.id)) });
+    } catch (error) {
+      console.warn('Photo Cleaner: the quick-refresh check failed', error);
+      this.stats.audited({ kind: 'failed', reason: error instanceof Error ? error.message : String(error) });
     }
   }
 

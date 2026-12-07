@@ -98,6 +98,8 @@ export interface RawAlbumOptions {
   shared?: boolean | null;
   authKey?: string;
   ownerActorId?: string;
+  /** The list of times at [2] (its [9] is when the album last changed); the default has all of them. */
+  times?: unknown;
 }
 
 /** An album list row: 9 fields for a regular album, 12 for a newer shared one (kind 4). */
@@ -107,7 +109,7 @@ export function rawAlbum(o: RawAlbumOptions = {}): unknown[] {
     '72930366': [
       kind,
       o.title ?? 'Synthetic album',
-      [1_500_000_000_000, 1_600_000_000_000, null, null, 1_600_000_000_000, [1_500_000_000_000, 3_600_000], [1_600_000_000_000, 3_600_000], null, null, 1_650_000_000_000],
+      'times' in o ? o.times : [1_500_000_000_000, 1_600_000_000_000, null, null, 1_600_000_000_000, [1_500_000_000_000, 3_600_000], [1_600_000_000_000, 3_600_000], null, null, 1_650_000_000_000],
       o.count === undefined ? 12 : o.count,
       o.shared === undefined ? null : o.shared,
       o.authKey ?? null,

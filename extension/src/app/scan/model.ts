@@ -66,6 +66,12 @@ export interface AlbumRecord {
   isShared: boolean | null;
   kindCode: number | null;
   reportedItemCount: number | null;
+  /**
+   * When Google says the album last changed (page/normalize.ts AlbumDto); null when it sent none, absent in
+   * albums saved before it was read. The shared rules don't read it: only the quick-refresh check does
+   * (refreshAudit.ts).
+   */
+  modifiedAt?: number | null;
   authKey: string | null;
 }
 

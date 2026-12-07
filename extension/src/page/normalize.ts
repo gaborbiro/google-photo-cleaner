@@ -55,6 +55,11 @@ export interface AlbumDto {
   title: string | null;
   ownerActorId: string | null;
   reportedItemCount: number | null;
+  /**
+   * When Google says the album last changed, as it sends it (where GPTK reads modifiedTimestamp); null when
+   * it sends none. Only compared with the same album's at the previous scan (scan/refreshAudit.ts).
+   */
+  modifiedAt: number | null;
   isShared: boolean | null;
   kindCode: number | null;
   authKey: string | null;
@@ -375,6 +380,7 @@ export function normalizeAlbumsPage(payload: unknown): AlbumsPageDto {
         title: stringOrNull(meta[1]),
         ownerActorId: stringOrNull(album.ownerActorId),
         reportedItemCount: within([...metaPath, 3], () => count(meta[3], 'Album item count')),
+        modifiedAt: within([...metaPath, 2, 9], () => (Array.isArray(meta[2]) ? numberOrNull(meta[2][9]) : null)),
         isShared: booleanOrNull(meta[4]),
         kindCode: numberOrNull(meta[0]),
         authKey: stringOrNull(meta[5]),

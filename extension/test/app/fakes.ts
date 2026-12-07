@@ -8,6 +8,7 @@ import { IndexedDbInventoryStore } from '../../src/app/scan/inventoryStore';
 import type { AlbumRecord, EntryRef, InventoryItem } from '../../src/app/scan/model';
 import { classify, type Classification } from '../../src/app/scan/report';
 import { ALL_PROTECTED } from '../../src/app/shared/preferences';
+import type { ScanStats } from '../../src/app/shared/runStats';
 import { runScan, type ScanOutcome, type ScanPolicy, type ScanProgress } from '../../src/app/scan/session';
 import { SCREENSHOTS_DOCUMENT_KIND, SourceError, type Page, type PhotosSource } from '../../src/app/scan/source';
 import type { OpError, OpResult, PageOp } from '../../src/shared/protocol';
@@ -43,7 +44,7 @@ export interface FakeAlbum {
 }
 
 /** Album entries use album-scoped media keys but the item's dedup key, as Google does. */
-export function fakeAlbum(key: string, memberIndexes: number[], opts: { reportedCount?: number | null; shared?: boolean } = {}): FakeAlbum {
+export function fakeAlbum(key: string, memberIndexes: number[], opts: { reportedCount?: number | null; shared?: boolean; modifiedAt?: number | null } = {}): FakeAlbum {
   return {
     album: {
       albumKey: key,
@@ -52,6 +53,7 @@ export function fakeAlbum(key: string, memberIndexes: number[], opts: { reported
       isShared: opts.shared ?? null,
       kindCode: opts.shared ? 4 : 1,
       reportedItemCount: 'reportedCount' in opts ? opts.reportedCount! : memberIndexes.length,
+      modifiedAt: 'modifiedAt' in opts ? opts.modifiedAt! : 1_000,
       authKey: null,
     },
     members: memberIndexes.map((i) => ({ mediaKey: `${key}-entry-${i}`, dedupKey: fakeDedupKey(i) })),
@@ -195,15 +197,16 @@ export function newStore(): IndexedDbInventoryStore {
 export async function scan(
   source: FakePhotos,
   store: IndexedDbInventoryStore,
-  opts: { shouldStop?: () => Promise<boolean>; account?: string } = {},
+  opts: { shouldStop?: () => Promise<boolean>; account?: string; stats?: ScanStats; nowMs?: number } = {},
 ): Promise<{ outcome: ScanOutcome; progress: ScanProgress[] }> {
   const progress: ScanProgress[] = [];
   const outcome = await runScan({
     account: opts.account ?? 'account-a',
     source,
     store,
+    stats: opts.stats,
     policy: TEST_POLICY,
-    now: () => NOW,
+    now: () => opts.nowMs ?? NOW,
     sleep: async () => {},
     shouldStop: opts.shouldStop ?? (async () => false),
     onProgress: async (p) => void progress.push(p),

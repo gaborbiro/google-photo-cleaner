@@ -179,6 +179,7 @@ export class OpPhotosSource implements PhotosSource, AnalysisSource {
         isShared: a.isShared,
         kindCode: a.kindCode,
         reportedItemCount: a.reportedItemCount,
+        modifiedAt: a.modifiedAt,
         authKey: a.authKey,
       })),
       nextPageToken: dto.nextPageToken,

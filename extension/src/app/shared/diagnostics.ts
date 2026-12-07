@@ -6,7 +6,7 @@ import type { ReportView } from '../scan/report';
 import { n } from './format';
 import type { AnalysisJob, ScanJob } from './job';
 import { MAX_PROBLEMS, MAX_RUNS, PROBLEM_MAX_AGE_MS, type ProblemEntry, type RunEntry } from './problemLog';
-import type { AnalysisRunStats, ListingStats, ScanRunStats } from './runStats';
+import type { AnalysisRunStats, ListingStats, RefreshAuditOutcome, ScanRunStats } from './runStats';
 import type { UsageAnswer } from './usage';
 
 export interface DiagnosticsInput {
@@ -110,7 +110,25 @@ function listingLine(label: string, l: ListingStats): string {
 
 function scanRunLines(s: ScanRunStats): string[] {
   const listings = Object.entries(s.listings);
-  return listings.length === 0 ? ['   No requests yet'] : listings.map(([label, l]) => listingLine(label, l));
+  return [
+    ...(listings.length === 0 ? ['   No requests yet'] : listings.map(([label, l]) => listingLine(label, l))),
+    ...(s.refreshAudit === undefined ? [] : refreshAuditLines(s.refreshAudit)),
+  ];
+}
+
+/** The quick-refresh check (scan/refreshAudit.ts): what a quick refresh would have skipped, and missed. */
+function refreshAuditLines(outcome: RefreshAuditOutcome): string[] {
+  if (outcome.kind === 'no earlier read') return ['   Quick refresh check: no earlier full read to compare with'];
+  if (outcome.kind === 'failed') return [`   Quick refresh check failed: ${outcome.reason}`];
+  const { sincePreviousMs, albums: a, library: l, favourites: f, archive: r } = outcome.audit;
+  return [
+    `   Quick refresh check, against the full read ${spanText(sincePreviousMs)} before:`,
+    `     Albums: ${n(a.now)} (${n(a.added)} new, ${n(a.removed)} gone) · ${n(a.compared)} compared · ${n(a.photosAdded)} with photos added, ${n(a.onlyPhotosRemoved)} with only photos removed · ${n(a.noModifiedTime)} without a modified time`,
+    `     Would skip ${n(a.wouldSkip)} albums (${n(a.pagesSkipped)} of ${n(a.pages)} album pages) · MISSED ${n(a.missedByQuickRefresh)} albums with ${n(a.photosMissed)} photos added (must be 0) · read for nothing ${n(a.readForNothing)}`,
+    `     Photos added to albums whose count stayed the same: ${n(a.addedButSameCount)} albums · whose modified time stayed the same: ${n(a.addedButSameModifiedTime)} albums`,
+    `     Library: ${n(l.now)} photos (${n(l.added)} new, ${n(l.removed)} gone) · ${n(l.addedBeyondKnown)} new ones taken before the newest known photo · ${n(l.pagesToFirstKnown)} of ${n(l.pages)} pages to the first known photo · favourite flag changed on ${n(l.favouriteChanged)}, archive flag on ${n(l.archiveChanged)}`,
+    `     Favourites: ${n(f.added)} added, ${n(f.removed)} removed · Archive: ${n(r.added)} added, ${n(r.removed)} removed`,
+  ];
 }
 
 const onOff = (value: boolean | null) => (value === null ? '?' : value ? 'on' : 'off');

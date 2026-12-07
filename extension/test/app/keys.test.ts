@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { categoryListKey, categoryReviewKey, gridKey, HELD_STEP_MS, HeldArrow, HOLD_DELAY_MS, repeatsWhenHeld, searchKey, searchViewerKey, viewerKey, type KeyPress } from '../../src/app/duplicates/keys';
+import { categoryListKey, categoryReviewKey } from '../../src/app/categories/keys';
+import { gridKey } from '../../src/app/duplicates/keys';
+import { searchKey } from '../../src/app/search/keys';
+import { HELD_STEP_MS, HeldArrow, HOLD_DELAY_MS, repeatsWhenHeld, viewerKey, viewerKeyWithHide, type KeyPress } from '../../src/app/shared/keys';
 
 const press = (key: string, opts: Partial<KeyPress> = {}): KeyPress => ({ key, repeat: false, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, inTextField: false, ...opts });
 
@@ -100,7 +103,7 @@ describe('Duplicates keys', () => {
   });
 
   it('H hides Search results once, except while typing or using a browser shortcut; Delete does nothing', () => {
-    for (const map of [searchKey, searchViewerKey]) {
+    for (const map of [searchKey, viewerKeyWithHide]) {
       expect(map(press('h'))).toEqual({ kind: 'act', action: 'hide' });
       expect(map(press('H'))).toEqual({ kind: 'act', action: 'hide' });
       expect(map(press('h', { repeat: true }))).toEqual({ kind: 'swallow' });

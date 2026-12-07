@@ -3,12 +3,15 @@
 
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
-import { categoryListKey, categoryReviewKey, searchViewerKey } from '../duplicates/keys';
-import { DOESNT_BELONG, SORTS, type CategoriesModel, type FoldView, type HistoryView, type PageTabView, type PreviewTile, type ReviewPageView } from '../categories/categoriesModel';
+import { DOESNT_BELONG, type CategoriesModel, type FoldView, type PageTabView, type PreviewTile, type ReviewPageView, type SectionView } from '../categories/categoriesModel';
+import type { HistoryView } from '../categories/history';
+import { categoryListKey, categoryReviewKey } from '../categories/keys';
+import { clickClearsSelection } from '../shared/gridSelection';
+import { viewerKeyWithHide } from '../shared/keys';
 import { ProtectionLine } from '../ui/JobCard';
 import { ScrollFrame, type FramePlace } from '../ui/scrollFrames';
 import { VirtualGrid } from '../ui/VirtualGrid';
-import { enter, MarkBox, SizeButtons, tileSizeStyle, Toast, usePinnedHeight, useWorkbenchKeys, Viewer, type Motion } from '../ui/Workbench';
+import { BlockedBanner, Confirm, enter, ExpandButton, MarkBox, OrderButtons, SizeButtons, Thumb, TileCaption, tileSizeStyle, Toast, usePinnedHeight, useWorkbenchKeys, Viewer, type Motion } from '../ui/Workbench';
 
 /** A magnifier, for the Like box (Tabler's "search" icon, MIT). */
 function SearchIcon() {
@@ -44,9 +47,9 @@ function PreviewRow({ label, tiles }: { label: string; tiles: PreviewTile[] }) {
       <span className="muted small">{label}</span>
       <div className="fold-photos">
         {tiles.map((t) => (
-          <div key={t.mediaKey} className={`fold-photo${t.setAside ? ' set-aside' : ''}${t.status !== 'trashable' ? ' protected' : ''}`} title={t.title}>
-            {t.imageUrl ? <img src={t.imageUrl} alt="" draggable={false} /> : <span className="muted small">{t.error ?? '…'}</span>}
-            {t.status === 'protected' && <LockIcon />}
+          <div key={t.mediaKey} className={t.className} title={t.title}>
+            <Thumb imageUrl={t.imageUrl} error={t.error} />
+            {t.locked && <LockIcon />}
             {t.note && <span className="tile-note">{t.note}</span>}
           </div>
         ))}
@@ -72,7 +75,7 @@ function HistoryIcon() {
 function HistoryButton({ history, model }: { history: HistoryView | null; model: CategoriesModel }) {
   if (!history) return null;
   return (
-    <button className={history.open ? 'history-button open' : 'history-button'} tabIndex={-1} aria-expanded={history.open} aria-label={history.title} title={history.tooltip} onClick={() => model.toggleHistory(history.id)}>
+    <button className={history.buttonClassName} tabIndex={-1} aria-expanded={history.open} aria-label={history.title} title={history.tooltip} onClick={() => model.toggleHistory(history.id)}>
       <HistoryIcon />
       {history.badge && <span className="history-badge">{history.badge}</span>}
     </button>
@@ -104,7 +107,7 @@ function HistoryPanel({ history, model }: { history: HistoryView | null; model: 
 
 function Fold({ fold, model, onReview }: { fold: FoldView; model: CategoriesModel; onReview: (id: string) => void }) {
   return (
-    <section className={`fold${fold.open ? ' open' : ''}${fold.focused ? ' focused' : ''}`}>
+    <section className={fold.className}>
       <button className="fold-head" tabIndex={-1} aria-expanded={fold.open} onClick={() => model.toggleFold(fold.id)}>
         <span className="fold-arrow" aria-hidden="true">{fold.open ? '▾' : '▸'}</span>
         <strong>{fold.name}</strong>
@@ -118,6 +121,18 @@ function Fold({ fold, model, onReview }: { fold: FoldView; model: CategoriesMode
           {fold.canReview && <button tabIndex={-1} className="primary" onClick={() => onReview(fold.id)}>Review</button>}
         </div>
       )}
+    </section>
+  );
+}
+
+/** "Probably clutter", or the other categories, with their folds. */
+function Section({ section, model, onReview }: { section: SectionView | null; model: CategoriesModel; onReview: (id: string) => void }) {
+  if (!section) return null;
+  return (
+    <section className="category-section">
+      <h2>{section.title}</h2>
+      <p className="muted">{section.intro}</p>
+      {section.folds.map((f) => <Fold key={f.id} fold={f} model={model} onReview={onReview} />)}
     </section>
   );
 }
@@ -140,7 +155,7 @@ function ReviewPage({ page, model, active, protectionText, openSettings, tilePx,
   }, [page.likeOpen]);
   return (
     <div className="category-page" onClick={(e) => {
-      if (!(e.target as HTMLElement).closest('.search-tile-image, button, a, input, select, textarea, .confirm')) model.clearSelection();
+      if (clickClearsSelection(e.target as Element)) model.clearSelection();
     }}>
       {/* What the page is, with the history icon at the top right; then, on one line, what the grid leaves out. */}
       <section className="collapsing category-head">
@@ -184,25 +199,17 @@ function ReviewPage({ page, model, active, protectionText, openSettings, tilePx,
                 <button type="button" tabIndex={-1} className="like-close" title="Close: back to the order before" aria-label="Close the Like box" onClick={() => model.closeLike()}>×</button>
               </form>
             ) : (
-              <span className="segmented" role="group" aria-label="Order">
-                {SORTS.map((s) => (
-                  <button key={s.id} tabIndex={-1} className={s.id === page.sort ? 'selected' : ''} aria-pressed={s.id === page.sort} onClick={() => model.setSort(s.id)}>{s.label}</button>
-                ))}
+              <OrderButtons options={page.sortButtons} onSort={(id) => model.setSort(id)}>
                 <button tabIndex={-1} className="like-open" title="Photos most like a few words first" aria-label="Sort by words" onClick={() => model.openLike()}><SearchIcon /></button>
-              </span>
+              </OrderButtons>
             )}
             <SizeButtons canShrink={canShrink} canGrow={canGrow} onResize={(d) => model.resize(d)} />
           </div>
         </div>
         {page.confirm && (
-          <div className={page.confirm.kind === 'setAside' ? 'confirm confirm-hide' : 'confirm'} role="alertdialog" aria-label={page.confirm.title}>
-            {page.confirm.lines.map((line) => <strong key={line}>{line}</strong>)}
-            <div className="buttons">
-              {page.confirm.leastSureUnseen && <button className="primary" onClick={() => model.showLeastSure()}>Show them</button>}
-              <button className={page.confirm.kind === 'setAside' ? 'primary' : 'danger'} onClick={() => model.enter()}><kbd>Enter</kbd> · {page.confirm.buttonText}</button>
-              <button onClick={() => model.cancel()}><kbd>Esc</kbd> · Cancel</button>
-            </div>
-          </div>
+          <Confirm confirm={page.confirm} onEnter={() => model.enter()} onCancel={() => model.cancel()}>
+            {page.confirm.leastSureUnseen && <button className="primary" onClick={() => model.showLeastSure()}>Show them</button>}
+          </Confirm>
         )}
         {page.trashed && (
           <div className="banner tone-positive" role="status">
@@ -214,24 +221,23 @@ function ReviewPage({ page, model, active, protectionText, openSettings, tilePx,
       <VirtualGrid
         count={page.count}
         tilePx={tilePx}
-        focusIndex={page.count > 0 ? page.focusIndex : null}
+        focusIndex={page.focusIndex}
         focusPulse={page.focusPulse}
         active={active}
         onRange={model.rangeShown}
         onColumns={model.columnsMeasured}
         renderTile={(i) => {
           const t = model.tileAt(i);
-          const classes = ['category-tile', t.selected && 'selected', t.trash && 'trash', t.setAside && 'set-aside', t.status !== 'trashable' && 'protected'].filter(Boolean).join(' ');
           return (
-            <figure key={t.mediaKey} className={classes}>
+            <figure key={t.mediaKey} className={t.className}>
               <div className="search-tile-image" title={t.title} onClick={(e) => model.tileClicked(i, e.shiftKey, e.ctrlKey || e.metaKey)}>
-                {t.imageUrl ? <img src={t.imageUrl} alt="" draggable={false} /> : <span className="muted small">{t.error ?? '…'}</span>}
-                {t.status === 'protected' && <LockIcon />}
+                <Thumb imageUrl={t.imageUrl} error={t.error} />
+                {t.locked && <LockIcon />}
                 {t.note && <span className="tile-note">{t.note}</span>}
                 <span className="badges">{t.badges.map((b) => <span key={b} className="badge">{b}</span>)}</span>
-                <button className="expand" title="View large (Enter)" aria-label="View large" tabIndex={-1} onClick={(e) => { e.stopPropagation(); model.openViewer(i); }}>⤢</button>
+                <ExpandButton onOpen={() => model.openViewer(i)} />
               </div>
-              <figcaption className="small"><a href={t.link} target="_blank" rel="noreferrer" tabIndex={-1}>{t.caption}</a></figcaption>
+              <TileCaption link={t.link} caption={t.caption} />
             </figure>
           );
         }}
@@ -325,7 +331,7 @@ export function Categories({ model, active, tabsSlot, openTab, protectionText, o
   const row = useRef<HTMLElement>(null);
   // The open categories' tabs slide out from behind the Categories tab when the first category opens; they fold
   // away into it when the last one closes (`.page-tabs[hidden]` in app.css).
-  const rowShown = view.pageTabs.length > 0;
+  const rowShown = view.pageTabsShown;
   const rowWasShown = useRef(rowShown);
   useLayoutEffect(() => {
     if (rowWasShown.current === rowShown) return;
@@ -341,7 +347,7 @@ export function Categories({ model, active, tabsSlot, openTab, protectionText, o
     active: active && page === null,
     viewerOpen: view.viewer !== null,
     gridKey: categoryListKey,
-    viewerKey: searchViewerKey,
+    viewerKey: viewerKeyWithHide,
     onGrid: {
       up: () => model.listMove(-1), down: () => model.listMove(1), open: () => model.listOpen(), close: () => model.listClose(),
     },
@@ -351,7 +357,7 @@ export function Categories({ model, active, tabsSlot, openTab, protectionText, o
     active: active && page !== null,
     viewerOpen: view.viewer !== null,
     gridKey: categoryReviewKey,
-    viewerKey: searchViewerKey,
+    viewerKey: viewerKeyWithHide,
     onGrid: {
       approve: () => model.approve(), mark: () => model.markSelected(), setAside: () => model.setAsideSelected(), selectAll: () => model.selectAll(),
       enter: () => model.enter(), escape: () => model.escape(), first: () => model.focusEdge('first'), last: () => model.focusEdge('last'),
@@ -362,8 +368,6 @@ export function Categories({ model, active, tabsSlot, openTab, protectionText, o
   });
 
   const openPage = (id: string) => model.openReview(id);
-  const clutter = view.sections.find((s) => s.key === 'clutter');
-  const other = view.sections.find((s) => s.key === 'other');
   return (
     <div className="categories" hidden={!active} style={tileSizeStyle(view.tilePx)}>
       {/* In the main tab row whichever tab shows; there while empty too, hidden, so it can fold away when the last page
@@ -393,34 +397,17 @@ export function Categories({ model, active, tabsSlot, openTab, protectionText, o
             <HistoryPanel history={view.recentlyTrashed} model={model} />
             {view.workingText && <p className="working" role="status"><span className="spinner-inline" />{view.workingText}</p>}
             {view.failureText && <div className="banner tone-negative">{view.failureText}</div>}
-            {view.blockedText && (
-              <div className="banner tone-caution">
-                <strong>⚠ {view.blockedText}</strong>
-                <button onClick={openScan}>Open Scan</button>
-              </div>
-            )}
+            <BlockedBanner text={view.blockedText} openScan={openScan} />
             {view.coverageText && <p className="muted">{view.coverageText}</p>}
             {view.emptyText && <p className="muted">{view.emptyText}</p>}
-            {clutter && (
-              <section className="category-section">
-                <h2>{clutter.title}</h2>
-                <p className="muted">{clutter.intro}</p>
-                {clutter.folds.map((f) => <Fold key={f.id} fold={f} model={model} onReview={openPage} />)}
-              </section>
-            )}
+            <Section section={view.clutter} model={model} onReview={openPage} />
             {view.chipsText && (
               <div className="tag-chips">
                 <span className="muted">{view.chipsText}</span>
                 {view.chips.map((c) => <button key={c.id} tabIndex={-1} className="chip" onClick={() => openPage(c.id)}>{c.text}</button>)}
               </div>
             )}
-            {other && (
-              <section className="category-section">
-                <h2>{other.title}</h2>
-                <p className="muted">{other.intro}</p>
-                {other.folds.map((f) => <Fold key={f.id} fold={f} model={model} onReview={openPage} />)}
-              </section>
-            )}
+            <Section section={view.other} model={model} onReview={openPage} />
           </div>
         )}
       </ScrollFrame>

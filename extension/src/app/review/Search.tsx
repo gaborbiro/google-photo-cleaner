@@ -2,11 +2,13 @@
 // them to the trash queue. All state and texts come from SearchModel.
 
 import { useEffect, useRef, useSyncExternalStore } from 'react';
-import { searchKey, searchViewerKey } from '../duplicates/keys';
-import { SORTS, type ExampleView, type SearchModel, type SearchTile } from '../search/searchModel';
+import { searchKey } from '../search/keys';
+import type { ExampleView, SearchModel, SearchTile } from '../search/searchModel';
+import { clickClearsSelection } from '../shared/gridSelection';
+import { viewerKeyWithHide } from '../shared/keys';
 import { ProtectionLine } from '../ui/JobCard';
 import { ScrollFrame } from '../ui/scrollFrames';
-import { MarkBox, SizeButtons, tileSizeStyle, Toast, useFocusFeedback, usePinnedHeight, useWorkbenchKeys, Viewer } from '../ui/Workbench';
+import { BlockedBanner, Confirm, ExpandButton, MarkBox, OrderButtons, SizeButtons, Thumb, TileCaption, tileSizeStyle, Toast, useFocusFeedback, usePinnedHeight, useWorkbenchKeys, Viewer } from '../ui/Workbench';
 import type { EmbeddingStats } from './embeddingStats';
 
 
@@ -23,14 +25,14 @@ function Tile({ tile, index, focusPulse, model, stats }: { tile: SearchTile; ind
     return () => observer.disconnect();
   }, [model, tile.mediaKey, tile.imageWanted]);
   return (
-    <figure ref={ref} className={`search-tile${tile.selected ? ' selected' : ''}${tile.trash ? ' trash' : ''}`}>
+    <figure ref={ref} className={tile.className}>
       <div className="search-tile-image" ref={image} title={tile.title} onContextMenu={() => stats.pointAt(tile.mediaKey)} onClick={(e) => model.tileClicked(index, e.shiftKey, e.ctrlKey || e.metaKey)}>
-        {tile.imageUrl ? <img src={tile.imageUrl} alt="" draggable={false} /> : <span className="muted small">{tile.error ?? '…'}</span>}
+        <Thumb imageUrl={tile.imageUrl} error={tile.error} />
         {tile.note && <span className="tile-note">{tile.note}</span>}
-        <button className="expand" title="View large (Enter)" aria-label="View large" tabIndex={-1} onClick={(e) => { e.stopPropagation(); model.openViewer(index); }}>⤢</button>
+        <ExpandButton onOpen={() => model.openViewer(index)} />
         <button className="hide-result" title="Hide this result (nothing is trashed)" aria-label="Hide this result" onClick={(e) => { e.stopPropagation(); model.hideResult(tile.mediaKey); }}>×</button>
       </div>
-      <figcaption className="small"><a href={tile.link} target="_blank" rel="noreferrer" tabIndex={-1}>{tile.caption}</a></figcaption>
+      <TileCaption link={tile.link} caption={tile.caption} />
     </figure>
   );
 }
@@ -64,7 +66,7 @@ export function Search({ model, stats, active, protectionText, openScan, openSet
     active,
     viewerOpen: view.viewer !== null,
     gridKey: searchKey,
-    viewerKey: searchViewerKey,
+    viewerKey: viewerKeyWithHide,
     onGrid: {
       approve: () => model.approve(), mark: () => model.markSelected(), selectAll: () => model.selectAll(), enter: () => model.enter(),
       hide: () => model.hideSelected(),
@@ -100,8 +102,7 @@ export function Search({ model, stats, active, protectionText, openScan, openSet
 
   return (
     <ScrollFrame className="search" active={active} style={tileSizeStyle(view.tilePx)} onClick={(e) => {
-      const target = e.target as HTMLElement;
-      if (!target.closest('.search-tile-image, button, a, input, select, textarea')) model.clearSelection();
+      if (clickClearsSelection(e.target as Element, false)) model.clearSelection();
     }}>
       <section className="collapsing search-head">
         <label htmlFor="search-query">Describe the photos</label>
@@ -128,12 +129,7 @@ export function Search({ model, stats, active, protectionText, openScan, openSet
       </section>
       <div className="search-body">
         <section className="pinned-bar" ref={bar} onMouseDown={() => field.current?.blur()}>
-          {view.blockedText && (
-            <div className="banner tone-caution">
-              <strong>⚠ {view.blockedText}</strong>
-              <button onClick={openScan}>Open Scan</button>
-            </div>
-          )}
+          <BlockedBanner text={view.blockedText} openScan={openScan} />
           {/* One row: the results, what to do with them, and at the far end their order and the photo size. */}
           <div className="bar-row">
             {view.resultText && <div className="selection">{view.resultText}</div>}
@@ -148,24 +144,12 @@ export function Search({ model, stats, active, protectionText, openScan, openSet
             </div>
             <div className="bar-end">
               {view.resultText && (
-                <span className="segmented" role="group" aria-label="Order">
-                  {SORTS.map((s) => (
-                    <button key={s.id} tabIndex={-1} className={s.id === view.sort ? 'selected' : ''} aria-pressed={s.id === view.sort} onClick={() => model.setSort(s.id)}>{s.label}</button>
-                  ))}
-                </span>
+                <OrderButtons options={view.sortButtons} onSort={(id) => model.setSort(id)} />
               )}
               <SizeButtons canShrink={view.canShrink} canGrow={view.canGrow} onResize={(d) => model.resize(d)} />
             </div>
           </div>
-          {view.confirmText && (
-            <div className={`confirm${view.confirmKind === 'hide' ? ' confirm-hide' : ''}`} role="alertdialog" aria-label={view.confirmTitle}>
-              <strong>{view.confirmText}</strong>
-              <div className="buttons">
-                <button className={view.confirmKind === 'trash' ? 'danger' : 'primary'} onClick={() => model.enter()}><kbd>Enter</kbd> · {view.confirmButtonText}</button>
-                <button onClick={() => model.cancel()}><kbd>Esc</kbd> · Cancel</button>
-              </div>
-            </div>
-          )}
+          {view.confirm && <Confirm confirm={view.confirm} onEnter={() => model.enter()} onCancel={() => model.cancel()} />}
         </section>
         <div className="search-grid" ref={grid} onMouseDown={() => field.current?.blur()}>
           {view.tiles.map((t, i) => <Tile key={t.mediaKey} tile={t} index={i} focusPulse={view.focusPulse} model={model} stats={stats} />)}

@@ -11,6 +11,8 @@ import { clearSelection, clickAt, moveBy, newSelection, SELECT_HELP, selectAllOf
 import { Thumbnails } from '../shared/thumbnails';
 import { previewProblem } from '../shared/googleProblems';
 import { TRASH_DAYS } from '../shared/constants';
+import { confirmLook, type ConfirmBarView } from '../shared/confirm';
+import { markedText, markOrUnmark, toggleMark } from '../shared/marking';
 import type { ProtectionChoices } from '../shared/preferences';
 import { ACTION_FAILED } from '../duplicates/reviewModel';
 import { SCAN_OUT_OF_DATE_SWEEP, TILE_SIZES, type SearchBlocked } from '../search/searchModel';
@@ -18,6 +20,7 @@ import type { Choice, NewChoice } from './choices';
 import { setAsideByPlace } from './choices';
 import { HARD_TO_SAY, type Place } from './places';
 import type { Face } from '../ai/faces';
+import { historyView, recentBatches, restorableFrom, type HistoryView } from './history';
 
 /** How a category is offered: clutter is suggested for the trash; keep and neutral are not; a tag is like clutter; Hard to say is apart. */
 export type PlaceKind = 'clutter' | 'keep' | 'neutral' | 'tag' | 'hard';
@@ -137,10 +140,14 @@ export const trashedFromHereId = (placeId: string): string => `trashed:${placeId
 export const DOESNT_BELONG = 'Doesn’t belong';
 /** "3 don’t belong", in a fold's and a page's counts. */
 const dontBelong = (k: number): string => `${n(k)} ${k === 1 ? 'doesn’t' : 'don’t'} belong`;
-const DAY_MS = 86_400_000;
 const VIEWER_PX = 1024;
 
 export type Sort = 'best' | 'least' | 'newest' | 'oldest' | 'like';
+export interface SortButton {
+  id: Exclude<Sort, 'like'>;
+  label: string;
+  selected: boolean;
+}
 export const SORTS: { id: Exclude<Sort, 'like'>; label: string }[] = [
   { id: 'best', label: 'Best' }, { id: 'least', label: 'Least sure' }, { id: 'newest', label: 'Newest' }, { id: 'oldest', label: 'Oldest' },
 ];
@@ -153,13 +160,11 @@ export interface PreviewTile {
   /** "Set aside" on a photo set aside, drawn as a label: not dimmed, which is how protected photos look (the user, 2026-12-06). */
   note: string | null;
   status: PhotoStatus;
+  /** Drawn with a lock: protected. */
+  locked: boolean;
+  /** Its class: set aside, and dimmed when it can't be trashed. */
+  className: string;
   title: string;
-}
-
-export interface BatchView {
-  decisionId: number;
-  text: string;
-  canRestore: boolean;
 }
 
 /** A row of a fold's preview photos under its label. */
@@ -175,6 +180,8 @@ export interface FoldView {
   countText: string;
   open: boolean;
   focused: boolean;
+  /** Its class: open, and outlined while the arrows are on it. */
+  className: string;
   /** Only a category or tag has a review page; "A few more" holds folds instead. */
   canReview: boolean;
   /** Surest and least sure; for Hard to say, a random sample. Rows without photos left out. */
@@ -183,28 +190,7 @@ export interface FoldView {
   folds: FoldView[];
 }
 
-/**
- * Trashings, each with Restore while it can be: "Recently trashed" (every trashing from this tab younger than Google's
- * trash days, newest first) on the list, and a category's or tag's "Trashed from here" on its page. Behind a history
- * icon at the top right, opened with a click: a line of its own on the page was too much (the user, 2026-12-07).
- */
-export interface HistoryView {
-  id: string;
-  title: string;
-  countText: string;
-  /** On the icon: how many trashings can still be restored; null when none can. */
-  badge: string | null;
-  /** On hover over the icon: its title and what can be restored. */
-  tooltip: string;
-  /** Said above the trashings when open. */
-  about: string | null;
-  open: boolean;
-  /** Empty while closed. */
-  batches: BatchView[];
-}
-
 export interface SectionView {
-  key: 'clutter' | 'other';
   title: string;
   intro: string;
   folds: FoldView[];
@@ -215,14 +201,11 @@ export interface ChipView {
   text: string;
 }
 
-export interface ConfirmView {
+export interface ConfirmView extends ConfirmBarView {
   /** Trashing (D), or several photos that don’t belong (H). */
   kind: 'trash' | 'setAside';
-  title: string;
-  lines: string[];
   /** The least sure photos were never on screen: [Show them] and [Trash anyway] instead of Trash. */
   leastSureUnseen: boolean;
-  buttonText: string;
 }
 
 export interface ReviewTile {
@@ -239,6 +222,10 @@ export interface ReviewTile {
   /** "Doesn’t belong" on a photo set aside, or "Trash" on one D would trash, drawn as a label (not dimmed: dimmed is protected). */
   note: string | null;
   status: PhotoStatus;
+  /** Drawn with a lock: protected. */
+  locked: boolean;
+  /** Its class: selected, marked for the trash, set aside, and dimmed when it can't be trashed. */
+  className: string;
   caption: string;
   badges: string[];
   /** Said on hover: why it is protected, or what clicking does. */
@@ -259,13 +246,15 @@ export interface ReviewPageView {
   /** Space's checkbox: whether the selected photos that can be trashed from here are marked; null (not shown) while nothing is selected. */
   markState: MarkState | null;
   sort: Sort;
+  /** The order's buttons, the one chosen pressed (none while the Like box orders the photos). */
+  sortButtons: SortButton[];
   /** The Like box is open in place of the order's buttons (the magnifier, 2026-12-05). */
   likeOpen: boolean;
   likeText: string;
   likeStatus: string | null;
-  likeBusy: boolean;
   count: number;
-  focusIndex: number;
+  /** The photo the arrows start from, which the grid keeps on screen; null while the page has no photos. */
+  focusIndex: number | null;
   focusPulse: number;
   setAsideText: string | null;
   showingSetAside: boolean;
@@ -310,13 +299,18 @@ export interface CategoriesView {
   coverageText: string | null;
   /** Null while nothing was trashed from here in the last [TRASH_DAYS] days. */
   recentlyTrashed: HistoryView | null;
-  sections: SectionView[];
+  /** "Probably clutter"; null when no clutter category has photos. */
+  clutter: SectionView | null;
+  /** "You also have a lot of these": keep, neutral and Hard to say; null when none has photos. */
+  other: SectionView | null;
   chips: ChipView[];
   chipsText: string | null;
   /** Nothing to show yet: no photo has been sorted. */
   emptyText: string | null;
   /** The tabs of the categories open for review (the list itself is the Categories tab, 2026-12-06); none until one is. */
   pageTabs: PageTabView[];
+  /** Whether the row of [pageTabs] shows: it folds away into the Clutter tab when the last page closes. */
+  pageTabsShown: boolean;
   /** The [PageTabView.opening] of the tab showing: 0 on the list. */
   shownOpening: number;
   /** The category page showing; null on the list. */
@@ -351,7 +345,10 @@ function photoDay(ms: number): string {
   return new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-const shortDay = (ms: number) => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+/** [base] and each of [flags] that is on, as a class attribute: `classes('fold', { open: true, focused: false })` is "fold open". */
+function classes(base: string, flags: Record<string, boolean>): string {
+  return [base, ...Object.keys(flags).filter((name) => flags[name])].join(' ');
+}
 
 /** A photo in a category or tag, with how sure it is there. */
 interface Entry {
@@ -707,12 +704,6 @@ export class CategoriesModel {
     return this.sectionFolds().flatMap((s) => s.flatMap((id) => (id.startsWith('few:') && this.openFolds.has(id) ? [id, ...this.fewOf(id)] : [id])));
   }
 
-  /** Every trashing younger than Google's trash days, newest first: what Recently trashed lists. */
-  private recentBatches(): Batch[] {
-    const nowMs = this.deps.now();
-    return this.batchList.filter((b) => nowMs < b.atMs + TRASH_DAYS * DAY_MS).sort((a, b) => b.atMs - a.atMs || b.decisionId - a.decisionId);
-  }
-
   /** Each section's fold ids: categories shown, largest first; the small ones under "A few more"; Hard to say last. */
   private sectionFolds(): string[][] {
     return (['clutter', 'other'] as const).map((section) => {
@@ -729,12 +720,6 @@ export class CategoriesModel {
   private listed(section: 'clutter' | 'other'): Group[] {
     const kinds: PlaceKind[] = section === 'clutter' ? ['clutter'] : ['keep', 'neutral', 'hard'];
     return [...this.groups.values()].filter((g) => kinds.includes(g.info.kind) && g.entries.length > 0).sort((a, b) => b.shown - a.shown);
-  }
-
-  /** How many photos trashed from [id] can still be restored: in batches not undone and younger than Google's trash days. */
-  private trashedRecently(id: string): number {
-    const nowMs = this.deps.now();
-    return this.batchList.filter((b) => b.place === id && !b.undone && nowMs < b.atMs + TRASH_DAYS * DAY_MS).reduce((sum, b) => sum + b.photos, 0);
   }
 
   private fewOf(fewId: string): string[] {
@@ -1146,11 +1131,7 @@ export class CategoriesModel {
     if (selected.length === 0) return this.sayAndPublish('Select photos first, then press Space to mark them for the trash.', 'caution');
     const markable = selected.filter((key) => this.trashableHere(page, key));
     if (markable.length === 0) return this.sayAndPublish('None of the selected photos can be trashed: they are protected, or you said they don’t belong here.', 'caution');
-    const unmark = markable.every((key) => page.marked.has(key));
-    for (const key of markable) {
-      if (unmark) page.marked.delete(key);
-      else page.marked.add(key);
-    }
+    markOrUnmark(page.marked, markable);
     page.confirming = null;
     this.publish();
   }
@@ -1303,7 +1284,7 @@ export class CategoriesModel {
 
   // --- trashing ---
 
-  /** D: asks to confirm trashing the selected photos that can be trashed from here. */
+  /** D: asks to confirm trashing the marked photos that can still be trashed from here. */
   approve(): void {
     const page = this.page;
     if (!page) return;
@@ -1328,6 +1309,7 @@ export class CategoriesModel {
         lines: [`Say ${count(keys.length, 'photo doesn’t', 'photos don’t')} belong in ${page.info.label}? They won’t be offered here again; “Show” at the top of the page brings them back. Nothing is trashed.`],
         leastSureUnseen: false,
         buttonText: DOESNT_BELONG,
+        ...confirmLook(false),
       };
     }
     const keys = this.keysToTrash(page);
@@ -1343,7 +1325,7 @@ export class CategoriesModel {
       const with_ = keys.filter((k) => this.library!.photos.get(k)!.unprotected.includes(reason)).length;
       if (with_ > 0) lines.push(`Includes ${count(with_, REASON_WORDS[reason].photo, REASON_WORDS[reason].photos)} (${REASON_WORDS[reason].setting} is off).`);
     }
-    return { kind, title: 'Move to the trash?', lines, leastSureUnseen: unseen, buttonText: unseen ? 'Trash anyway' : 'Trash' };
+    return { kind, title: 'Move to the trash?', lines, leastSureUnseen: unseen, buttonText: unseen ? 'Trash anyway' : 'Trash', ...confirmLook(true) };
   }
 
   /** Enter: confirms while asking; otherwise views the photo last selected large. */
@@ -1525,8 +1507,7 @@ export class CategoriesModel {
     if (!viewer || !page) return;
     const key = viewer.keys[viewer.index]!;
     if (!this.trashableHere(page, key)) return this.sayAndPublish('This photo can’t be trashed: it is protected, or you said it doesn’t belong here.', 'caution');
-    if (page.marked.has(key)) page.marked.delete(key);
-    else page.marked.add(key);
+    toggleMark(page.marked, key);
     page.confirming = null;
     this.publish();
   }
@@ -1582,6 +1563,7 @@ export class CategoriesModel {
     const onTag = page.info.kind === 'tag';
     const selected = page.grid.selected.has(key);
     const trash = page.marked.has(key) && this.trashableHere(page, key);
+    const status = photo.approved ? 'unknown' : photo.status;
     return {
       mediaKey: key,
       imageUrl: this.thumbs.url(key),
@@ -1590,7 +1572,9 @@ export class CategoriesModel {
       trash,
       setAside,
       note: setAside ? DOESNT_BELONG : trash ? 'Trash' : null,
-      status: photo.approved ? 'unknown' : photo.status,
+      status,
+      locked: status === 'protected',
+      className: classes('category-tile', { selected, trash, 'set-aside': setAside, protected: status !== 'trashable' }),
       caption: onTag && place ? `${photoDay(photo.takenAtMs)} · ${this.infoById.get(place.category.id)?.label ?? ''}` : photoDay(photo.takenAtMs),
       badges: onTag || !place ? [] : place.tags.map((t) => this.infoById.get(t.id)?.label ?? t.id),
       title: this.tileTitle(photo, setAside),
@@ -1615,6 +1599,8 @@ export class CategoriesModel {
       setAside,
       note: setAside ? DOESNT_BELONG : null,
       status: photo.status,
+      locked: photo.status === 'protected',
+      className: classes('fold-photo', { 'set-aside': setAside, protected: photo.status !== 'trashable' }),
       title: photo.status === 'protected' ? protectedTitle(photo) : `${photoDay(photo.takenAtMs)} · closest match: “${e.closest}”`,
     };
   }
@@ -1626,14 +1612,14 @@ export class CategoriesModel {
       const photos = folds.reduce((sum, f) => sum + this.groups.get(f.id)!.shown, 0);
       return {
         id, name: 'A few more', about: `Categories with fewer than ${FEW} photos.`, countText: `${count(folds.length, 'category', 'categories')} · ${count(photos, 'photo', 'photos')}`,
-        open, focused: id === focusedId, canReview: false, previews: [], folds: open ? folds : [],
+        open, focused: id === focusedId, className: classes('fold', { open, focused: id === focusedId }), canReview: false, previews: [], folds: open ? folds : [],
       };
     }
     const group = this.groups.get(id)!;
     const parts = [count(group.shown, 'photo', 'photos')];
     if (group.protectedShown > 0) parts.push(`${n(group.protectedShown)} protected`);
     if (group.setAside > 0) parts.push(dontBelong(group.setAside));
-    const trashed = this.trashedRecently(id);
+    const trashed = restorableFrom(this.batchList, id, this.deps.now());
     if (trashed > 0) parts.push(`${n(trashed)} in the trash`);
     const previews = open ? this.preview(id) : [];
     return {
@@ -1643,6 +1629,7 @@ export class CategoriesModel {
       countText: parts.join(' · '),
       open,
       focused: id === focusedId,
+      className: classes('fold', { open, focused: id === focusedId }),
       canReview: true,
       previews: previews.map((r) => ({ label: r.label, tiles: r.entries.map((e) => this.previewTile(id, e)) })),
       folds: [],
@@ -1651,48 +1638,15 @@ export class CategoriesModel {
 
   /** A category's or tag's own trashings, on its page; null while nothing was trashed from it. */
   private trashedFromHere(placeId: string): HistoryView | null {
+    const id = trashedFromHereId(placeId);
     const batches = this.batchList.filter((b) => b.place === placeId);
-    return this.history(trashedFromHereId(placeId), 'Trashed from here', null, batches, () => '');
+    return historyView(id, 'Trashed from here', null, batches, this.openFolds.has(id), this.deps.now(), () => '');
   }
 
   private recentlyTrashedView(): HistoryView | null {
     const about = 'What you trashed here, while Google Photos keeps it in its trash. Restore brings back a whole trashing.';
-    return this.history(RECENTLY_TRASHED, 'Recently trashed', about, this.recentBatches(), (b) => `${b.label} · `);
-  }
-
-  /** The trashings behind a history icon, closed until clicked: how many can still be restored, and each trashing's line when open. */
-  private history(id: string, title: string, about: string | null, batches: Batch[], prefix: (b: Batch) => string): HistoryView | null {
-    if (batches.length === 0) return null;
     const nowMs = this.deps.now();
-    const restorable = batches.filter((b) => !b.undone && nowMs < b.atMs + TRASH_DAYS * DAY_MS);
-    const photos = restorable.reduce((sum, b) => sum + b.photos, 0);
-    const open = this.openFolds.has(id);
-    const countText = restorable.length > 0 ? `${count(restorable.length, 'trashing', 'trashings')} · ${count(photos, 'photo', 'photos')} can be restored` : 'Nothing left to restore';
-    return {
-      id,
-      title,
-      countText,
-      badge: restorable.length > 0 ? n(restorable.length) : null,
-      tooltip: `${title}: ${countText}`,
-      about,
-      open,
-      batches: open ? batches.map((b) => this.batchView(b, nowMs, prefix(b))) : [],
-    };
-  }
-
-  /** A trashing's line: [prefix] (its category's name, in Recently trashed), how many and when, and whether it can be restored. */
-  private batchView(b: Batch, nowMs: number, prefix: string): BatchView {
-    const until = b.atMs + TRASH_DAYS * DAY_MS;
-    const head = `${prefix}${count(b.photos, 'photo', 'photos')} · ${shortDay(b.atMs)}`;
-    if (b.undone) {
-      // Those never sent count as back too: "13 restored" of 26 read as half lost (the user, 2026-12-06).
-      const back = b.restored + b.cancelled;
-      const state = b.restoring > 0 ? `restoring, ${n(back)} of ${n(b.photos)} back in Google Photos so far`
-        : back >= b.photos ? 'all back in Google Photos' : `${n(back)} of ${n(b.photos)} back in Google Photos`;
-      return { decisionId: b.decisionId, text: `${head} · undone: ${state}`, canRestore: false };
-    }
-    const canRestore = nowMs < until;
-    return { decisionId: b.decisionId, text: canRestore ? `${head} · restore until ${shortDay(until)}` : `${head} · Google Photos has emptied its trash`, canRestore };
+    return historyView(RECENTLY_TRASHED, 'Recently trashed', about, recentBatches(this.batchList, nowMs), this.openFolds.has(RECENTLY_TRASHED), nowMs, (b) => `${b.label} · `);
   }
 
   view(): CategoriesView {
@@ -1701,23 +1655,16 @@ export class CategoriesModel {
     const order = ready ? this.foldOrder() : [];
     const focusedId = order[Math.min(this.listFocus, order.length - 1)];
     const [clutterFolds, otherFolds] = ready ? this.sectionFolds() : [[], []];
-    const sections: SectionView[] = [];
-    if (clutterFolds!.length > 0) {
-      sections.push({
-        key: 'clutter',
-        title: 'Probably clutter',
-        intro: 'Photos like these are rarely worth keeping. Trashing them tidies your library and can free up storage. Best matches first: open Review, scroll down to the end and check the least sure ones before you trash.',
-        folds: clutterFolds!.map((id) => this.foldView(id, focusedId)),
-      });
-    }
-    if (otherFolds!.length > 0) {
-      sections.push({
-        key: 'other',
-        title: 'You also have a lot of these',
-        intro: 'Not suggestions, just what’s in your library. Trash from them only if you want to.',
-        folds: otherFolds!.map((id) => this.foldView(id, focusedId)),
-      });
-    }
+    const clutter: SectionView | null = clutterFolds!.length === 0 ? null : {
+      title: 'Probably clutter',
+      intro: 'Photos like these are rarely worth keeping. Trashing them tidies your library and can free up storage. Best matches first: open Review, scroll down to the end and check the least sure ones before you trash.',
+      folds: clutterFolds!.map((id) => this.foldView(id, focusedId)),
+    };
+    const other: SectionView | null = otherFolds!.length === 0 ? null : {
+      title: 'You also have a lot of these',
+      intro: 'Not suggestions, just what’s in your library. Trash from them only if you want to.',
+      folds: otherFolds!.map((id) => this.foldView(id, focusedId)),
+    };
     const chips = ready ? [...this.groups.values()].filter((g) => g.info.kind === 'tag' && g.shown > 0).map((g) => ({ id: g.info.id, text: `${g.info.label} · ${n(g.shown)}` })) : [];
     const analysed = library?.photos.size ?? 0;
     return {
@@ -1728,11 +1675,13 @@ export class CategoriesModel {
         ? `Sorted ${n(analysed)} of ${n(library!.photosInLibrary)} photos. The rest aren’t analysed yet: Check for new photos on the Scan tab analyses them, and categories grow as they are.`
         : null,
       recentlyTrashed: ready ? this.recentlyTrashedView() : null,
-      sections,
+      clutter,
+      other,
       chips,
       chipsText: chips.length > 0 ? 'Tagged across all categories:' : null,
-      emptyText: ready && sections.length === 0 && chips.length === 0 ? 'No photo has been analysed yet. Check for new photos on the Scan tab analyses them; then your photos are sorted into categories here.' : null,
+      emptyText: ready && clutter === null && other === null && chips.length === 0 ? 'No photo has been analysed yet. Check for new photos on the Scan tab analyses them; then your photos are sorted into categories here.' : null,
       pageTabs: this.pages.map((p) => ({ id: p.info.id, text: p.info.label, selected: p.info.id === this.activeId, opening: p.opening })),
+      pageTabsShown: this.pages.length > 0,
       shownOpening: this.page?.opening ?? 0,
       page: this.pageView(),
       tilePx: this.size.current.tilePx,
@@ -1765,14 +1714,14 @@ export class CategoriesModel {
       trashButtonText: `Trash marked (${n(this.keysToTrash(page).length)})`,
       markState: page.grid.selected.size === 0 ? null : markStateOf(this.selectedKeys(page).filter((key) => this.trashableHere(page, key)), page.marked),
       sort: page.sort,
+      sortButtons: SORTS.map((s) => ({ ...s, selected: s.id === page.sort })),
       likeOpen: page.likeOpen,
       likeText: page.likeText,
       likeStatus: page.likeLoading
         ? page.likePercent !== null ? `Downloading the AI model (once): ${page.likePercent}%` : 'Getting the AI model ready (about 10–20 s the first time)…'
         : page.sort === 'like' ? `Most like “${page.likeText.trim()}” first; nothing is hidden.` : null,
-      likeBusy: page.likeLoading,
       count: page.order.length,
-      focusIndex: page.grid.focus,
+      focusIndex: page.order.length > 0 ? page.grid.focus : null,
       focusPulse: this.focusPulse,
       setAsideText: page.setAsideEarlier > 0 && !page.showSetAside ? `Hidden: ${count(page.setAsideEarlier, 'photo', 'photos')} you said ${page.setAsideEarlier === 1 ? 'doesn’t' : 'don’t'} belong here.` : null,
       showingSetAside: page.showSetAside,
@@ -1797,7 +1746,7 @@ export class CategoriesModel {
     const marked = page !== null && page.marked.has(key) && this.trashableHere(page, key);
     const selectionText = photo.status !== 'trashable' || photo.approved ? this.tileTitle(photo, false)
       : setAside ? 'Doesn’t belong: not offered here'
-        : marked ? 'Marked for the trash' : 'Not marked for the trash';
+        : markedText(marked);
     return {
       mediaKey: key,
       imageUrl: (large && !failed ? large : null) ?? this.thumbs.url(key),

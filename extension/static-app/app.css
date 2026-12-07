@@ -517,8 +517,8 @@ button.settings-tab-button { margin-left: auto; display: inline-flex; align-item
 .virtual-grid { position: relative; margin-top: var(--space-5); }
 .virtual-grid-rows { position: absolute; left: 0; right: 0; display: grid; gap: var(--space-4); }
 .category-tile { margin: 0; width: var(--tile-px, 160px); }
-.category-tile.selected .search-tile-image { border-color: var(--pc-trash); }
-.category-tile.current .search-tile-image { outline-color: var(--pc-focus); }
+/* Outlined as Search's selected results: the selection is what the clicks and keys move, for D and for H alike. */
+.category-tile.selected .search-tile-image { outline-color: var(--pc-focus); }
 /* Set aside: a label, not dimmed (dimmed and grey is protected). */
 .tile-note { position: absolute; top: 6px; right: 6px; padding: 1px 6px; border-radius: 4px; background: var(--pc-surface); color: var(--pc-text); border: 1px solid var(--pc-border); font: 600 11px/16px var(--font-ui); pointer-events: none; }
 .fold-photo .tile-note { top: 3px; right: 3px; padding: 0 4px; font-size: 10px; }

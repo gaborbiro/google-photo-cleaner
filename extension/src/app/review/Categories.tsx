@@ -123,12 +123,15 @@ function ReviewPage({ page, model, active, protectionText, openSettings, tilePx,
     like.current?.focus();
   }, [page.likeOpen]);
   return (
-    <div className="category-page">
+    <div className="category-page" onClick={(e) => {
+      if (!(e.target as HTMLElement).closest('.search-tile-image, button, a, input, select, textarea, .confirm')) model.clearSelection();
+    }}>
       <section className="collapsing category-head">
         <button tabIndex={-1} onClick={() => model.showList()}><kbd>Esc</kbd> · All categories</button>
         <h2>{page.title}</h2>
         <p className="muted">{page.about}</p>
         {page.kindNote && <p className="muted">{page.kindNote}</p>}
+        <p className="muted small">{page.selectHelp}</p>
         {page.setAsideText && (
           <p className="muted small">{page.setAsideText} <button tabIndex={-1} onClick={() => model.showSetAside()}>Show</button></p>
         )}
@@ -141,8 +144,8 @@ function ReviewPage({ page, model, active, protectionText, openSettings, tilePx,
           <div className="selection">{page.barText}</div>
           <div className="buttons">
             <button tabIndex={-1} className="danger" onClick={() => model.approve()}><kbd>D</kbd> · Trash selected</button>
-            <button tabIndex={-1} onClick={() => model.setAsideFocused()}><kbd>H</kbd> · {DOESNT_BELONG}</button>
-            {page.canSelectAll && <button tabIndex={-1} onClick={() => model.selectAll()}><kbd>A</kbd> · Select all</button>}
+            <button tabIndex={-1} onClick={() => model.setAsideSelected()}><kbd>H</kbd> · {DOESNT_BELONG}</button>
+            <button tabIndex={-1} onClick={() => model.selectAll()}><kbd>A</kbd> · Select all</button>
             <button tabIndex={-1} onClick={() => model.focusEdge('last')}><kbd>End</kbd> · Least sure</button>
           </div>
           <div className="bar-end">
@@ -169,11 +172,11 @@ function ReviewPage({ page, model, active, protectionText, openSettings, tilePx,
           </div>
         </div>
         {page.confirm && (
-          <div className="confirm" role="alertdialog" aria-label="Move to the trash?">
+          <div className={page.confirm.kind === 'setAside' ? 'confirm confirm-hide' : 'confirm'} role="alertdialog" aria-label={page.confirm.title}>
             {page.confirm.lines.map((line) => <strong key={line}>{line}</strong>)}
             <div className="buttons">
               {page.confirm.leastSureUnseen && <button className="primary" onClick={() => model.showLeastSure()}>Show them</button>}
-              <button className="danger" onClick={() => model.enter()}><kbd>Enter</kbd> · {page.confirm.buttonText}</button>
+              <button className={page.confirm.kind === 'setAside' ? 'primary' : 'danger'} onClick={() => model.enter()}><kbd>Enter</kbd> · {page.confirm.buttonText}</button>
               <button onClick={() => model.cancel()}><kbd>Esc</kbd> · Cancel</button>
             </div>
           </div>
@@ -195,10 +198,10 @@ function ReviewPage({ page, model, active, protectionText, openSettings, tilePx,
         onColumns={model.columnsMeasured}
         renderTile={(i) => {
           const t = model.tileAt(i);
-          const classes = ['category-tile', t.selected && 'selected', t.setAside && 'set-aside', t.status !== 'trashable' && 'protected', t.current && 'current'].filter(Boolean).join(' ');
+          const classes = ['category-tile', t.selected && 'selected', t.setAside && 'set-aside', t.status !== 'trashable' && 'protected'].filter(Boolean).join(' ');
           return (
             <figure key={t.mediaKey} className={classes}>
-              <div className="search-tile-image" title={t.title} onClick={() => model.tileClicked(i)}>
+              <div className="search-tile-image" title={t.title} onClick={(e) => model.tileClicked(i, e.shiftKey, e.ctrlKey || e.metaKey)}>
                 {t.imageUrl ? <img src={t.imageUrl} alt="" draggable={false} /> : <span className="muted small">{t.error ?? '…'}</span>}
                 {t.status === 'protected' && <LockIcon />}
                 {t.note && <span className="tile-note">{t.note}</span>}
@@ -326,9 +329,9 @@ export function Categories({ model, active, tabsSlot, openTab, protectionText, o
     gridKey: categoryReviewKey,
     viewerKey: searchViewerKey,
     onGrid: {
-      approve: () => model.approve(), setAside: () => model.setAsideFocused(), selectAll: () => model.selectAll(), toggle: () => model.toggleFocused(),
+      approve: () => model.approve(), setAside: () => model.setAsideSelected(), selectAll: () => model.selectAll(),
       enter: () => model.enter(), back: () => model.back(), first: () => model.focusEdge('first'), last: () => model.focusEdge('last'),
-      left: () => model.focusMove(-1, 0), right: () => model.focusMove(1, 0), up: () => model.focusMove(0, -1), down: () => model.focusMove(0, 1),
+      left: (h, s) => model.focusMove(-1, 0, h, s), right: (h, s) => model.focusMove(1, 0, h, s), up: (h, s) => model.focusMove(0, -1, h, s), down: (h, s) => model.focusMove(0, 1, h, s),
       smaller: () => model.resize(-1), larger: () => model.resize(1),
     },
     onViewer: viewer,

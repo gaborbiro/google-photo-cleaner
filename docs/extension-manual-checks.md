@@ -203,10 +203,13 @@ From here on, approving moves photos to Google Photos' trash: use photos you don
 3. On a large category (thousands of photos), scroll the review page from top to bottom and back: it stays
    smooth, thumbnails arrive as rows come near, and the scrollbar spans every photo. **End** jumps to the least
    sure; the outline never hides under the pinned bar. **−** / **+** change the size and keep the outline in view.
-4. A clutter page has every trashable photo selected; a click sets one aside (a **Doesn’t belong** label, not dimmed) and puts it back; protected
-   photos are grey with a lock and a click says why, with **Open Settings**. Leave and come back: the photo is still
-   set aside, counted in the fold, and **Show** brings it back to the page.
-5. A keep or neutral page selects nothing; clicks and **A** select.
+4. Every page, clutter and tags too, opens with nothing selected, and selects as Search does: a click selects one
+   photo (outlined as in Search), Ctrl/Cmd-click adds or removes one, Shift-click and Shift+arrows select a range, a
+   click on blank space clears, **A** selects every photo that can be trashed. **H** on a selected photo sets it aside
+   (a **Doesn’t belong** label, not dimmed); on several it asks first; selected again, **H** puts it back. Protected
+   photos are grey with a lock and a click says why, with **Open Settings**; **D** with one selected leaves it out and
+   says so. Leave and come back: the photo is still set aside, counted in the fold, and **Show** brings it back to the page.
+5. Space does nothing on a page; in the viewer it adds the photo to the selection or takes it out.
 6. **D** before scrolling to the end says you haven't looked at the least sure ones: **Show them** jumps there.
 7. While a Categories page is open, trash from Search or Duplicates in the same review tab: the photos leave the
    Categories page and its fold at once. Trash from Categories: Duplicates' groups and Search's results lose them.

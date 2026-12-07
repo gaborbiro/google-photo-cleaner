@@ -12,6 +12,7 @@ import { previewProblem } from '../shared/googleProblems';
 import { TRASH_DAYS } from '../shared/constants';
 import { PhotoSize, type SizeMemory, type SizeStep } from '../shared/photoSize';
 import { ViewRotations } from '../shared/viewRotation';
+import { clearSelection, clickAt, moveBy, newSelection, selectAllOf, toggleKey, type GridSelection } from '../shared/gridSelection';
 import type { ProtectionChoices } from '../shared/preferences';
 import type { LocationField } from '../scan/model';
 import type { Quality } from '../ai/quality';
@@ -238,7 +239,8 @@ export class SearchModel {
   private ranked: SearchHit[] = [];
   private shown: SearchHit[] = [];
   private hidden = { protectedOrUnknown: 0, alreadyApproved: 0, lessLike: 0 };
-  private readonly selected = new Set<string>();
+  /** The selection, the photo last clicked or moved to, and a Shift range's start (shared/gridSelection.ts). */
+  private readonly grid: GridSelection = newSelection();
   /** Hidden only in this search, including refinements and Show more; never a saved decision. */
   private readonly hiddenResults = new Set<string>();
   private hasMore = false;
@@ -252,10 +254,6 @@ export class SearchModel {
   private sequence = 0;
   private resultsVersion = 0;
 
-  /** The photo last clicked or moved to with the arrows: where a Shift-click range starts and what Enter opens. Not drawn: only the selection is. */
-  private focusedIndex = 0;
-  /** After Shift-click or Shift+Arrow: where the selected range starts; it ends at [focusedIndex]. */
-  private rangeStart: number | null = null;
   private columns = 1;
   /** The width the grid last measured; the columns follow it and the photo size. */
   private gridWidthPx: number | null = null;
@@ -295,7 +293,7 @@ export class SearchModel {
   }
 
   private publish(): void {
-    if (this.usageSelectionEnabled && !this.usageSelectionRecorded && !this.searching && this.selected.size > 0) {
+    if (this.usageSelectionEnabled && !this.usageSelectionRecorded && !this.searching && this.grid.selected.size > 0) {
       this.usageSelectionRecorded = true;
       emitUsage({ name: 'search_selected', params: {} });
     }
@@ -331,12 +329,12 @@ export class SearchModel {
 
   /** M / L: the selected photos become examples to find more of, or fewer of; the search runs again. */
   addExamples(kind: 'more' | 'less'): void {
-    if (this.selected.size === 0) return this.sayAndPublish('Select a few example photos first.', 'caution');
+    if (this.grid.selected.size === 0) return this.sayAndPublish('Select a few example photos first.', 'caution');
     const base = this.query ?? { text: null, textVector: null, more: [], less: [] };
-    const keys = [...this.selected];
+    const keys = [...this.grid.selected];
     const next: Query = kind === 'more'
-      ? { ...base, more: [...new Set([...base.more, ...keys])], less: base.less.filter((k) => !this.selected.has(k)) }
-      : { ...base, less: [...new Set([...base.less, ...keys])], more: base.more.filter((k) => !this.selected.has(k)) };
+      ? { ...base, more: [...new Set([...base.more, ...keys])], less: base.less.filter((k) => !this.grid.selected.has(k)) }
+      : { ...base, less: [...new Set([...base.less, ...keys])], more: base.more.filter((k) => !this.grid.selected.has(k)) };
     if (next.text === null && next.more.length === 0) return this.sayAndPublish('“Less like these” needs something to search for: a description or photos to find more of.', 'caution');
     // Keep the selection for more-like refinements; the less-like examples are no longer selected.
     void this.run(next, { keepSelection: kind === 'more', usageKind: 'examples' });
@@ -351,7 +349,7 @@ export class SearchModel {
       this.ranked = [];
       this.shown = [];
       this.hasMore = false;
-      this.selected.clear();
+      this.grid.selected.clear();
       this.confirming = null;
       this.resetFocus();
       return this.publish();
@@ -367,7 +365,7 @@ export class SearchModel {
     this.ranked = [];
     this.shown = [];
     this.hidden = { protectedOrUnknown: 0, alreadyApproved: 0, lessLike: 0 };
-    this.selected.clear();
+    this.grid.selected.clear();
     this.hiddenResults.clear();
     this.hasMore = false;
     this.confirming = null;
@@ -409,7 +407,7 @@ export class SearchModel {
         this.ranked = [];
         this.shown = [];
         this.hasMore = false;
-        this.selected.clear();
+        this.grid.selected.clear();
         this.confirming = null;
         if (trackUsage) emitUsage({ name: 'search_results', params: { search_kind: searchKind, state: 'blocked', duration_bucket: durationBucket(Date.now() - startedAt) } });
         return;
@@ -452,10 +450,10 @@ export class SearchModel {
    * selected photo no longer among them is no longer selected (and the user is told).
    */
   private keepSelectedResults(keep: boolean): void {
-    if (!keep) return this.selected.clear();
+    if (!keep) return this.grid.selected.clear();
     const results = new Set(this.ranked.map((h) => h.mediaKey));
-    const dropped = [...this.selected].filter((key) => !results.has(key));
-    for (const key of dropped) this.selected.delete(key);
+    const dropped = [...this.grid.selected].filter((key) => !results.has(key));
+    for (const key of dropped) this.grid.selected.delete(key);
     if (dropped.length > 0) {
       this.say(`${count(dropped.length, 'selected photo is', 'selected photos are')} no longer among the best matches, so ${dropped.length === 1 ? 'it is' : 'they are'} not selected now.`, 'caution');
     }
@@ -497,7 +495,7 @@ export class SearchModel {
   /** Show more: the next 300 matches; the selection and the photo in focus stay. */
   showMore(): void {
     if (!this.query || !this.library || this.searching) return;
-    const focusedKey = this.shown[this.focusedIndex]?.mediaKey;
+    const focusedKey = this.shown[this.grid.focus]?.mediaKey;
     this.limit += PAGE;
     try {
       this.rank();
@@ -505,16 +503,16 @@ export class SearchModel {
       this.say(error instanceof Error ? error.message : String(error), 'negative');
     }
     const index = this.shown.findIndex((h) => h.mediaKey === focusedKey);
-    this.focusedIndex = Math.max(0, index);
-    this.rangeStart = null;
+    this.grid.focus = Math.max(0, index);
+    this.grid.rangeStart = null;
     this.publish();
   }
 
   // --- selection: one outline, as in a file manager ---
 
   private resetFocus(): void {
-    this.focusedIndex = 0;
-    this.rangeStart = null;
+    this.grid.focus = 0;
+    this.grid.rangeStart = null;
   }
 
   gridMeasured(columns: number): void {
@@ -560,44 +558,18 @@ export class SearchModel {
     return false;
   }
 
-  /**
-   * Arrows: the selection moves to the next photo within the row and the column, one photo at a time,
-   * as in a file manager. With nothing selected, the first unshifted press selects the photo last
-   * clicked (at first, the first result). Shift+Arrow extends or shrinks a range from that photo.
-   * A tap at the edge bounces, a slide into it just stops.
-   */
+  /** Arrows: the selection moves as in a file manager (shared/gridSelection.ts); Shift extends a range. */
   focusMove(dx: number, dy: number, held = false, extend = false): void {
     if (!this.resultsOrSay()) return;
-    if (this.selected.size > 0 || extend) {
-      const column = this.focusedIndex % this.columns;
-      const target = this.focusedIndex + dx + dy * this.columns;
-      if (column + dx < 0 || column + dx >= this.columns || target < 0 || target >= this.shown.length) {
-        if (held) return;
-        if (!extend) this.selectOnly(this.focusedIndex);
-        this.focusPulse++;
-        return this.publish();
-      }
-      const start = extend ? this.rangeStart ?? this.focusedIndex : null;
-      this.focusedIndex = target;
-      if (start !== null) {
-        this.selected.clear();
-        for (const i of this.rangeIndices(start, target)) this.selected.add(this.shown[i]!.mediaKey);
-        this.rangeStart = start;
-        this.confirming = null;
-        this.focusPulse++;
-        return this.publish();
-      }
-    }
-    this.rangeStart = null;
-    this.selectOnly(this.focusedIndex);
+    const moved = moveBy(this.grid, this.shownKeys(), this.columns, dx, dy, held, extend);
+    if (moved === 'held') return;
+    if (moved === 'changed') this.confirming = null;
     this.focusPulse++;
     this.publish();
   }
 
-  private selectOnly(index: number): void {
-    this.selected.clear();
-    this.selected.add(this.shown[index]!.mediaKey);
-    this.confirming = null;
+  private shownKeys(): string[] {
+    return this.shown.map((hit) => hit.mediaKey);
   }
 
   /**
@@ -606,51 +578,23 @@ export class SearchModel {
    */
   tileClicked(index: number, shift: boolean, additive = false): void {
     if (index < 0 || index >= this.shown.length) return;
-    if (index !== this.focusedIndex || this.rangeStart !== null || shift) this.focusPulse++;
-    if (shift) {
-      const start = this.rangeStart ?? this.focusedIndex;
-      if (!additive) this.selected.clear();
-      for (const i of this.rangeIndices(start, index)) this.selected.add(this.shown[i]!.mediaKey);
-      this.rangeStart = start;
-    } else {
-      if (additive) this.toggle(this.shown[index]!.mediaKey);
-      else {
-        this.selected.clear();
-        this.selected.add(this.shown[index]!.mediaKey);
-      }
-      this.rangeStart = null;
-    }
-    this.focusedIndex = index;
+    if (clickAt(this.grid, this.shownKeys(), index, shift, additive)) this.focusPulse++;
     this.confirming = null;
     this.publish();
   }
 
   /** A click on blank tab space clears the selection. */
   clearSelection(): void {
-    if (this.selected.size === 0 && this.confirming === null) return;
-    this.selected.clear();
-    this.rangeStart = null;
+    if (this.grid.selected.size === 0 && this.confirming === null) return;
+    clearSelection(this.grid);
     this.confirming = null;
     this.publish();
-  }
-
-  private rangeIndices(from: number, to: number): number[] {
-    const low = Math.min(from, to);
-    return Array.from({ length: Math.abs(to - from) + 1 }, (_, i) => low + i);
-  }
-
-  private toggle(mediaKey: string): void {
-    if (this.selected.has(mediaKey)) this.selected.delete(mediaKey);
-    else this.selected.add(mediaKey);
   }
 
   /** A: select every result; when they all are already, clear the selection. */
   selectAll(): void {
     if (!this.resultsOrSay()) return;
-    const all = this.shown.every((hit) => this.selected.has(hit.mediaKey));
-    this.selected.clear();
-    if (!all) for (const hit of this.shown) this.selected.add(hit.mediaKey);
-    this.rangeStart = null;
+    selectAllOf(this.grid, this.shownKeys());
     this.confirming = null;
     this.publish();
   }
@@ -660,8 +604,8 @@ export class SearchModel {
   /** H / Hide from results: one selected photo at once, several only after confirmation. */
   hideSelected(): void {
     if (this.searching) return;
-    if (this.selected.size === 0) return this.sayAndPublish('Select photos to hide from these results first.', 'caution');
-    if (this.selected.size === 1) return this.hideResults([...this.selected]);
+    if (this.grid.selected.size === 0) return this.sayAndPublish('Select photos to hide from these results first.', 'caution');
+    if (this.grid.selected.size === 1) return this.hideResults([...this.grid.selected]);
     if (this.viewerIndex !== null) this.viewerClose();
     this.confirming = 'hide';
     this.publish();
@@ -677,16 +621,16 @@ export class SearchModel {
     const before = this.shown;
     for (const key of keys) {
       this.hiddenResults.add(key);
-      this.selected.delete(key);
+      this.grid.selected.delete(key);
     }
     this.ranked = this.ranked.filter((hit) => !this.hiddenResults.has(hit.mediaKey));
     this.shown = this.shown.filter((hit) => !this.hiddenResults.has(hit.mediaKey));
-    this.focusedIndex = indexAfterRemoving(before, this.focusedIndex, this.hiddenResults);
+    this.grid.focus = indexAfterRemoving(before, this.grid.focus, this.hiddenResults);
     if (this.viewerIndex !== null) {
       this.viewerIndex = this.shown.length === 0 ? null : indexAfterRemoving(before, this.viewerIndex, this.hiddenResults);
       if (this.viewerIndex !== null) this.loadLarge();
     }
-    this.rangeStart = null;
+    this.grid.rangeStart = null;
     this.confirming = null;
     if (focusFeedback) this.focusPulse++;
     this.say(`Hidden ${count(keys.length, 'photo', 'photos')} from these results. Nothing was trashed. A new search shows them again.`, 'neutral');
@@ -697,7 +641,7 @@ export class SearchModel {
 
   /** D: asks to confirm moving the selection to the trash. */
   approve(): void {
-    if (this.selected.size === 0) return this.sayAndPublish('Select photos to trash first.', 'caution');
+    if (this.grid.selected.size === 0) return this.sayAndPublish('Select photos to trash first.', 'caution');
     // Once a new scan may have come in, the question is asked and the sweep checks the scan again.
     if (this.library?.scanOutOfDate && !this.libraryStale) {
       emitUsage({ name: 'feature_blocked', params: { feature: 'search', reason: 'stale_scan' } });
@@ -711,10 +655,10 @@ export class SearchModel {
 
   /** Enter: confirms while asking; otherwise views the outlined photo large. */
   enter(): void {
-    if (this.confirming === 'hide') return this.hideResults([...this.selected]);
+    if (this.confirming === 'hide') return this.hideResults([...this.grid.selected]);
     if (this.confirming === 'trash') return void this.confirm();
     if (!this.resultsOrSay()) return;
-    this.openViewer(this.focusedIndex);
+    this.openViewer(this.grid.focus);
   }
 
   /** Esc: cancels the question. */
@@ -726,7 +670,7 @@ export class SearchModel {
   }
 
   private async confirm(): Promise<void> {
-    const keys = [...this.selected];
+    const keys = [...this.grid.selected];
     this.confirming = null;
     let result: SweepResult;
     try {
@@ -750,12 +694,12 @@ export class SearchModel {
     }
     if (leftOut.length > 0) this.libraryStale = true;
     const gone = new Set(keys);
-    this.focusedIndex = indexAfterRemoving(this.shown, this.focusedIndex, gone);
+    this.grid.focus = indexAfterRemoving(this.shown, this.grid.focus, gone);
     this.ranked = this.ranked.filter((h) => !gone.has(h.mediaKey));
     this.shown = this.shown.filter((h) => !gone.has(h.mediaKey));
     this.hidden.alreadyApproved += queued.length;
-    this.selected.clear();
-    this.rangeStart = null;
+    this.grid.selected.clear();
+    this.grid.rangeStart = null;
     // The photos above may have gone: the outlined one is brought back into view.
     this.focusPulse++;
     this.say(sweepText(queued.length, leftOut.length), leftOut.length > 0 ? 'caution' : 'positive');
@@ -832,15 +776,15 @@ export class SearchModel {
 
   viewerClose(): void {
     if (this.viewerIndex === null) return;
-    this.focusedIndex = this.viewerIndex;
-    this.rangeStart = null;
+    this.grid.focus = this.viewerIndex;
+    this.grid.rangeStart = null;
     this.viewerIndex = null;
     this.publish();
   }
 
   viewerToggle(): void {
     if (this.viewerIndex === null) return;
-    this.toggle(this.shown[this.viewerIndex]!.mediaKey);
+    toggleKey(this.grid, this.shown[this.viewerIndex]!.mediaKey);
     this.confirming = null;
     this.publish();
   }
@@ -889,7 +833,7 @@ export class SearchModel {
         : this.modelPercent !== null ? `Searching… downloading the AI model (once): ${this.modelPercent}%`
           : this.loadingModel ? 'Searching… the first search also gets the AI model ready on the graphics card (about 10–20 s).'
             : 'Searching…',
-      resultText: this.query && !this.library?.blocked ? `${count(this.shown.length, 'best match', 'best matches')} · ${n(this.selected.size)} selected` : null,
+      resultText: this.query && !this.library?.blocked ? `${count(this.shown.length, 'best match', 'best matches')} · ${n(this.grid.selected.size)} selected` : null,
       hiddenText: this.query && hiddenParts.length > 0 ? hiddenParts.join(' · ') : null,
       blockedText: this.library?.blocked ? BLOCKED_TEXT[this.library.blocked] : this.library?.scanOutOfDate ? SCAN_OUT_OF_DATE_TEXT : null,
       sort: this.sort,
@@ -902,8 +846,8 @@ export class SearchModel {
         mediaKey: h.mediaKey,
         imageUrl: this.thumbs.get(h.mediaKey)?.url ?? null,
         imageWanted: this.thumbWanted(h.mediaKey),
-        selected: this.selected.has(h.mediaKey),
-        current: index === this.focusedIndex,
+        selected: this.grid.selected.has(h.mediaKey),
+        current: index === this.grid.focus,
         caption: caption(h),
         link: `https://photos.google.com/photo/${h.mediaKey}`,
         error: this.thumbErrors.get(h.mediaKey) ?? null,
@@ -911,14 +855,14 @@ export class SearchModel {
       resultsVersion: this.resultsVersion,
       focusPulse: this.focusPulse,
       showMoreVisible: this.hasMore,
-      canHideSelected: this.selected.size > 0 && !this.searching,
+      canHideSelected: this.grid.selected.size > 0 && !this.searching,
       confirmKind: this.confirming,
       confirmTitle: this.confirming === 'hide' ? 'Hide from results?' : 'Move to the trash?',
       confirmButtonText: this.confirming === 'hide' ? 'Hide from results' : 'Move to trash',
       confirmText: this.confirming === 'hide'
-        ? `Hide ${count(this.selected.size, 'selected photo', 'selected photos')} from these results? Nothing will be trashed. A new search will show them again.`
+        ? `Hide ${count(this.grid.selected.size, 'selected photo', 'selected photos')} from these results? Nothing will be trashed. A new search will show them again.`
         : this.confirming === 'trash'
-          ? `Move ${count(this.selected.size, 'photo', 'photos')} to the trash? They go to Google Photos' trash, where they stay for ${TRASH_DAYS} days.`
+          ? `Move ${count(this.grid.selected.size, 'photo', 'photos')} to the trash? They go to Google Photos' trash, where they stay for ${TRASH_DAYS} days.`
           : null,
       notice: this.notice,
       viewer: this.viewerIndex === null ? null : this.viewerView(this.viewerIndex, caption),
@@ -929,7 +873,7 @@ export class SearchModel {
     const hit = this.shown[index]!;
     const large = this.large.get(hit.mediaKey);
     const failed = large === 'failed';
-    const selected = this.selected.has(hit.mediaKey);
+    const selected = this.grid.selected.has(hit.mediaKey);
     return {
       mediaKey: hit.mediaKey,
       imageUrl: (large && !failed ? large : null) ?? this.thumbs.get(hit.mediaKey)?.url ?? null,

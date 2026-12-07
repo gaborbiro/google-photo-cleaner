@@ -7,6 +7,7 @@ import { emitUsage } from '../shared/usageClient';
 import type { UsageEvent } from '../shared/usage';
 import { PhotoSize, type SizeMemory } from '../shared/photoSize';
 import { ViewRotations } from '../shared/viewRotation';
+import { clearSelection, clickAt, moveBy, newSelection, selectAllOf, selectOnly, toggleKey, type GridSelection } from '../shared/gridSelection';
 import { Thumbnails } from '../shared/thumbnails';
 import { previewProblem } from '../shared/googleProblems';
 import { TRASH_DAYS } from '../shared/constants';
@@ -18,7 +19,7 @@ import { setAsideByPlace } from './choices';
 import { HARD_TO_SAY, type Place } from './places';
 import type { Face } from '../ai/faces';
 
-/** How a category is offered: clutter is pre-selected; keep and neutral are not; a tag is like clutter; Hard to say is apart. */
+/** How a category is offered: clutter is suggested for the trash; keep and neutral are not; a tag is like clutter; Hard to say is apart. */
 export type PlaceKind = 'clutter' | 'keep' | 'neutral' | 'tag' | 'hard';
 
 /** A category or tag the tab can show, in the shipped list's order (Hard to say last). */
@@ -213,6 +214,9 @@ export interface ChipView {
 }
 
 export interface ConfirmView {
+  /** Trashing (D), or several photos that don’t belong (H). */
+  kind: 'trash' | 'setAside';
+  title: string;
   lines: string[];
   /** The least sure photos were never on screen: [Show them] and [Trash anyway] instead of Trash. */
   leastSureUnseen: boolean;
@@ -228,8 +232,6 @@ export interface ReviewTile {
   /** "Set aside" on a photo set aside, drawn as a label (not dimmed: dimmed is protected). */
   note: string | null;
   status: PhotoStatus;
-  /** The photo the keys act on (an outline of its own, apart from the selection). */
-  current: boolean;
   caption: string;
   badges: string[];
   /** Said on hover: why it is protected, or what clicking does. */
@@ -243,6 +245,8 @@ export interface ReviewPageView {
   about: string;
   /** For keep and neutral categories: these are not suggestions. */
   kindNote: string | null;
+  /** How clicks and keys select, as in Search. */
+  selectHelp: string;
   barText: string;
   sort: Sort;
   /** The Like box is open in place of the order's buttons (the magnifier, 2026-12-05). */
@@ -260,7 +264,6 @@ export interface ReviewPageView {
   trashed: { text: string; canUndo: boolean } | null;
   /** "Trashed from here", as in the category's fold, closed until clicked; null while nothing was. */
   history: TrashedFoldView | null;
-  canSelectAll: boolean;
 }
 
 /** The tab of a category open for review, in the main tab row after "Clutter ›" (the Categories tab, named so for users 2026-12-06); each has a ×. */
@@ -360,8 +363,8 @@ interface Group {
 /** A review page while it is open. */
 interface Page {
   info: PlaceInfo;
-  /** Clutter and tags: every trashable photo selected, un-ticking sets it aside. */
-  preselected: boolean;
+  /** Clutter and tags offer their photos for the trash: trashing the least sure ones unseen asks to look first. */
+  suggests: boolean;
   /** Its photos as they were when it opened (surest first): set-aside ones only when [showSetAside]. */
   base: Entry[];
   /** [base] in the chosen order, without those trashed since. */
@@ -379,9 +382,12 @@ interface Page {
   likePercent: number | null;
   /** Counts the Like box's runs, so one closed while the AI model was still working changes nothing when it ends. */
   likeRun: number;
-  /** Keep, neutral and Hard to say: what the user selected. */
-  selected: Set<string>;
-  focus: number;
+  /**
+   * What the user selected, as in Search (shared/gridSelection.ts): every page opens with nothing selected (the user,
+   * 2026-12-07; clutter and tags opened with every photo selected before). Protected photos and photos that don’t
+   * belong may be selected, for H; D trashes only the others.
+   */
+  grid: GridSelection;
   /** The least sure trashable photos (smallest leads), and those of them that have been on screen. */
   leastSure: Set<string>;
   seen: Set<string>;
@@ -754,10 +760,9 @@ export class CategoriesModel {
     const group = this.groups.get(id);
     if (!group) return;
     const aside = this.setAside.get(id) ?? new Set<string>();
-    const preselected = group.info.kind === 'clutter' || group.info.kind === 'tag';
     const page: Page = {
       info: group.info,
-      preselected,
+      suggests: group.info.kind === 'clutter' || group.info.kind === 'tag',
       base: [],
       order: [],
       showSetAside: false,
@@ -770,8 +775,7 @@ export class CategoriesModel {
       likeLoading: false,
       likePercent: null,
       likeRun: 0,
-      selected: new Set(),
-      focus: 0,
+      grid: newSelection(),
       leastSure: new Set(),
       seen: new Set(),
       confirming: null,
@@ -845,7 +849,7 @@ export class CategoriesModel {
     const aside = this.setAside.get(page.info.id) ?? new Set<string>();
     page.base = page.showSetAside ? [...group.entries] : group.entries.filter((e) => !aside.has(e.mediaKey));
     const trashable = page.base.filter((e) => this.trashable(e.mediaKey));
-    page.leastSure = page.preselected ? new Set(trashable.slice(-LEAST_SURE_SHOWN).map((e) => e.mediaKey)) : new Set();
+    page.leastSure = page.suggests ?new Set(trashable.slice(-LEAST_SURE_SHOWN).map((e) => e.mediaKey)) : new Set();
     page.seen = new Set([...page.seen].filter((k) => page.leastSure.has(k)));
     this.applyOrder(page);
   }
@@ -862,7 +866,9 @@ export class CategoriesModel {
       const score = new Map(base.map((e) => [e.mediaKey, dot(photo(e).vector, like)]));
       page.order = [...base].sort((a, b) => score.get(b.mediaKey)! - score.get(a.mediaKey)!);
     }
-    page.focus = Math.min(page.focus, Math.max(0, page.order.length - 1));
+    page.grid.focus = Math.min(page.grid.focus, Math.max(0, page.order.length - 1));
+    // A Shift range counts places in the order, which has just changed.
+    page.grid.rangeStart = null;
   }
 
   private emitReviewed(page: Page): void {
@@ -888,7 +894,7 @@ export class CategoriesModel {
     const page = this.page;
     if (!page || page.sort === sort) return;
     page.sort = sort;
-    page.focus = 0;
+    page.grid.focus = 0;
     this.applyOrder(page);
     this.focusPulse++;
     this.publish();
@@ -921,7 +927,7 @@ export class CategoriesModel {
     page.likePercent = null;
     if (page.sort === 'like') {
       page.sort = page.sortBeforeLike;
-      page.focus = 0;
+      page.grid.focus = 0;
       this.applyOrder(page);
       this.focusPulse++;
     }
@@ -950,7 +956,7 @@ export class CategoriesModel {
         if (page.likeRun !== run) return;
         page.likeVector = vector;
         page.sort = 'like';
-        page.focus = 0;
+        page.grid.focus = 0;
         this.applyOrder(page);
         this.focusPulse++;
       },
@@ -995,8 +1001,8 @@ export class CategoriesModel {
         seenMore = true;
       }
     }
-    if (seenMore && page.confirming) {
-      page.confirming = this.confirmView(page);
+    if (seenMore && page.confirming?.kind === 'trash') {
+      page.confirming = this.confirmView(page, 'trash');
       this.publish();
     }
   };
@@ -1010,43 +1016,46 @@ export class CategoriesModel {
     return this.setAside.get(place)?.has(key) ?? false;
   }
 
-  private isSelected(page: Page, key: string): boolean {
-    if (!this.trashable(key) || this.isSetAside(page.info.id, key)) return false;
-    return page.preselected || page.selected.has(key);
+  /** Whether D trashes [key] when it is selected: it can be trashed, and the user didn’t say it doesn’t belong here. */
+  private trashableHere(page: Page, key: string): boolean {
+    return this.trashable(key) && !this.isSetAside(page.info.id, key);
   }
 
-  /** The photos D would trash, in the page's order. */
+  private orderKeys(page: Page): string[] {
+    return page.order.map((e) => e.mediaKey);
+  }
+
+  /** The selected photos, in the page's order. */
   private selectedKeys(page: Page): string[] {
-    return page.order.filter((e) => this.isSelected(page, e.mediaKey)).map((e) => e.mediaKey);
+    return page.order.filter((e) => page.grid.selected.has(e.mediaKey)).map((e) => e.mediaKey);
   }
 
-  /** A click on a photo: clutter un-ticks it (sets it aside) or puts it back; elsewhere it selects. Protected ones say why. */
-  tileClicked(index: number): void {
+  /** The photos D would trash: the selected ones that can be trashed from here, in the page's order. */
+  private keysToTrash(page: Page): string[] {
+    return this.selectedKeys(page).filter((key) => this.trashableHere(page, key));
+  }
+
+  /**
+   * A click on a photo, as in Search: it selects just this photo; Ctrl/Cmd-click adds or removes it, Shift-click
+   * selects the range from the photo last clicked. A protected photo clicked into the selection says why it is protected.
+   */
+  tileClicked(index: number, shift = false, additive = false): void {
     const page = this.page;
-    const entry = page?.order[index];
-    if (!page || !entry) return;
-    page.focus = index;
+    const key = page?.order[index]?.mediaKey;
+    if (!page || key === undefined) return;
+    if (clickAt(page.grid, this.orderKeys(page), index, shift, additive)) this.focusPulse++;
     page.confirming = null;
-    this.toggleAt(page, entry.mediaKey);
+    if (!shift && page.grid.selected.has(key) && !this.trashable(key)) this.explainProtected(key);
+    else this.protectedNote = null;
+    this.publish();
   }
 
-  /** Space: as a click on the outlined photo. */
-  toggleFocused(): void {
+  /** A click on blank page space clears the selection. */
+  clearSelection(): void {
     const page = this.page;
-    if (!page) return;
-    if (!this.hasPhotos(page)) return;
-    this.tileClicked(page.focus);
-  }
-
-  private toggleAt(page: Page, key: string): void {
-    if (!this.trashable(key)) {
-      this.explainProtected(key);
-      return this.publish();
-    }
-    this.protectedNote = null;
-    if (page.preselected || this.isSetAside(page.info.id, key)) return this.flipSetAside(page.info.id, key);
-    if (page.selected.has(key)) page.selected.delete(key);
-    else page.selected.add(key);
+    if (!page || (page.grid.selected.size === 0 && page.confirming === null)) return;
+    clearSelection(page.grid);
+    page.confirming = null;
     this.publish();
   }
 
@@ -1062,12 +1071,23 @@ export class CategoriesModel {
     }
   }
 
-  /** H: sets the outlined photo aside, or puts it back (protected photos too). */
-  setAsideFocused(): void {
+  /**
+   * H: the selected photos don’t belong here (protected ones too), or, when every one of them is marked so already,
+   * they belong again. One photo at once, several only after confirmation, as Search's Hide.
+   */
+  setAsideSelected(): void {
     const page = this.page;
     if (!page || !this.hasPhotos(page)) return;
-    page.confirming = null;
-    this.flipSetAside(page.info.id, page.order[page.focus]!.mediaKey);
+    const keys = this.selectedKeys(page);
+    if (keys.length === 0) return this.sayAndPublish('Select the photos that don’t belong here first.', 'caution');
+    const notYet = keys.filter((key) => !this.isSetAside(page.info.id, key));
+    if (notYet.length === 0 || notYet.length === 1) {
+      page.confirming = null;
+      return notYet.length === 0 ? this.markSetAside(page.info.id, keys, 'putBack') : this.markSetAside(page.info.id, notYet, 'setAside');
+    }
+    this.viewer = null;
+    page.confirming = this.confirmView(page, 'setAside');
+    this.publish();
   }
 
   private hasPhotos(page: Page): boolean {
@@ -1087,91 +1107,116 @@ export class CategoriesModel {
     return at < entries.length * 0.1 ? 'top' : at >= entries.length * 0.9 ? 'least_sure' : 'middle';
   }
 
-  /** Sets [key] aside in [place], or puts it back: remembered (the choices store), and shown at once. */
+  /** Sets [key] aside in [place], or puts it back (H in the viewer). */
   private flipSetAside(place: string, key: string): void {
+    this.markSetAside(place, [key], this.isSetAside(place, key) ? 'putBack' : 'setAside');
+  }
+
+  /**
+   * Sets [keys] aside in [place] or puts them back: remembered (the choices store, one save), and shown at once. Photos
+   * set aside leave the selection, as photos hidden from Search's results do; they stay on screen with their label.
+   */
+  private markSetAside(place: string, keys: string[], kind: 'setAside' | 'putBack'): void {
     const aside = this.setAside.get(place) ?? new Set<string>();
     this.setAside.set(place, aside);
-    const kind = aside.has(key) ? 'putBack' : 'setAside';
-    if (kind === 'setAside') aside.add(key);
-    else aside.delete(key);
+    for (const key of keys) {
+      if (kind === 'setAside') aside.add(key);
+      else aside.delete(key);
+    }
     // Its page, if open.
     const page = this.pages.find((p) => p.info.id === place);
     if (page) {
-      if (kind === 'setAside') {
-        const at = this.bestPlace(place, key);
-        if (at) page.setAsideHere.set(key, at);
-        page.selected.delete(key);
-      } else page.setAsideHere.delete(key);
-      if (page.confirming) page.confirming = this.confirmView(page);
+      for (const key of keys) {
+        if (kind === 'setAside') {
+          const at = this.bestPlace(place, key);
+          if (at) page.setAsideHere.set(key, at);
+          page.grid.selected.delete(key);
+        } else page.setAsideHere.delete(key);
+      }
+      if (page.confirming) page.confirming = this.confirmView(page, page.confirming.kind);
     }
+    if (keys.length > 1) this.say(kind === 'setAside' ? `${count(keys.length, 'photo', 'photos')} won’t be offered here again. Nothing was trashed.` : `${count(keys.length, 'photo is', 'photos are')} back.`, 'neutral');
     this.publish();
-    const choice: NewChoice = { mediaKey: key, kind, atMs: this.deps.now(), context: { place, list: this.deps.listVersion, where: 'review' } };
-    this.deps.recordChoices([choice]).catch((error: unknown) => {
+    const atMs = this.deps.now();
+    const choices: NewChoice[] = keys.map((mediaKey) => ({ mediaKey, kind, atMs, context: { place, list: this.deps.listVersion, where: 'review' } }));
+    this.deps.recordChoices(choices).catch((error: unknown) => {
       console.error('Photo Cleaner: a choice could not be saved', error);
-      if (kind === 'setAside') aside.delete(key);
-      else aside.add(key);
+      for (const key of keys) {
+        if (kind === 'setAside') aside.delete(key);
+        else aside.add(key);
+      }
       this.sayAndPublish('That could not be saved, so nothing changed. Try again.', 'negative');
     });
   }
 
-  /** A: on keep and neutral pages, every trashable photo, or none when all are; clutter has every one selected already. */
+  /** A: every photo that can be trashed from here, or none when all of them are selected already. */
   selectAll(): void {
     const page = this.page;
     if (!page || !this.hasPhotos(page)) return;
+    selectAllOf(page.grid, this.orderKeys(page).filter((key) => this.trashableHere(page, key)));
     page.confirming = null;
-    if (page.preselected) {
-      const aside = page.order.filter((e) => this.isSetAside(page.info.id, e.mediaKey)).length;
-      return this.sayAndPublish(aside === 0 ? 'Every photo that can be trashed is selected.' : `Every photo that can be trashed is selected, except ${n(aside)} that ${aside === 1 ? 'doesn’t' : 'don’t'} belong. Click one to bring it back.`, 'neutral');
-    }
-    const candidates = page.order.filter((e) => this.trashable(e.mediaKey) && !this.isSetAside(page.info.id, e.mediaKey)).map((e) => e.mediaKey);
-    const all = candidates.length > 0 && candidates.every((k) => page.selected.has(k));
-    page.selected.clear();
-    if (!all) for (const k of candidates) page.selected.add(k);
+    this.protectedNote = null;
     this.publish();
   }
 
-  /** Arrows: the outline moves within the row and the column. */
-  focusMove(dx: number, dy: number): void {
+  /** Arrows: the selection moves as in Search (shared/gridSelection.ts); Shift extends a range. */
+  focusMove(dx: number, dy: number, held = false, extend = false): void {
     const page = this.page;
     if (!page || !this.hasPhotos(page)) return;
-    const column = page.focus % this.columns;
-    const target = page.focus + dx + dy * this.columns;
-    if (column + dx >= 0 && column + dx < this.columns && target >= 0 && target < page.order.length) page.focus = target;
+    const moved = moveBy(page.grid, this.orderKeys(page), this.columns, dx, dy, held, extend);
+    if (moved === 'held') return;
+    if (moved === 'changed') page.confirming = null;
     this.focusPulse++;
     this.publish();
   }
 
-  /** Home and End: the first or the last photo (the least sure, in the Best order). */
+  /** Home and End: the first or the last photo (the least sure, in the Best order) is selected. */
   focusEdge(edge: 'first' | 'last'): void {
     const page = this.page;
     if (!page || !this.hasPhotos(page)) return;
-    page.focus = edge === 'first' ? 0 : page.order.length - 1;
+    selectOnly(page.grid, this.orderKeys(page), edge === 'first' ? 0 : page.order.length - 1);
+    page.confirming = null;
     this.focusPulse++;
     this.publish();
   }
 
   // --- trashing ---
 
-  /** D: asks to confirm trashing the selected photos. */
+  /** D: asks to confirm trashing the selected photos that can be trashed from here. */
   approve(): void {
     const page = this.page;
     if (!page) return;
-    if (this.selectedKeys(page).length === 0) return this.sayAndPublish('Select photos to trash first.', 'caution');
+    if (this.keysToTrash(page).length === 0) {
+      const none = this.selectedKeys(page).length === 0 ? 'Select photos to trash first.' : 'None of the selected photos can be trashed: they are protected, or you said they don’t belong here.';
+      return this.sayAndPublish(none, 'caution');
+    }
     if (this.library?.scanOutOfDate) {
       emitUsage({ name: 'feature_blocked', params: { feature: 'categories', reason: 'stale_scan' } });
       return this.sayAndPublish(SCAN_OUT_OF_DATE_SWEEP, 'caution');
     }
-    if (page.confirming) return this.sayAndPublish('Press Enter to trash them, or Esc to cancel.', 'caution');
-    page.confirming = this.confirmView(page);
+    if (page.confirming?.kind === 'trash') return this.sayAndPublish('Press Enter to trash them, or Esc to cancel.', 'caution');
+    page.confirming = this.confirmView(page, 'trash');
     this.viewer = null;
     emitUsage({ name: 'trash_confirmation', params: { action: 'shown' } });
     this.publish();
   }
 
-  private confirmView(page: Page): ConfirmView {
-    const keys = this.selectedKeys(page);
-    const unseen = page.preselected && [...page.leastSure].some((k) => keys.includes(k) && !page.seen.has(k));
+  private confirmView(page: Page, kind: ConfirmView['kind']): ConfirmView {
+    if (kind === 'setAside') {
+      const keys = this.selectedKeys(page).filter((key) => !this.isSetAside(page.info.id, key));
+      return {
+        kind,
+        title: `${DOESNT_BELONG}?`,
+        lines: [`Say ${count(keys.length, 'photo doesn’t', 'photos don’t')} belong in ${page.info.label}? They won’t be offered here again; “Show” at the top of the page brings them back. Nothing is trashed.`],
+        leastSureUnseen: false,
+        buttonText: DOESNT_BELONG,
+      };
+    }
+    const keys = this.keysToTrash(page);
+    const unseen = page.suggests && [...page.leastSure].some((k) => keys.includes(k) && !page.seen.has(k));
     const lines = [`Trash ${count(keys.length, 'photo', 'photos')} from ${page.info.label}? They stay in Google Photos’ trash for ${TRASH_DAYS} days, and you can restore them from here.`];
+    const staying = this.selectedKeys(page).length - keys.length;
+    if (staying > 0) lines.push(`${count(staying, 'selected photo stays', 'selected photos stay')}: protected, or you said ${staying === 1 ? 'it doesn’t' : 'they don’t'} belong here.`);
     if (unseen) lines.push('You haven’t looked at the least sure ones yet.');
     if (page.info.kind === 'keep') lines.push('Most people keep photos like these: check them before you trash them.');
     if (page.info.kind === 'neutral' || page.info.kind === 'hard') lines.push('These aren’t suggestions: most people don’t trash photos like these.');
@@ -1179,25 +1224,30 @@ export class CategoriesModel {
       const with_ = keys.filter((k) => this.library!.photos.get(k)!.unprotected.includes(reason)).length;
       if (with_ > 0) lines.push(`Includes ${count(with_, REASON_WORDS[reason].photo, REASON_WORDS[reason].photos)} (${REASON_WORDS[reason].setting} is off).`);
     }
-    return { lines, leastSureUnseen: unseen, buttonText: unseen ? 'Trash anyway' : 'Trash' };
+    return { kind, title: 'Move to the trash?', lines, leastSureUnseen: unseen, buttonText: unseen ? 'Trash anyway' : 'Trash' };
   }
 
-  /** Enter: confirms while asking; otherwise views the outlined photo large. */
+  /** Enter: confirms while asking; otherwise views the photo last selected large. */
   enter(): void {
     const page = this.page;
     if (!page) return;
+    if (page.confirming?.kind === 'setAside') {
+      page.confirming = null;
+      return this.markSetAside(page.info.id, this.selectedKeys(page).filter((key) => !this.isSetAside(page.info.id, key)), 'setAside');
+    }
     if (page.confirming) return void this.confirm(page);
     if (!this.hasPhotos(page)) return;
-    this.openViewer(page.focus);
+    this.openViewer(page.grid.focus);
   }
 
-  /** Esc while asking: no trashing. */
+  /** Esc while asking: nothing is trashed or set aside. */
   cancel(): void {
     const page = this.page;
     if (!page?.confirming) return;
+    const kind = page.confirming.kind;
     if (page.confirming.leastSureUnseen) page.question = 'cancelled';
     page.confirming = null;
-    emitUsage({ name: 'trash_confirmation', params: { action: 'cancelled' } });
+    if (kind === 'trash') emitUsage({ name: 'trash_confirmation', params: { action: 'cancelled' } });
     this.publish();
   }
 
@@ -1211,13 +1261,13 @@ export class CategoriesModel {
       page.sort = 'best';
       this.applyOrder(page);
     }
-    page.focus = Math.max(0, page.order.length - 1);
+    page.grid.focus = Math.max(0, page.order.length - 1);
     this.focusPulse++;
     this.publish();
   }
 
   private async confirm(page: Page): Promise<void> {
-    const keys = this.selectedKeys(page);
+    const keys = this.keysToTrash(page);
     if (page.confirming?.leastSureUnseen) page.question = 'trash_anyway';
     page.confirming = null;
     this.publish();
@@ -1238,11 +1288,12 @@ export class CategoriesModel {
       this.decisionsChanged();
     }
     const gone = new Set(queued);
-    const focusKey = page.order.slice(page.focus).find((e) => !gone.has(e.mediaKey))?.mediaKey;
+    const focusKey = page.order.slice(page.grid.focus).find((e) => !gone.has(e.mediaKey))?.mediaKey;
     page.base = page.base.filter((e) => !gone.has(e.mediaKey));
     this.applyOrder(page);
-    page.focus = Math.max(0, focusKey ? page.order.findIndex((e) => e.mediaKey === focusKey) : page.order.length - 1);
-    page.selected = new Set([...page.selected].filter((k) => !gone.has(k)));
+    page.grid.focus = Math.max(0, focusKey ? page.order.findIndex((e) => e.mediaKey === focusKey) : page.order.length - 1);
+    // As after Search's sweep: nothing is selected afterwards.
+    clearSelection(page.grid);
     page.trashed = { decisionId: result.decisionId, text: trashedText(page.info.label, queued.length, leftOut.length), undone: false };
     this.focusPulse++;
     // Left out: changed since the page opened (protected now, or queued elsewhere); read again.
@@ -1296,12 +1347,12 @@ export class CategoriesModel {
    */
   private refreshPages(): void {
     for (const page of this.pages) {
-      const focusKey = page.order[page.focus]?.mediaKey;
+      const focusKey = page.order[page.grid.focus]?.mediaKey;
       const aside = this.setAside.get(page.info.id) ?? new Set<string>();
       page.base = this.groups.get(page.info.id)!.entries.filter((e) => page.showSetAside || !aside.has(e.mediaKey) || page.setAsideHere.has(e.mediaKey));
       this.applyOrder(page);
       const at = focusKey ? page.order.findIndex((e) => e.mediaKey === focusKey) : -1;
-      if (at >= 0) page.focus = at;
+      if (at >= 0) page.grid.focus = at;
       if (page.trashed && !page.trashed.undone && page.trashed.decisionId !== null) {
         const batch = this.batchList.find((b) => b.decisionId === page.trashed!.decisionId);
         if (batch?.undone) page.trashed.undone = true;
@@ -1321,7 +1372,7 @@ export class CategoriesModel {
   openViewer(index: number): void {
     const page = this.page;
     if (!page || index < 0 || index >= page.order.length) return;
-    page.focus = index;
+    page.grid.focus = index;
     this.viewer = { keys: page.order.map((e) => e.mediaKey), index, place: page.info.id };
     this.loadLarge();
     this.publish();
@@ -1339,18 +1390,22 @@ export class CategoriesModel {
     if (!viewer) return;
     if (this.page) {
       const at = this.page.order.findIndex((e) => e.mediaKey === viewer.keys[viewer.index]);
-      if (at >= 0) this.page.focus = at;
+      if (at >= 0) this.page.grid.focus = at;
+      this.page.grid.rangeStart = null;
       this.focusPulse++;
     }
     this.viewer = null;
     this.publish();
   }
 
-  /** Space in the viewer: as a click on the photo. */
+  /** Space in the viewer: the photo shown is added to the selection or taken out of it, as in Search. */
   viewerToggle(): void {
     const viewer = this.viewer;
-    if (!viewer || !this.page) return;
-    this.toggleAt(this.page, viewer.keys[viewer.index]!);
+    const page = this.page;
+    if (!viewer || !page) return;
+    toggleKey(page.grid, viewer.keys[viewer.index]!);
+    page.confirming = null;
+    this.publish();
   }
 
   /** H in the viewer: sets the photo aside, or puts it back. */
@@ -1406,23 +1461,22 @@ export class CategoriesModel {
       mediaKey: key,
       imageUrl: this.thumbs.url(key),
       error: this.thumbs.error(key),
-      selected: this.isSelected(page, key),
+      selected: page.grid.selected.has(key),
       setAside,
       note: setAside ? DOESNT_BELONG : null,
       status: photo.approved ? 'unknown' : photo.status,
-      current: index === page.focus,
       caption: onTag && place ? `${photoDay(photo.takenAtMs)} · ${this.infoById.get(place.category.id)?.label ?? ''}` : photoDay(photo.takenAtMs),
       badges: onTag || !place ? [] : place.tags.map((t) => this.infoById.get(t.id)?.label ?? t.id),
-      title: this.tileTitle(photo, setAside, page.preselected),
+      title: this.tileTitle(photo, setAside),
       link: `https://photos.google.com/photo/${key}`,
     };
   }
 
-  private tileTitle(photo: CategoriesPhoto, setAside: boolean, preselected: boolean): string {
+  private tileTitle(photo: CategoriesPhoto, setAside: boolean): string {
     if (photo.status === 'protected') return protectedTitle(photo);
     if (photo.status === 'unknown' || photo.approved) return 'Never trashed: its status is unknown';
-    if (setAside) return 'Doesn’t belong: it won’t be offered here again (“Show” at the top of the page brings it back). Click to bring it back now';
-    return preselected ? 'Click if it doesn’t belong here: it won’t be offered here again' : 'Click to select it for the trash';
+    if (setAside) return 'Doesn’t belong: it won’t be offered here again (“Show” at the top of the page brings it back). Select it and press H to bring it back now';
+    return 'Click to select, Ctrl/Cmd-click to add or remove a photo, Shift-click to select a range';
   }
 
   private previewTile(id: string, e: Entry): PreviewTile {
@@ -1577,9 +1631,10 @@ export class CategoriesModel {
       id: page.info.id,
       title: page.info.label,
       about: page.info.about,
-      kindNote: kind === 'keep' ? 'Most people keep photos like these. Nothing is selected: click the ones to trash.'
-        : kind === 'neutral' || kind === 'hard' ? 'Not suggestions, just what’s in your library. Nothing is selected: click the ones to trash.'
+      kindNote: kind === 'keep' ? 'Most people keep photos like these.'
+        : kind === 'neutral' || kind === 'hard' ? 'Not suggestions, just what’s in your library.'
           : null,
+      selectHelp: 'Click to select, Ctrl/Cmd-click to add or remove a photo, Shift-click to select a range. H says the selected photos don’t belong here; D asks before trashing.',
       barText: bar.join(' · '),
       sort: page.sort,
       likeOpen: page.likeOpen,
@@ -1589,14 +1644,13 @@ export class CategoriesModel {
         : page.sort === 'like' ? `Most like “${page.likeText.trim()}” first; nothing is hidden.` : null,
       likeBusy: page.likeLoading,
       count: page.order.length,
-      focusIndex: page.focus,
+      focusIndex: page.grid.focus,
       focusPulse: this.focusPulse,
       setAsideText: page.setAsideEarlier > 0 && !page.showSetAside ? `Hidden: ${count(page.setAsideEarlier, 'photo', 'photos')} you said ${page.setAsideEarlier === 1 ? 'doesn’t' : 'don’t'} belong here.` : null,
       showingSetAside: page.showSetAside,
       confirm: page.confirming,
       trashed: page.trashed ? { text: page.trashed.text, canUndo: !page.trashed.undone && page.trashed.decisionId !== null } : null,
       history: this.trashedFromHere('page', page.info.id),
-      canSelectAll: !page.preselected,
     };
   }
 
@@ -1612,10 +1666,10 @@ export class CategoriesModel {
     const membership = place ? [place.category, ...place.tags].find((m) => m.id === viewer.place) : undefined;
     const setAside = this.isSetAside(viewer.place, key);
     const page = this.page;
-    const selected = page ? this.isSelected(page, key) : false;
-    const selectionText = photo.status !== 'trashable' || photo.approved ? this.tileTitle(photo, false, false)
+    const selected = page?.grid.selected.has(key) ?? false;
+    const selectionText = photo.status !== 'trashable' || photo.approved ? this.tileTitle(photo, false)
       : setAside ? 'Doesn’t belong: not offered here'
-        : page ? (selected ? 'Selected for the trash' : 'Not selected') : 'Offered here';
+        : selected ? 'Selected for the trash' : 'Not selected';
     return {
       mediaKey: key,
       imageUrl: (large && !failed ? large : null) ?? this.thumbs.url(key),
@@ -1624,8 +1678,8 @@ export class CategoriesModel {
       detailText: membership ? `Closest match: “${membership.closest}”` : null,
       infoText: `${viewer.index + 1} of ${n(viewer.keys.length)} · ${photoDay(photo.takenAtMs)}`,
       selectionText,
-      toggleText: page && !page.preselected && !setAside ? 'Toggle selection' : setAside ? 'Bring back' : DOESNT_BELONG,
-      tone: selected ? 'negative' : 'neutral',
+      toggleText: 'Toggle selection',
+      tone: selected && page !== null && this.trashableHere(page, key) ? 'negative' : 'neutral',
       link: `https://photos.google.com/photo/${key}`,
       ...this.rotations.of(key),
     };

@@ -54,7 +54,7 @@ Users see one flat list of categories; subjects and settings are never named. Ev
 - **clutter** or **keep**: the category the rules' outcome names (`axisOutcome` in `search/clutterAxes.ts`);
 - otherwise its best **neutral** category that counts, the subject first, then the setting;
 - otherwise **Hard to say**. A photo whose best is clutter but doesn't count lands here, never in a clutter
-  category, so nothing doubtful is pre-selected.
+  category, so nothing doubtful is suggested for the trash.
 
 This is new: today neutral categories only compete, and a photo is clutter, kept or "neither". In the user's
 library (lab pr04) "neither" is 1,623 photos (9%), neutral winners and nothing-counts together. The developer
@@ -121,11 +121,15 @@ viewer, tile sizes, trash queue) on the category's photos:
   the other orders, so it replaces them): the cursor goes in it, Enter sorts, × or Esc closes it, emptied, and the
   order before comes back. It sorts by a description, most alike first (a sort, not a filter: similarity has no
   cut-off, so nothing is hidden and left selected). It loads the text model if needed, saying so meanwhile.
-- **Selection**: clutter categories and tags open with every trashable photo selected; keep and neutral
-  categories open with nothing selected. Selection covers the whole category, not the screen: it starts as
-  "all", and un-ticking adds an exception. The bar: "1,047 photos · 920 selected · 127 protected".
-- **Keys**: D trash selected, A select all (trashable photos), H set aside, as in Search otherwise. **No Z**:
-  every action here is a visible toggle or a confirmed trashing.
+- **Selection** works as Search's results do (the user, 2026-12-07; `shared/gridSelection.ts`, which both use):
+  every page, clutter and tags too, opens with nothing selected. A click selects just that photo, Ctrl/Cmd-click
+  adds or removes one, Shift-click selects a range from the photo last clicked, a click on blank space clears;
+  the arrows move the selection (Shift extends it), Home and End select the first and last photo. Only selected
+  photos are outlined: there is no outline apart from the selection, so Space does nothing. The bar: "1,047
+  photos · 920 selected · 127 protected". (Before, clutter and tags opened with every photo selected and a click
+  set one aside.)
+- **Keys**: D trash selected, A select all (trashable photos, or none when all are), H set aside the selected
+  photos, as in Search otherwise. **No Z**: every action here is a visible toggle or a confirmed trashing.
 - **Captions**: tag badges on a category's tiles, the category on a tag's tiles. The viewer shows the photo's
   **closest match**, the one description it matched best ("Closest match: a product on a shop shelf").
 
@@ -135,10 +139,11 @@ Every photo shows, protected or not. "Protected" means protected by the current 
 the only say:
 
 - A protected photo is greyed out with a lock; hovering over it says why ("In an album", "Favourite"…).
-- Clicking it, or D with it focused, doesn't select it. A message says why and how: *"This photo is protected
-  because it's in an album. To trash it, turn off album protection in Settings."* with **Open Settings**.
-- A and pre-selection take trashable photos only. Photos of unknown status get the same treatment, with their
-  own wording; they are never trashable.
+- Clicking it selects it (so H can set it aside) and a message says why it can't be trashed and how: *"This photo
+  is protected because it's in an album. To trash it, turn off album protection in Settings."* with **Open
+  Settings**. D trashes only the selected photos that can be trashed; the question says how many selected stay.
+- A takes trashable photos only. Photos of unknown status get the same treatment, with their own wording; they
+  are never trashable.
 - With a protection switched off, those photos are ordinary photos everywhere.
 
 ### Set aside
@@ -150,11 +155,10 @@ kind). The code and these docs still say set aside.
 The one remembered choice, on every page: **"don't offer this photo here"**, the same question the lab's labels
 ask (would it be fine to offer it for the trash?).
 
-- On clutter pages, un-ticking a photo *is* setting it aside; H does the same to the focused photo. The photo
-  stays on screen with a **Doesn’t belong** label until the page is left; clicking it or H again puts it back. Not dimmed:
-  dimmed and grey is how protected photos look, and those are always there (the user, 2026-12-06).
-- On keep and neutral pages, clicking selects for trash as in Search; H sets the focused photo aside ("this
-  isn't People").
+- On every page, H sets the selected photos aside ("this isn't People"), as Search's H hides results: one photo
+  at once, several after a question. They leave the selection and stay on screen with a **Doesn’t belong** label
+  until the page is left; selected again, H puts them back. Not dimmed: dimmed and grey is how protected photos
+  look, and those are always there (the user, 2026-12-06). D never trashes a photo set aside.
 - Setting aside works on protected photos too.
 - It counts in the category or tag where the user saw the photo. Next visit, the photo is no longer in it.
   "Hidden: 12 photos you said don’t belong here. Show" brings them back, labelled, each with a way to put it back.
@@ -172,7 +176,7 @@ D opens a confirm. Each line shows only when it applies:
 4. When a protection is switched off: *"Includes 40 photos in albums (album protection is off)."*
 
 After confirming, the message stays up with **Undo** (cancels what hasn't been sent, restores what has: the
-same code as Search's Z). The photos come back on the page at once, selected as before; any already in Google
+same code as Search's Z). The photos come back on the page at once, not selected (nothing is after a trashing, as in Search); any already in Google
 Photos' trash are restored in the background. Every open page follows trashings and undos from anywhere.
 
 ## Trash history and restoring
@@ -184,7 +188,7 @@ never push it out. The records already exist: each trashed photo is a job in the
 - **Restore brings back everything that batch trashed**, even photos trashed again later: bringing back too much
   is the safe direction, and the rule is predictable. Results are read back from the trash ("812 restored · 108
   no longer in the trash").
-- A restored photo comes back as an ordinary photo: in its category after the next scan, pre-selected like the
+- A restored photo comes back as an ordinary photo: in its category after the next scan, like the
   rest. Nothing is recorded as set aside.
 - **Recently trashed**, a fold at the top of the list (the user, 2026-12-06): every batch from this tab that Google
   still keeps (30 days), newest first, each named after its category or tag, with Restore. It is the first step of

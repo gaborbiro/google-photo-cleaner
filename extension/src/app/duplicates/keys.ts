@@ -136,20 +136,22 @@ export function categoryListKey(press: KeyPress): KeyResult<CategoryListAction> 
   return { kind: 'act', action };
 }
 
-export type CategoryReviewAction = 'approve' | 'setAside' | 'selectAll' | 'toggle' | 'enter' | 'back' | 'first' | 'last' | 'left' | 'right' | 'up' | 'down' | 'smaller' | 'larger';
+export type CategoryReviewAction = 'approve' | 'setAside' | 'selectAll' | 'enter' | 'back' | 'first' | 'last' | 'left' | 'right' | 'up' | 'down' | 'smaller' | 'larger';
 
 const CATEGORY_REVIEW_KEYS: Record<string, CategoryReviewAction> = {
-  d: 'approve', h: 'setAside', a: 'selectAll', ' ': 'toggle', Enter: 'enter', Escape: 'back', Home: 'first', End: 'last',
+  d: 'approve', h: 'setAside', a: 'selectAll', Enter: 'enter', Escape: 'back', Home: 'first', End: 'last',
   ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', ...SIZE_KEYS,
 };
 
 /**
- * A category's review page: D trash, H set aside, A select all, Space toggles the outlined photo, Enter views it
- * large (or confirms), Esc cancels or goes back to the list, Home and End jump to the first and last photo. No Z:
- * every action is a visible toggle or a confirmed trashing.
+ * A category's review page, selecting as Search does: D trash, H set aside (the selected photos), A select all, the
+ * arrows move the selection (Shift extends it), Enter views the photo large (or confirms), Esc cancels or goes back to
+ * the list, Home and End select the first and last photo. Space does nothing (nor scrolls the page): there is no
+ * outline apart from the selection to toggle. No Z: every action is a visible toggle or a confirmed trashing.
  */
 export function categoryReviewKey(press: KeyPress): KeyResult<CategoryReviewAction> {
   if (!usable(press)) return { kind: 'ignore' };
+  if (press.key === ' ') return { kind: 'swallow' };
   const action = CATEGORY_REVIEW_KEYS[press.key.length === 1 ? press.key.toLowerCase() : press.key];
   if (!action) return { kind: 'ignore' };
   if (press.repeat) return { kind: 'swallow' };

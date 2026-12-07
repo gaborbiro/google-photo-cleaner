@@ -272,6 +272,7 @@ describe('the tabs of the open categories', () => {
   it('a question left unanswered is cancelled when another tab shows; nothing is trashed', async () => {
     const { model, view, fake } = await opened();
     model.openReview('parking');
+    model.selectAll();
     model.approve();
     expect(view().page!.confirm).not.toBeNull();
     model.showList();
@@ -286,6 +287,7 @@ describe('the tabs of the open categories', () => {
     expect(tiles(model).map((t) => t.mediaKey)).toEqual(['r-0', 'r-5']);
     model.openReview('receipts');
     model.rangeShown(0, 29);
+    model.selectAll();
     model.approve();
     model.enter();
     await settle();
@@ -296,33 +298,94 @@ describe('the tabs of the open categories', () => {
 });
 
 describe('a clutter page', () => {
-  it('every photo that can be trashed is selected; protected ones are not, and say why when clicked', async () => {
+  /** The selected photos, in the page's order. */
+  const selected = (model: CategoriesModel) => tiles(model).filter((t) => t.selected).map((t) => t.mediaKey);
+
+  it('opens with nothing selected (the user, 2026-12-07); a click selects one photo, and a protected one says why', async () => {
     const { model, view } = await opened();
     model.openReview('receipts');
-    const page = view().page!;
-    expect(page).toMatchObject({ barText: '30 photos · 29 selected · 1 protected', kindNote: null, canSelectAll: false, sort: 'best' });
+    expect(view().page).toMatchObject({ barText: '30 photos · 0 selected · 1 protected', kindNote: null, sort: 'best' });
     const all = tiles(model);
     expect(all.map((t) => t.mediaKey)).toEqual(Array.from({ length: 30 }, (_, i) => `r-${i}`));
-    expect(all[1]).toMatchObject({ selected: false, status: 'protected' });
-    expect(all[0]).toMatchObject({ selected: true, badges: ['Screenshots'], current: true, link: 'https://photos.google.com/photo/r-0' });
+    expect(selected(model)).toEqual([]);
+    expect(all[1]).toMatchObject({ status: 'protected' });
+    expect(all[0]).toMatchObject({ status: 'trashable', badges: ['Screenshots'], link: 'https://photos.google.com/photo/r-0' });
     model.tileClicked(1);
     expect(view().protectedNote).toEqual({ text: 'This photo is protected because it’s in an album. To trash it, turn off album protection in Settings.', settings: true });
+    expect(selected(model)).toEqual(['r-1']); // selected, so H can act on it; D never trashes it
     model.dismissProtectedNote();
+    expect(view().protectedNote).toBeNull();
+    model.tileClicked(4);
+    expect(selected(model)).toEqual(['r-4']);
     expect(view().protectedNote).toBeNull();
   });
 
-  it('a click sets a photo aside (saved, not offered again here), another puts it back', async () => {
+  it('clicks select as in Search: Ctrl/Cmd adds or removes, Shift selects a range, blank space clears; A takes every photo that can be trashed', async () => {
+    const { model, view } = await opened();
+    model.openReview('receipts');
+    model.tileClicked(2);
+    model.tileClicked(5, false, true);
+    expect(selected(model)).toEqual(['r-2', 'r-5']);
+    model.tileClicked(2, false, true);
+    expect(selected(model)).toEqual(['r-5']);
+    model.tileClicked(7, true); // from the photo last clicked, r-2
+    expect(selected(model)).toEqual(['r-2', 'r-3', 'r-4', 'r-5', 'r-6', 'r-7']);
+    model.tileClicked(10, false, true);
+    model.tileClicked(12, true, true);
+    expect(selected(model)).toEqual(['r-2', 'r-3', 'r-4', 'r-5', 'r-6', 'r-7', 'r-10', 'r-11', 'r-12']);
+    expect(view().page!.barText).toBe('30 photos · 9 selected · 1 protected');
+    model.clearSelection();
+    expect(selected(model)).toEqual([]);
+    model.selectAll();
+    expect(view().page!.barText).toBe('30 photos · 29 selected · 1 protected');
+    expect(model.tileAt(1).selected).toBe(false); // protected: A leaves it
+    model.selectAll();
+    expect(selected(model)).toEqual([]);
+  });
+
+  it('H says the selected photo doesn’t belong (saved, not offered again here); H on it again puts it back', async () => {
     const { model, view, fake } = await opened();
     model.openReview('receipts');
     model.tileClicked(3);
-    expect(model.tileAt(3)).toMatchObject({ selected: false, setAside: true, title: 'Doesn’t belong: it won’t be offered here again (“Show” at the top of the page brings it back). Click to bring it back now' });
-    expect(view().page!.barText).toBe('30 photos · 28 selected · 1 protected · 1 doesn’t belong');
+    model.setAsideSelected();
+    expect(model.tileAt(3)).toMatchObject({ selected: false, setAside: true, title: 'Doesn’t belong: it won’t be offered here again (“Show” at the top of the page brings it back). Select it and press H to bring it back now' });
+    expect(view().page!.barText).toBe('30 photos · 0 selected · 1 protected · 1 doesn’t belong');
     await settle();
     expect(fake.choices).toMatchObject([{ mediaKey: 'r-3', kind: 'setAside', atMs: NOW, context: { place: 'receipts', list: 'list-1', where: 'review' } }]);
     model.tileClicked(3);
+    model.setAsideSelected();
     await settle();
     expect(model.tileAt(3).setAside).toBe(false);
     expect(fake.choices.map((c) => c.kind)).toEqual(['setAside', 'putBack']);
+  });
+
+  it('H on several photos asks first, as Search’s Hide, and saves them at once; protected ones can be set aside too', async () => {
+    const { model, view, fake } = await opened();
+    model.openReview('receipts');
+    model.setAsideSelected();
+    expect(view().notice!.text).toBe('Select the photos that don’t belong here first.');
+    model.tileClicked(0);
+    model.tileClicked(2, true); // r-0 to r-2; r-1 is protected
+    model.setAsideSelected();
+    expect(view().page!.confirm).toEqual({
+      kind: 'setAside',
+      title: 'Doesn’t belong?',
+      lines: ['Say 3 photos don’t belong in Receipts? They won’t be offered here again; “Show” at the top of the page brings them back. Nothing is trashed.'],
+      leastSureUnseen: false,
+      buttonText: 'Doesn’t belong',
+    });
+    model.cancel();
+    await settle();
+    expect(view().page!.confirm).toBeNull();
+    expect(fake.choices).toEqual([]);
+    model.setAsideSelected();
+    model.enter();
+    await settle();
+    expect(tiles(model).slice(0, 3).map((t) => [t.setAside, t.selected])).toEqual([[true, false], [true, false], [true, false]]);
+    expect(fake.choices.map((c) => c.mediaKey)).toEqual(['r-0', 'r-1', 'r-2']);
+    expect(view().notice!.text).toBe('3 photos won’t be offered here again. Nothing was trashed.');
+    expect(fake.trashCalls).toEqual([]);
+    expect(events.filter((e) => (e as { name: string }).name === 'trash_confirmation')).toEqual([]);
   });
 
   it('a set-aside that could not be saved is undone on the page, and says so', async () => {
@@ -330,7 +393,8 @@ describe('a clutter page', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     fake.failChoices = true;
     model.openReview('receipts');
-    model.setAsideFocused();
+    model.tileClicked(0);
+    model.setAsideSelected();
     expect(model.tileAt(0).setAside).toBe(true);
     await settle();
     expect(model.tileAt(0).setAside).toBe(false);
@@ -340,7 +404,8 @@ describe('a clutter page', () => {
   it('set aside here only: the photo still shows in its tag; on the list it is counted apart, and the page can show it again', async () => {
     const { model, view } = await opened();
     model.openReview('receipts');
-    model.setAsideFocused(); // r-0
+    model.tileClicked(0);
+    model.setAsideSelected(); // r-0
     await settle();
     model.closePage('receipts');
     expect(view().sections[0]!.folds[0]!.countText).toBe('29 photos · 1 protected · 1 doesn’t belong');
@@ -356,7 +421,12 @@ describe('a clutter page', () => {
     const { model, view, fake } = await opened();
     model.openReview('receipts');
     model.approve();
+    expect(view().notice!.text).toBe('Select photos to trash first.');
+    model.selectAll();
+    model.approve();
     expect(view().page!.confirm).toEqual({
+      kind: 'trash',
+      title: 'Move to the trash?',
       lines: ['Trash 29 photos from Receipts? They stay in Google Photos’ trash for 30 days, and you can restore them from here.', 'You haven’t looked at the least sure ones yet.', 'Includes 1 favourite (favourite protection is off).'],
       leastSureUnseen: true,
       buttonText: 'Trash anyway',
@@ -364,7 +434,7 @@ describe('a clutter page', () => {
     expect(fake.trashCalls).toEqual([]);
     // Show them: the end of the Best order, where the least sure are; once drawn, they count as seen.
     model.showLeastSure();
-    expect(view().page).toMatchObject({ confirm: null, focusIndex: 29 });
+    expect(view().page).toMatchObject({ confirm: null, focusIndex: 29, barText: '30 photos · 29 selected · 1 protected' });
     model.rangeShown(18, 29);
     model.approve();
     expect(view().page!.confirm).toMatchObject({ leastSureUnseen: false, buttonText: 'Trash' });
@@ -373,13 +443,34 @@ describe('a clutter page', () => {
     expect(fake.trashCalls).toEqual([]);
   });
 
+  it('D trashes only the selected photos that can be: protected ones and those that don’t belong stay, and the question says so', async () => {
+    const { model, view, fake } = await opened();
+    model.openReview('receipts');
+    model.tileClicked(1); // protected
+    model.approve();
+    expect(view().notice!.text).toBe('None of the selected photos can be trashed: they are protected, or you said they don’t belong here.');
+    expect(view().page!.confirm).toBeNull();
+    model.tileClicked(4, true); // r-1 to r-4
+    model.approve();
+    expect(view().page!.confirm!.lines.slice(0, 2)).toEqual([
+      'Trash 3 photos from Receipts? They stay in Google Photos’ trash for 30 days, and you can restore them from here.',
+      '1 selected photo stays: protected, or you said it doesn’t belong here.',
+    ]);
+    model.enter();
+    await settle();
+    expect(fake.trashCalls.map((c) => c.keys)).toEqual([['r-2', 'r-3', 'r-4']]);
+    expect(selected(model)).toEqual([]); // as after Search's sweep
+  });
+
   it('Enter trashes what is selected, in one batch; the page and the other tabs lose them; Undo brings them back', async () => {
     const { model, view, fake } = await opened();
     let told = 0;
     model.onDecisionsChanged(() => told++);
     model.openReview('receipts');
-    model.tileClicked(3); // set aside: stays
+    model.tileClicked(3);
+    model.setAsideSelected(); // set aside: stays
     model.rangeShown(0, 29);
+    model.selectAll();
     model.approve();
     model.enter();
     await settle();
@@ -395,9 +486,9 @@ describe('a clutter page', () => {
     await settle();
     expect(fake.batches[0]!.undone).toBe(true);
     expect(view().page!.trashed).toMatchObject({ canUndo: false, text: 'Undone: the photos are back here, and any already in Google Photos’ trash are being restored.' });
-    // They are back on the page, selected again as before; the one set aside stays, labelled.
+    // They are back on the page, not selected (nothing is after a trashing); the one set aside stays, labelled.
     expect(view().page!.count).toBe(30);
-    expect(tiles(model).filter((t) => t.selected)).toHaveLength(28);
+    expect(selected(model)).toEqual([]);
     expect(tiles(model).find((t) => t.mediaKey === 'r-3')).toMatchObject({ setAside: true, selected: false, note: 'Doesn’t belong' });
     expect(tiles(model).find((t) => t.mediaKey === 'r-4')!.note).toBeNull();
     expect(told).toBe(2);
@@ -408,6 +499,7 @@ describe('a clutter page', () => {
     expect(view().recentlyTrashed).toBeNull();
     model.openReview('parking');
     model.rangeShown(0, 2);
+    model.selectAll();
     model.approve();
     model.enter();
     await settle();
@@ -422,6 +514,7 @@ describe('a clutter page', () => {
     // A tag's trashing joins it, newest first, each line named after where it came from.
     model.openReview('screenshots');
     model.rangeShown(0, 1);
+    model.selectAll();
     model.approve();
     model.enter();
     await settle();
@@ -456,6 +549,7 @@ describe('a clutter page', () => {
     model.openReview('parking');
     fake.protectedNow.add('k-0');
     model.rangeShown(0, 2);
+    model.selectAll();
     model.approve();
     model.enter();
     await settle();
@@ -468,6 +562,7 @@ describe('a clutter page', () => {
     model.libraryChanged();
     await settle();
     model.openReview('parking');
+    model.selectAll();
     model.approve();
     expect(view().page!.confirm).toBeNull();
     expect(view().notice!.text).toMatch(/more than a day old/);
@@ -477,8 +572,9 @@ describe('a clutter page', () => {
   it('leaving says how the page went, in buckets only', async () => {
     const { model } = await opened();
     model.openReview('receipts');
-    model.focusEdge('last');
-    model.setAsideFocused(); // r-29, least sure
+    model.focusEdge('last'); // selects r-29, the least sure
+    model.setAsideSelected();
+    model.selectAll();
     model.approve();
     model.enter(); // trash anyway
     await settle();
@@ -491,7 +587,7 @@ describe('keep, neutral and Hard to say pages', () => {
   it('nothing is selected; clicks and A select; the confirm warns that these are not suggestions', async () => {
     const { model, view } = await opened();
     model.openReview('people');
-    expect(view().page).toMatchObject({ barText: '25 photos · 0 selected', kindNote: 'Most people keep photos like these. Nothing is selected: click the ones to trash.', canSelectAll: true });
+    expect(view().page).toMatchObject({ barText: '25 photos · 0 selected', kindNote: 'Most people keep photos like these.' });
     model.approve();
     expect(view().notice!.text).toBe('Select photos to trash first.');
     model.tileClicked(2);
@@ -511,10 +607,10 @@ describe('keep, neutral and Hard to say pages', () => {
     expect(view().page!.confirm!.lines[1]).toBe('These aren’t suggestions: most people don’t trash photos like these.');
   });
 
-  it('a tag page offers its photos like clutter, with their category in the caption', async () => {
+  it('a tag page opens with nothing selected too, with their category in the caption', async () => {
     const { model, view } = await opened();
     model.openReview('screenshots');
-    expect(view().page).toMatchObject({ count: 2, barText: '2 photos · 2 selected', kindNote: null });
+    expect(view().page).toMatchObject({ count: 2, barText: '2 photos · 0 selected', kindNote: null });
     expect(model.tileAt(0)).toMatchObject({ mediaKey: 'r-0', badges: [], caption: expect.stringMatching(/ · Receipts$/) });
   });
 });
@@ -597,24 +693,32 @@ describe('order and moving around', () => {
     expect(model.getView().page!.likeBusy).toBe(false);
   });
 
-  it('arrows move within the rows the grid measured; Home and End jump; Enter views the photo large', async () => {
+  it('arrows move the selection within the rows the grid measured, Shift extends it; Home and End select; Enter views the photo large', async () => {
     const { model, view } = await opened();
     model.openReview('receipts');
     model.columnsMeasured(5);
+    const selected = () => tiles(model).filter((t) => t.selected).map((t) => t.mediaKey);
+    model.focusMove(0, 1); // nothing selected: the first press selects the first photo, as in Search
+    expect(selected()).toEqual(['r-0']);
     model.focusMove(0, 1);
     expect(view().page!.focusIndex).toBe(5);
-    model.focusMove(1, 0);
-    expect(view().page!.focusIndex).toBe(6);
+    expect(selected()).toEqual(['r-5']);
+    model.focusMove(1, 0, false, true);
+    expect(selected()).toEqual(['r-5', 'r-6']);
     model.focusMove(-1, 0);
+    expect(selected()).toEqual(['r-5']);
     model.focusMove(-1, 0); // the row's start: stays
     expect(view().page!.focusIndex).toBe(5);
     model.focusEdge('last');
     expect(view().page!.focusIndex).toBe(29);
+    expect(selected()).toEqual(['r-29']);
     model.focusEdge('first');
     model.enter();
     await settle();
-    expect(view().viewer).toMatchObject({ mediaKey: 'r-0', imageUrl: 'data:thumb:r-0', selectionText: 'Selected for the trash' });
-    model.viewerToggle(); // sets it aside on a clutter page
+    expect(view().viewer).toMatchObject({ mediaKey: 'r-0', imageUrl: 'data:thumb:r-0', selectionText: 'Selected for the trash', toggleText: 'Toggle selection' });
+    model.viewerToggle(); // Space: out of the selection, as in Search
+    expect(view().viewer!.selectionText).toBe('Not selected');
+    model.viewerSetAside(); // H: the photo shown doesn't belong
     expect(view().viewer!.selectionText).toBe('Doesn’t belong: not offered here');
     model.viewerStep(1);
     expect(view().viewer!.mediaKey).toBe('r-1');

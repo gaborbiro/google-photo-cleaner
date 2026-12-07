@@ -127,11 +127,14 @@ describe('Categories keys', () => {
     expect(categoryListKey(press('r', { ctrlKey: true }))).toEqual({ kind: 'ignore' }); // reloading the page
   });
 
-  it('a review page: D trash, H set aside, A all, Space the outlined photo, Enter, Esc, Home, End, arrows, − and +; no Z', () => {
-    const keys = ['d', 'h', 'a', ' ', 'Enter', 'Escape', 'Home', 'End', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', '-', '+'];
+  it('a review page: D trash, H set aside, A all, Enter, Esc, Home, End, arrows (Shift too), − and +; no Z, and Space does nothing, as in Search', () => {
+    const keys = ['d', 'h', 'a', 'Enter', 'Escape', 'Home', 'End', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', '-', '+'];
     expect(keys.map((k) => categoryReviewKey(press(k)))).toEqual(
-      ['approve', 'setAside', 'selectAll', 'toggle', 'enter', 'back', 'first', 'last', 'left', 'right', 'up', 'down', 'smaller', 'larger'].map((action) => ({ kind: 'act', action })),
+      ['approve', 'setAside', 'selectAll', 'enter', 'back', 'first', 'last', 'left', 'right', 'up', 'down', 'smaller', 'larger'].map((action) => ({ kind: 'act', action })),
     );
+    expect(categoryReviewKey(press('ArrowRight', { shiftKey: true }))).toEqual({ kind: 'act', action: 'right' });
+    // Space neither toggles (there is no outline apart from the selection) nor scrolls the page.
+    expect(categoryReviewKey(press(' '))).toEqual({ kind: 'swallow' });
     expect(categoryReviewKey(press('z'))).toEqual({ kind: 'ignore' });
     expect(categoryReviewKey(press('d', { repeat: true }))).toEqual({ kind: 'swallow' });
     // Typing in the Like box: the letters are the description's.

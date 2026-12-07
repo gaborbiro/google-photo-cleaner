@@ -124,11 +124,12 @@ export function tileSizeStyle(tilePx: number): CSSProperties {
 /** − and +: the photos one size smaller or larger (the - and + keys do the same). */
 /**
  * Space as a checkbox (the user, 2026-12-07): ticked when every photo Space acts on is marked for the trash, half
- * ticked when some are (Space then marks the rest), empty when none are. A click does what Space does.
+ * ticked when some are (Space then marks the rest), empty when none are. A click does what Space does. With nothing
+ * selected ([state] null) it isn't shown, but keeps its place, so the buttons beside it never move.
  */
-export function MarkBox({ state, onToggle }: { state: MarkState; onToggle: () => void }) {
+export function MarkBox({ state, onToggle }: { state: MarkState | null; onToggle: () => void }) {
   return (
-    <button tabIndex={-1} role="checkbox" aria-checked={state === 'all' ? true : state === 'some' ? 'mixed' : false} className={`mark-box ${state}`} onClick={onToggle}>
+    <button tabIndex={-1} role="checkbox" aria-checked={state === 'all' ? true : state === 'some' ? 'mixed' : false} className={state === null ? 'mark-box away' : `mark-box ${state}`} onClick={onToggle}>
       <span className="mark-box-square" aria-hidden="true" />
       <kbd>Space</kbd> · Trash
     </button>

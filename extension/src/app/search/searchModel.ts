@@ -142,8 +142,8 @@ export interface SearchView {
   resultText: string | null;
   /** "Trash marked (12)": what D trashes (the user, 2026-12-07). */
   trashButtonText: string;
-  /** Space's checkbox: whether the selected photos are marked. */
-  markState: MarkState;
+  /** Space's checkbox: whether the selected photos are marked; null (not shown) while nothing is selected. */
+  markState: MarkState | null;
   hiddenText: string | null;
   blockedText: string | null;
   sort: Sort;
@@ -888,7 +888,7 @@ export class SearchModel {
             : 'Searching…',
       resultText: this.query && !this.library?.blocked ? count(this.shown.length, 'best match', 'best matches') : null,
       trashButtonText: `Trash marked (${n(this.marked.size)})`,
-      markState: markStateOf([...this.grid.selected], this.marked),
+      markState: this.grid.selected.size === 0 ? null : markStateOf([...this.grid.selected], this.marked),
       hiddenText: this.query && hiddenParts.length > 0 ? hiddenParts.join(' · ') : null,
       blockedText: this.library?.blocked ? BLOCKED_TEXT[this.library.blocked] : this.library?.scanOutOfDate ? SCAN_OUT_OF_DATE_TEXT : null,
       sort: this.sort,

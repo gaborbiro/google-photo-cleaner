@@ -461,7 +461,7 @@ describe('a clutter page', () => {
   it('Space marks for the trash only the selected photos that can be; D trashes the marked ones, wherever the selection is', async () => {
     const { model, view, fake } = await opened();
     model.openReview('receipts');
-    expect(view().page!.markState).toBe('none');
+    expect(view().page!.markState).toBeNull(); // nothing selected: Space's checkbox isn't shown (the user, 2026-12-07)
     model.tileClicked(4, true); // r-0 to r-4; r-1 is protected
     model.markSelected();
     expect(tiles(model).filter((t) => t.trash).map((t) => t.mediaKey)).toEqual(['r-0', 'r-2', 'r-3', 'r-4']);

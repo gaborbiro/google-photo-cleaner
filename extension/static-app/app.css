@@ -519,6 +519,8 @@ button.settings-tab-button { margin-left: auto; display: inline-flex; align-item
 .bar-end .size-buttons { margin-left: 0; }
 /* Space as a checkbox: empty, half ticked (some of the photos it acts on are marked for the trash) or ticked (all are). */
 .mark-box { display: inline-flex; align-items: center; gap: var(--space-2); }
+/* Nothing selected: not shown, but its place kept, so the buttons after it don't move as the selection comes and goes. */
+.mark-box.away { visibility: hidden; }
 .mark-box-square { position: relative; flex: none; width: 16px; height: 16px; box-sizing: border-box; border: 2px solid var(--pc-muted); border-radius: 4px; }
 .mark-box.some .mark-box-square { border-color: var(--pc-trash); }
 .mark-box.some .mark-box-square::after { content: ''; position: absolute; left: 2px; right: 2px; top: 5px; height: 2px; background: var(--pc-trash); }

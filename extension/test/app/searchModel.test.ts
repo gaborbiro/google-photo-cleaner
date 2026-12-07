@@ -297,6 +297,7 @@ describe('Search & sweep', () => {
     model.tileClicked(3, false, true); // and taken out again
     expect(view().tiles.filter((t) => t.trash).map((t) => [t.mediaKey, t.note])).toEqual([['box1', 'Trash'], ['box2', 'Trash'], ['tub', 'Trash']]);
     model.clearSelection(); // a click on blank space: the marks stay
+    expect(view().markState).toBeNull(); // nothing selected: Space's checkbox isn't shown
     model.approve();
     expect(view().confirmText).toBe("Move 3 photos to the trash? They go to Google Photos' trash, where they stay for 30 days.");
     model.cancel();

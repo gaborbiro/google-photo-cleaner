@@ -256,8 +256,8 @@ export interface ReviewPageView {
   barText: string;
   /** "Trash marked (2)": the photos D would trash (the user, 2026-12-07). */
   trashButtonText: string;
-  /** Space's checkbox: whether the selected photos that can be trashed from here are marked. */
-  markState: MarkState;
+  /** Space's checkbox: whether the selected photos that can be trashed from here are marked; null (not shown) while nothing is selected. */
+  markState: MarkState | null;
   sort: Sort;
   /** The Like box is open in place of the order's buttons (the magnifier, 2026-12-05). */
   likeOpen: boolean;
@@ -1704,7 +1704,7 @@ export class CategoriesModel {
           : null,
       barText: bar.join(' · '),
       trashButtonText: `Trash marked (${n(this.keysToTrash(page).length)})`,
-      markState: markStateOf(this.selectedKeys(page).filter((key) => this.trashableHere(page, key)), page.marked),
+      markState: page.grid.selected.size === 0 ? null : markStateOf(this.selectedKeys(page).filter((key) => this.trashableHere(page, key)), page.marked),
       sort: page.sort,
       likeOpen: page.likeOpen,
       likeText: page.likeText,

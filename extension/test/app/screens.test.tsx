@@ -1506,7 +1506,8 @@ describe('the Categories tab', () => {
     // Selected only: the plain outline. Space marks it for the trash: framed in red with "Trash" on it (the user, 2026-12-07).
     expect(categoryTiles(root)[2]!.className).toBe('category-tile selected');
     const markBox = () => root.querySelector<HTMLElement>('.categories:not([hidden]) .category-bar [role="checkbox"]')!;
-    expect(markBox().getAttribute('aria-checked')).toBe('false'); // Space's checkbox: empty
+    expect(markBox().className).toBe('mark-box none'); // Space's checkbox: shown and empty
+    expect(markBox().getAttribute('aria-checked')).toBe('false');
     press(' ');
     await pageBarShows(root, '3 photos · 1 protected', 1, 1);
     expect(markBox().getAttribute('aria-checked')).toBe('true');
@@ -1516,6 +1517,7 @@ describe('the Categories tab', () => {
     await pageBarShows(root, '3 photos · 1 protected', 2, 1);
     root.querySelector<HTMLElement>('.categories:not([hidden]) .category-head h2')!.click(); // blank space clears the selection, not the marks
     await pageBarShows(root, '3 photos · 1 protected', 0, 1);
+    expect(markBox().className).toBe('mark-box away'); // nothing selected: not shown, but keeps its place
     press('a'); // every photo that can be trashed
     await pageBarShows(root, '3 photos · 1 protected', 2, 1);
     expect(markBox().getAttribute('aria-checked')).toBe('mixed'); // half ticked: one of them is marked

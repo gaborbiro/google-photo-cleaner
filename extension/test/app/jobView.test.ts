@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { NO_ANALYSIS } from '../../src/app/ai/analysis';
 import { endJob, markAlive, NO_PROGRESS, NOT_RESPONDING_TEXT, pauseJob, reportProgress, setFullSpeed, startAnalysisJob, startScanJob } from '../../src/app/shared/job';
 import type { ReportView } from '../../src/app/scan/report';
-import { accountLabel, ANALYSIS_FOLLOWS_SCAN_MS, backgroundBusy, checkedText, copyReportText, documentTitle, launchButton, protectionText, reviewAccount, reviewPageView, scanTabTitle, scanView, surfaceView, versionLabel, versionLine } from '../../src/app/shared/jobView';
+import {
+  accountLabel, addressAccount, ANALYSIS_FOLLOWS_SCAN_MS, backgroundBusy, checkedText, copyButtonText, copyReportText, diagnosticsCopyText, documentTitle, erasedAddress, launchButton,
+  protectionBoxes, protectionText, reviewAccount, reviewPageView, scanCardView, scanTabTitle, scanView, surfaceView, versionLabel, versionLine, withProtectionChoice,
+} from '../../src/app/shared/jobView';
 import { accountAnswer, markScanning, panelOptions, panelTab, photosTabOf, requestedReviewTab, reviewUrl } from '../../src/app/shared/messages';
 import { ALL_PROTECTED } from '../../src/app/shared/preferences';
 
@@ -314,6 +317,68 @@ describe('one Scan in two stages', () => {
   });
 });
 
+describe('the Scan card', () => {
+  const reading = markAlive(reportProgress(startScanJob('acc1', 0), { ...NO_PROGRESS, phase: 'LIBRARY', libraryEntries: 10 }, 1_000), NOW);
+  const scanned = endJob(reading, 'completed', null, NOW);
+  const analysing = markAlive(reportProgress(
+    startAnalysisJob('acc1', 0, null, NO_ANALYSIS), { ...NO_ANALYSIS, stage: 'analysing', photos: 10, analysed: 4, newPhotos: 10, newAnalysed: 4, detail: 140 }, 1,
+  ), NOW);
+  const report = { summary: 'All 10 photos checked.', warningText: null, copyText: 'Report', tone: 'good' } as unknown as ReportView;
+
+  it('has the scan view, with the title button shown unless a warning carries it, and Pause not highlighted', () => {
+    const running = scanCardView(scanned, analysing, report, NOW, 'tab', '1.2.3');
+    expect(running).toMatchObject({ title: 'Scanning', action: 'pause', actionShown: true, actionPrimary: false });
+    expect(scanCardView(null, null, null, NOW, 'popup', '1.2.3')).toMatchObject({ action: 'start', actionShown: true, actionPrimary: true });
+    // Paused until Google Photos opens again: the step's warning carries the button, so the title has none.
+    const waiting = pauseJob({ ...reading, resumeWhenPhotosOpen: true }, NOW);
+    const card = scanCardView({ ...waiting, resumeWhenPhotosOpen: true }, null, null, NOW, 'tab', '1.2.3');
+    expect(card.steps[0].noticeAction).not.toBeNull();
+    expect(card.actionShown).toBe(false);
+  });
+
+  it('marks the running step as the current one', () => {
+    expect(scanCardView(reading, null, null, NOW, 'tab', '1.2.3').steps.map((s) => s.current)).toEqual([true, false]);
+    expect(scanCardView(scanned, analysing, report, NOW, 'tab', '1.2.3').steps.map((s) => s.current)).toEqual([false, true]);
+  });
+
+  it('gives the protection report to the step that knows what is protected, once it is worked out', () => {
+    const [library, analysis] = scanCardView(scanned, analysing, report, NOW, 'tab', '1.2.3').steps;
+    expect(library.report).toEqual({ report, detailText: 'Detail 140', versionText: 'Photo Cleaner 1.2.3', supportLines: [], copyText: 'Report\nPhoto Cleaner 1.2.3' });
+    expect(analysis.report).toBeNull();
+    expect(scanCardView(scanned, analysing, undefined, NOW, 'tab', '1.2.3').steps[0].report).toBeNull(); // still working it out
+    expect(scanCardView(reading, null, report, NOW, 'tab', '1.2.3').steps[0].report).toBeNull(); // a previous scan's, while reading
+  });
+
+  it('offers Copy diagnostics where a step stopped on a problem, or its report says nothing can be trashed', () => {
+    expect(scanCardView(scanned, analysing, report, NOW, 'tab', '1.2.3').steps.map((s) => s.diagnosticsOffered)).toEqual([false, false]);
+    const bad = { ...report, tone: 'bad' } as ReportView;
+    expect(scanCardView(scanned, analysing, bad, NOW, 'tab', '1.2.3').steps.map((s) => s.diagnosticsOffered)).toEqual([true, false]);
+    const failed = endJob(analysing, 'failed', 'The AI stopped.', NOW);
+    expect(scanCardView(scanned, failed, report, NOW, 'tab', '1.2.3').steps.map((s) => s.diagnosticsOffered)).toEqual([false, true]);
+  });
+
+  it('copy buttons say when they have copied', () => {
+    expect(copyButtonText(false, 'Copy report')).toBe('Copy report');
+    expect(copyButtonText(true, 'Copy report')).toBe('Copied');
+  });
+
+  it('Copy diagnostics copies once the problem log and the usage answer have loaded', () => {
+    const input = { log: { problems: [], runs: [] }, usageAnswer: null, usageConfig: null, version: '1.2.3', nowMs: NOW, scan: scanned, analysis: analysing, report: null };
+    expect(diagnosticsCopyText({ ...input, log: undefined })).toBeNull();
+    expect(diagnosticsCopyText({ ...input, usageAnswer: undefined })).toBeNull();
+    expect(diagnosticsCopyText(input)).toContain('1.2.3');
+  });
+
+  it("Settings' protection boxes, and ticking or unticking one", () => {
+    expect(protectionBoxes({ favourites: true, albums: false, archived: true })).toEqual([
+      { key: 'favourites', label: 'favourites', checked: true },
+      { key: 'albums', label: 'in an album', checked: false },
+      { key: 'archived', label: 'archived', checked: true },
+    ]);
+    expect(withProtectionChoice(ALL_PROTECTED, 'albums', false)).toEqual({ ...ALL_PROTECTED, albums: false });
+  });
+});
+
 describe('the review tab', () => {
   const finishedScan = (account: string) => endJob(startScanJob(account, 0), 'completed', null, NOW);
 
@@ -321,6 +386,22 @@ describe('the review tab', () => {
     expect(reviewAccount('acc2', { fingerprint: 'acc1' })).toBe('acc2');
     expect(reviewAccount(null, { fingerprint: 'acc1' })).toBe('acc1');
     expect(reviewAccount(null, null)).toBeNull();
+    expect(addressAccount('?account=acc2')).toBe('acc2');
+    expect(addressAccount('')).toBeNull();
+    // After an erase there is no account to show, whatever the address said.
+    expect(addressAccount('?account=acc2&erased=1')).toBeNull();
+    expect(erasedAddress('?erased=1')).toBe(true);
+    expect(erasedAddress('?account=acc2')).toBe(false);
+  });
+
+  it('titles the browser tab with the Scan’s progress, and turns its icon while the Scan runs', () => {
+    const input = { selected: 'acc1', signedIn: null, jobs: [], choices: ALL_PROTECTED, nowMs: NOW, version: '0.4.14', localBuild: false };
+    const running = reportProgress(startAnalysisJob('acc1', 0, null, NO_ANALYSIS), { ...NO_ANALYSIS, stage: 'analysing', photos: 10, analysed: 4, newPhotos: 10, newAnalysed: 4 }, 1);
+    const scanning = reviewPageView({ ...input, scan: finishedScan('acc1'), analysis: markAlive(running, NOW) });
+    expect(scanning).toMatchObject({ documentTitle: '40% · Scanning · Photo Cleaner', tabIconSpinning: true });
+    expect(reviewPageView({ ...input, scan: finishedScan('acc1'), analysis: endJob(running, 'completed', null, NOW) })).toMatchObject({ documentTitle: 'Photo Cleaner', tabIconSpinning: false });
+    expect(reviewPageView({ ...input, scan: undefined, analysis: undefined })).toMatchObject({ documentTitle: 'Photo Cleaner', tabIconSpinning: false }); // loading
+    expect(reviewPageView({ ...input, selected: null, scan: null, analysis: null })).toMatchObject({ documentTitle: 'Photo Cleaner', tabIconSpinning: false });
   });
 
   it('names the account, shows the version, labels the tabs and lists the other accounts with links', () => {

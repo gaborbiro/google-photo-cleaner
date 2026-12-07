@@ -2,7 +2,8 @@
 // the desktop's ReviewViewModel behaviour.
 
 import { describe, expect, it, vi } from 'vitest';
-import { ACTION_FAILED, DuplicatesReview, type LoadedQueue, type ReviewDeps } from '../../src/app/duplicates/reviewModel';
+import { ACTION_FAILED, DuplicatesReview, NO_QUEUE_PROBLEMS, QUEUE_STOPPED_TEXT, QUEUE_UNREADABLE_TEXT, type LoadedQueue, type ReviewDeps } from '../../src/app/duplicates/reviewModel';
+import { INCOMPATIBLE_TEXT } from '../../src/app/shared/googleProblems';
 import type { StoredDecision } from '../../src/app/duplicates/reviewStore';
 import type { DecisionKind, DuplicateGroup, GroupMember } from '../../src/app/duplicates/rules';
 import { memorySizeMemory } from '../../src/app/shared/photoSize';
@@ -595,6 +596,33 @@ describe('the Duplicates review', () => {
     expect(view().group!.tiles[2]).toMatchObject({ imageUrl: null, error: 'Preview unavailable: Photo Cleaner needs an update' });
     review.setQueueStatus({ counts: { QUEUED: 1, COMPLETED: 3, RESTORED: 1 }, waitingReason: null });
     expect(view().queueText).toBe('Trash queue: 1 queued · 3 in trash · 0 blocked · 0 failed · 0 cancelled · 1 restored');
+    expect(view().queueProblemLines).toEqual([]);
+  });
+
+  it('says what went wrong in the trash queue: failed photos, failing restores, a stop, a queue that could not be read', async () => {
+    const { review, view } = await opened(new Fakes());
+    const counts = { QUEUED: 2, FAILED: 3, RESTORE_REQUESTED: 1 };
+    review.setQueueStatus({ counts, waitingReason: null }, {
+      stopped: false, failed: 3, failedReason: 'Google Photos accepted the request, but the photo is not in its trash', restoreFailing: 1, restoreReason: 'network.',
+    });
+    expect(view().queueProblemLines).toEqual([
+      '3 photos could not be moved to the trash (Google Photos accepted the request, but the photo is not in its trash).',
+      '1 photo could not be restored from the trash yet; trying again (network).',
+    ]);
+
+    // Stopped at an answer from Google it can't use: the shared words, once (not again as why it waits).
+    review.setQueueStatus({ counts, waitingReason: INCOMPATIBLE_TEXT }, { ...NO_QUEUE_PROBLEMS, stopped: true });
+    expect(view().queueProblemLines).toEqual([QUEUE_STOPPED_TEXT]);
+    expect(QUEUE_STOPPED_TEXT).toContain(INCOMPATIBLE_TEXT);
+    expect(view().queueWaitingText).toBeNull();
+
+    // Not read: the counts last read stay, and the screen says they may be out of date; the next read clears it.
+    review.queueStatusFailed();
+    expect(view().queueProblemLines).toEqual([QUEUE_UNREADABLE_TEXT, QUEUE_STOPPED_TEXT]);
+    expect(view().queueText).toContain('3 failed');
+    review.setQueueStatus({ counts: { QUEUED: 1 }, waitingReason: 'Waiting: no library scan.' });
+    expect(view().queueProblemLines).toEqual([]);
+    expect(view().queueWaitingText).toBe('Waiting: no library scan.');
   });
 
   it('a failed undo says so and leaves the review usable', async () => {

@@ -4,7 +4,7 @@
 import { Fragment, type RefObject, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { gridKey } from '../duplicates/keys';
 import { DuplicatesReview, type DuplicatesView, type TileView } from '../duplicates/reviewModel';
-import { trashQueueStatus } from '../duplicates/session';
+import { trashQueueProblems, trashQueueStatus } from '../duplicates/session';
 import { onJobsChanged } from '../shared/store';
 import { ProtectionLine } from '../ui/JobCard';
 import { frameOf, ScrollFrame } from '../ui/scrollFrames';
@@ -28,16 +28,20 @@ function useTopRowInView(groupId: string | null, bar: RefObject<HTMLElement | nu
 }
 
 /**
- * Reads the background trash queue's status for sweeps from Search as well as Duplicates' decisions.
+ * Reads the background trash queue's status for sweeps from Search as well as Duplicates' decisions, and what
+ * went wrong in it; when it can't be read, the review says so.
  */
 export function useTrashQueueStatus(account: string | null, review: DuplicatesReview | null): void {
   useEffect(() => {
     if (account === null || review === null) return;
     let alive = true;
     const load = () => {
-      void trashQueueStatus(account).then(
-        (status) => alive && review.setQueueStatus(status),
-        (error: unknown) => console.error('Photo Cleaner: could not read the trash queue', error),
+      void Promise.all([trashQueueStatus(account), trashQueueProblems(account)]).then(
+        ([status, problems]) => { if (alive) review.setQueueStatus(status, problems); },
+        (error: unknown) => {
+          console.error('Photo Cleaner: could not read the trash queue', error);
+          if (alive) review.queueStatusFailed();
+        },
       );
     };
     load();
@@ -90,6 +94,7 @@ function Status({ view, protectionText, openScan, openSettings }: { view: Duplic
       {view.notAnalysedText && <span className="warn">{view.notAnalysedText}</span>}
       {view.queueText && <span className="muted">{view.queueText}</span>}
       {view.queueWaitingText && <span className="warn">{view.queueWaitingText}</span>}
+      {view.queueProblemLines.map((line) => <span key={line} className="warn queue-problem" role="alert">{line}</span>)}
     </section>
   );
 }

@@ -71,7 +71,8 @@ const NO_TAB: AccountAnswer = { account: null, problem: 'No Google Photos tab is
 let account: AccountAnswer | { error: string } | (() => Promise<AccountAnswer>);
 /** What the pages asked the background page, in order. */
 let sent: { kind: string; [key: string]: unknown }[];
-let eraseAnswer: { ok?: true; error?: string };
+/** The background page's answer to erasing, or a function giving it (it may never come, or reject). */
+let eraseAnswer: { ok?: true; error?: string } | (() => Promise<unknown>);
 /** What the pages asked of Chrome's side panel, in order. */
 let sidePanelCalls: [string, unknown][];
 let runtimeListeners: Set<(message: unknown, sender: chrome.runtime.MessageSender) => void>;
@@ -92,7 +93,7 @@ function pretendExtension() {
           return { ok: true };
         }
         if (request.kind === 'app-account') return typeof account === 'function' ? account() : account;
-        if (request.kind === 'app-erase-all') return eraseAnswer;
+        if (request.kind === 'app-erase-all') return typeof eraseAnswer === 'function' ? eraseAnswer() : eraseAnswer;
         if (request.kind === 'app-open-photos') return { tabId: PHOTOS_TAB };
         if (request.kind === 'app-run-op' && request.op === 'fetchPreview') return { ok: true, data: { contentType: 'image/jpeg', base64: 'AAAA' } };
         if (request.kind === 'app-run-op' && (request.op === 'listTrashPage' || request.op === 'moveToTrash' || request.op === 'restoreFromTrash')) {
@@ -915,6 +916,44 @@ describe('clicks and keys reach what they should', () => {
     expect(location.hash).toBe('');
   });
 
+  it('Duplicates: says what went wrong in the trash queue, in the shared words when Google answered unexpectedly', async () => {
+    await scannedAndAnalysed(indexedDB);
+    const reviewStore = new IndexedDbReviewStore(indexedDB);
+    const decide = (i: number) => reviewStore.recordDecision('account-a', `elsewhere-${i}`, 'APPROVED', [{ mediaKey: `lib-${i}`, dedupKey: fakeDedupKey(i) }], [`lib-${i}`], NOW);
+    await decide(4);
+    const [failed] = await reviewStore.jobs('account-a', ['QUEUED']);
+    await reviewStore.transition(failed!.id, 'QUEUED', 'SENDING', null, NOW);
+    await reviewStore.transition(failed!.id, 'SENDING', 'FAILED', 'Google Photos accepted the request, but the photo is not in its trash', NOW);
+    const root = await open('review', '?account=account-a#duplicates');
+    await shows(root, '1 photo could not be moved to the trash (Google Photos accepted the request, but the photo is not in its trash).');
+    expect(root.textContent).not.toContain('no longer understands');
+
+    // The background page stops the queue at an answer it can't use; the open tab hears of it.
+    await decide(5);
+    const { INCOMPATIBLE_TEXT } = await import('../../src/app/shared/googleProblems');
+    await reviewStore.stopTrashWork('account-a', INCOMPATIBLE_TEXT, NOW);
+    await shows(root, `Photos waiting for the trash were not moved. ${INCOMPATIBLE_TEXT}`, '1 photo could not be moved to the trash');
+    expect(root.querySelectorAll('.queue-problem')).toHaveLength(2);
+  });
+
+  it('review tab: listens for tabs asked for in the address once, however often it draws', async () => {
+    await scannedAndAnalysed(indexedDB);
+    const listens = vi.spyOn(window, 'addEventListener');
+    const stops = vi.spyOn(window, 'removeEventListener');
+    const hashListeners = (spy: MockInstance) => spy.mock.calls.filter(([type]) => type === 'hashchange').length;
+    const root = await open('review', '?account=account-a');
+    await click(root, 'Duplicates');
+    await vi.waitFor(() => expect(labels(root)).toHaveLength(3), { timeout: 3_000 });
+    await click(root, 'Search');
+    await click(root, 'Settings');
+    await vi.waitFor(() => expect(root.querySelector('nav.tabs [aria-current="page"]')?.textContent).toBe('Settings'));
+    location.hash = 'scan'; // asked while open: follows, as before
+    await vi.waitFor(() => expect(root.querySelector('nav.tabs [aria-current="page"]')?.textContent).toMatch(/^Scan/));
+    expect(location.hash).toBe('');
+    expect(hashListeners(listens)).toBe(1);
+    expect(hashListeners(stops)).toBe(0);
+  });
+
   it.each([
     ['still looking', null],
     ['a sleeping tab', 'The Google Photos tab is asleep; click on it to wake it.'],
@@ -1283,10 +1322,22 @@ describe('clicks and keys reach what they should', () => {
     await click(root, 'Confirm to erase');
     await shows(root, 'Another Photo Cleaner page is still holding the saved data.', 'Confirm to erase');
 
-    eraseAnswer = { ok: true };
+    // The background page didn't answer (it was restarted meanwhile): said so, never left "Erasing…".
+    eraseAnswer = () => Promise.reject(new Error('The message port closed before a response was received.'));
     await click(root, 'Confirm to erase');
-    await vi.waitFor(() => expect(requests('app-erase-all')).toHaveLength(2));
-    await shows(root, 'Erasing…'); // the background page then makes every page start over
+    await shows(root, "Photo Cleaner's background page didn't answer", 'Confirm to erase');
+    expect(root.textContent).not.toContain('Erasing…');
+
+    // While the background page erases, the buttons wait; once it has, the card says so (and every page starts over).
+    let answer: (value: unknown) => void = () => {};
+    eraseAnswer = () => new Promise((resolve) => { answer = resolve; });
+    await click(root, 'Confirm to erase');
+    await vi.waitFor(() => expect(requests('app-erase-all')).toHaveLength(3));
+    await shows(root, 'Erasing…');
+    expect([...root.querySelectorAll<HTMLButtonElement>('.erase-buttons button')].map((b) => b.disabled)).toEqual([true, true]);
+    answer({ ok: true });
+    await shows(root, "Photo Cleaner's data has been erased. This page starts over in a moment.");
+    expect(root.textContent).not.toContain('Erasing…');
   });
 });
 

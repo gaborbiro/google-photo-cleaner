@@ -8,7 +8,7 @@ import { DOESNT_BELONG, SORTS, type CategoriesModel, type FoldView, type History
 import { ProtectionLine } from '../ui/JobCard';
 import { ScrollFrame, type FramePlace } from '../ui/scrollFrames';
 import { VirtualGrid } from '../ui/VirtualGrid';
-import { enter, SizeButtons, tileSizeStyle, Toast, usePinnedHeight, useWorkbenchKeys, Viewer, type Motion } from '../ui/Workbench';
+import { enter, MarkBox, SizeButtons, tileSizeStyle, Toast, usePinnedHeight, useWorkbenchKeys, Viewer, type Motion } from '../ui/Workbench';
 
 /** A magnifier, for the Like box (Tabler's "search" icon, MIT). */
 function SearchIcon() {
@@ -166,7 +166,7 @@ function ReviewPage({ page, model, active, protectionText, openSettings, tilePx,
           <div className="selection">{page.barText}</div>
           <div className="buttons">
             <button tabIndex={-1} className="danger-outline" onClick={() => model.approve()}><kbd>D</kbd> · {page.trashButtonText}</button>
-            <button tabIndex={-1} onClick={() => model.markSelected()}><kbd>Space</kbd> · Mark for trash</button>
+            <MarkBox state={page.markState} onToggle={() => model.markSelected()} />
             <button tabIndex={-1} onClick={() => model.setAsideSelected()}><kbd>H</kbd> · {DOESNT_BELONG}</button>
             <button tabIndex={-1} onClick={() => model.selectAll()}><kbd>A</kbd> · Select all</button>
             <button tabIndex={-1} onClick={() => model.focusEdge('last')}><kbd>End</kbd> · Least sure</button>

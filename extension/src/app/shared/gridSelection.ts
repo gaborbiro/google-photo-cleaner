@@ -16,6 +16,18 @@ export interface GridSelection {
  */
 export const SELECT_HELP = 'Click to select, Ctrl/Cmd-click to add or remove a photo, Shift-click to select a range';
 
+/**
+ * Whether the photos Space acts on are marked for the trash, drawn as Space's checkbox (the user, 2026-12-07): none
+ * (empty: Space marks them), some (half ticked: Space marks the rest), or all (ticked: Space unmarks them).
+ */
+export type MarkState = 'none' | 'some' | 'all';
+
+/** The [MarkState] of [keys], the photos Space would act on, given which are [marked]. */
+export function markStateOf(keys: readonly string[], marked: ReadonlySet<string>): MarkState {
+  const count = keys.filter((key) => marked.has(key)).length;
+  return count === 0 ? 'none' : count === keys.length ? 'all' : 'some';
+}
+
 export function newSelection(): GridSelection {
   return { selected: new Set(), focus: 0, rangeStart: null };
 }

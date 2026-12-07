@@ -3,6 +3,7 @@
 
 import { type CSSProperties, type RefObject, useEffect, useRef, useState } from 'react';
 import { HeldArrow, repeatsWhenHeld, viewerKey, type KeyPress, type KeyResult, type ViewerAction } from '../duplicates/keys';
+import type { MarkState } from '../shared/gridSelection';
 
 function pressOf(e: KeyboardEvent): KeyPress {
   const target = e.target as HTMLElement | null;
@@ -121,6 +122,19 @@ export function tileSizeStyle(tilePx: number): CSSProperties {
 }
 
 /** − and +: the photos one size smaller or larger (the - and + keys do the same). */
+/**
+ * Space as a checkbox (the user, 2026-12-07): ticked when every photo Space acts on is marked for the trash, half
+ * ticked when some are (Space then marks the rest), empty when none are. A click does what Space does.
+ */
+export function MarkBox({ state, onToggle }: { state: MarkState; onToggle: () => void }) {
+  return (
+    <button tabIndex={-1} role="checkbox" aria-checked={state === 'all' ? true : state === 'some' ? 'mixed' : false} className={`mark-box ${state}`} onClick={onToggle}>
+      <span className="mark-box-square" aria-hidden="true" />
+      <kbd>Space</kbd> · Trash
+    </button>
+  );
+}
+
 export function SizeButtons({ canShrink, canGrow, onResize }: { canShrink: boolean; canGrow: boolean; onResize: (delta: 1 | -1) => void }) {
   return (
     <span className="segmented size-buttons" role="group" aria-label="Photo size">

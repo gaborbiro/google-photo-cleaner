@@ -291,7 +291,10 @@ describe('Search & sweep', () => {
     expect(view()).toMatchObject({ resultText: '4 best matches', trashButtonText: 'Trash marked (0)' });
     expect(view().tiles.filter((t) => t.trash)).toEqual([]);
     model.markSelected();
-    expect(view()).toMatchObject({ trashButtonText: 'Trash marked (3)' });
+    expect(view()).toMatchObject({ trashButtonText: 'Trash marked (3)', markState: 'all' });
+    model.tileClicked(3, true, true); // cat, added to the selection: half ticked
+    expect(view().markState).toBe('some');
+    model.tileClicked(3, false, true); // and taken out again
     expect(view().tiles.filter((t) => t.trash).map((t) => [t.mediaKey, t.note])).toEqual([['box1', 'Trash'], ['box2', 'Trash'], ['tub', 'Trash']]);
     model.clearSelection(); // a click on blank space: the marks stay
     model.approve();

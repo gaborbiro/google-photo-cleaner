@@ -12,7 +12,7 @@ import { previewProblem } from '../shared/googleProblems';
 import { TRASH_DAYS } from '../shared/constants';
 import { PhotoSize, type SizeMemory, type SizeStep } from '../shared/photoSize';
 import { ViewRotations } from '../shared/viewRotation';
-import { clearSelection, clickAt, moveBy, newSelection, SELECT_HELP, selectAllOf, type GridSelection } from '../shared/gridSelection';
+import { clearSelection, clickAt, moveBy, newSelection, SELECT_HELP, selectAllOf, markStateOf, type GridSelection, type MarkState } from '../shared/gridSelection';
 import type { ProtectionChoices } from '../shared/preferences';
 import type { LocationField } from '../scan/model';
 import type { Quality } from '../ai/quality';
@@ -142,6 +142,8 @@ export interface SearchView {
   resultText: string | null;
   /** "Trash marked (12)": what D trashes (the user, 2026-12-07). */
   trashButtonText: string;
+  /** Space's checkbox: whether the selected photos are marked. */
+  markState: MarkState;
   hiddenText: string | null;
   blockedText: string | null;
   sort: Sort;
@@ -886,6 +888,7 @@ export class SearchModel {
             : 'Searching…',
       resultText: this.query && !this.library?.blocked ? count(this.shown.length, 'best match', 'best matches') : null,
       trashButtonText: `Trash marked (${n(this.marked.size)})`,
+      markState: markStateOf([...this.grid.selected], this.marked),
       hiddenText: this.query && hiddenParts.length > 0 ? hiddenParts.join(' · ') : null,
       blockedText: this.library?.blocked ? BLOCKED_TEXT[this.library.blocked] : this.library?.scanOutOfDate ? SCAN_OUT_OF_DATE_TEXT : null,
       sort: this.sort,

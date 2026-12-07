@@ -133,7 +133,10 @@ viewer, tile sizes, trash queue) on the category's photos:
   and last photo. The selection has the plain outline and is only what you're working on.
 - **Marked for the trash** is apart from the selection (the user, 2026-12-07: a stray click lost a selection built
   for the trash). **Space** marks the selected photos, or unmarks them when they all are already, as Space toggles
-  the trash in Duplicates; a click never unmarks. A marked photo is framed in red, as in Duplicates, with a small
+  the trash in Duplicates; a click never unmarks. Space's button is a checkbox of the selection (the user,
+  2026-12-07): empty when none of the selected photos is marked, half ticked when some are (Space then marks the
+  rest), ticked when all are (Space unmarks them), so a press that only changes photos off screen still shows. The
+  same checkbox is in Search and, for the outlined photos, in Duplicates. A marked photo is framed in red, as in Duplicates, with a small
   "Trash" label on it, and can be selected too. Only photos that can be trashed from here are marked; one set aside
   (H) is unmarked. Marks last while the page's tab is open; after a trashing none are left. There is no green:
   nothing is marked "keep". The bar: "1,047 photos · 127 protected", and how many are marked is on the Trash button,

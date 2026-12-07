@@ -7,7 +7,7 @@ import { emitUsage } from '../shared/usageClient';
 import type { UsageEvent } from '../shared/usage';
 import { PhotoSize, type SizeMemory } from '../shared/photoSize';
 import { ViewRotations } from '../shared/viewRotation';
-import { clearSelection, clickAt, moveBy, newSelection, SELECT_HELP, selectAllOf, selectOnly, type GridSelection } from '../shared/gridSelection';
+import { clearSelection, clickAt, moveBy, newSelection, SELECT_HELP, selectAllOf, selectOnly, markStateOf, type GridSelection, type MarkState } from '../shared/gridSelection';
 import { Thumbnails } from '../shared/thumbnails';
 import { previewProblem } from '../shared/googleProblems';
 import { TRASH_DAYS } from '../shared/constants';
@@ -256,6 +256,8 @@ export interface ReviewPageView {
   barText: string;
   /** "Trash marked (2)": the photos D would trash (the user, 2026-12-07). */
   trashButtonText: string;
+  /** Space's checkbox: whether the selected photos that can be trashed from here are marked. */
+  markState: MarkState;
   sort: Sort;
   /** The Like box is open in place of the order's buttons (the magnifier, 2026-12-05). */
   likeOpen: boolean;
@@ -1702,6 +1704,7 @@ export class CategoriesModel {
           : null,
       barText: bar.join(' · '),
       trashButtonText: `Trash marked (${n(this.keysToTrash(page).length)})`,
+      markState: markStateOf(this.selectedKeys(page).filter((key) => this.trashableHere(page, key)), page.marked),
       sort: page.sort,
       likeOpen: page.likeOpen,
       likeText: page.likeText,

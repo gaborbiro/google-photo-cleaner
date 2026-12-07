@@ -1,14 +1,14 @@
 // The Duplicates review in the review tab: status lines that scroll away, a pinned action bar,
 // one group at a time, the viewer and toasts. All state and texts come from DuplicatesReview.
 
-import { type RefObject, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
+import { Fragment, type RefObject, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { gridKey } from '../duplicates/keys';
 import { DuplicatesReview, type DuplicatesView, type TileView } from '../duplicates/reviewModel';
 import { trashQueueStatus } from '../duplicates/session';
 import { onJobsChanged } from '../shared/store';
 import { ProtectionLine } from '../ui/JobCard';
 import { frameOf, ScrollFrame } from '../ui/scrollFrames';
-import { SizeButtons, tileSizeStyle, Toast, useFocusFeedback, usePinnedHeight, useWorkbenchKeys, Viewer } from '../ui/Workbench';
+import { MarkBox, SizeButtons, tileSizeStyle, Toast, useFocusFeedback, usePinnedHeight, useWorkbenchKeys, Viewer } from '../ui/Workbench';
 import type { EmbeddingStats } from './embeddingStats';
 
 /** The space between the pinned bar and the group (the gap in .duplicates-body). */
@@ -96,7 +96,6 @@ function Status({ view, protectionText, openScan, openSettings }: { view: Duplic
 
 const BUTTONS: { key: string; label: string; act: (r: DuplicatesReview) => void; trash?: boolean }[] = [
   { key: 'D', label: 'Trash selected', act: (r) => r.approve(), trash: true },
-  { key: 'Space', label: 'Toggle trash', act: (r) => r.toggleFocused() },
   { key: 'F', label: 'Keep all', act: (r) => r.keep() },
   { key: 'S', label: 'Skip', act: (r) => r.defer() },
   { key: 'A', label: 'Select all photos', act: (r) => r.focusAll() },
@@ -172,7 +171,11 @@ export function DuplicatesScreen({ review, stats, active, protectionText, openSc
             {view.workingText && <span className="working" role="status"><span className="spinner-inline" />{view.workingText}</span>}
             <div className="buttons">
               {BUTTONS.map((b) => (
-                <button key={b.key} tabIndex={-1} className={b.trash ? 'danger-outline' : ''} onClick={() => b.act(review)}><kbd>{b.key}</kbd> · {b.label}</button>
+                <Fragment key={b.key}>
+                  <button tabIndex={-1} className={b.trash ? 'danger-outline' : ''} onClick={() => b.act(review)}><kbd>{b.key}</kbd> · {b.label}</button>
+                  {/* Space beside Trash, as a checkbox of the outlined photos. */}
+                  {b.trash && <MarkBox state={view.markState} onToggle={() => review.toggleFocused()} />}
+                </Fragment>
               ))}
               <button tabIndex={-1} onClick={() => { const keys = review.groupKeysOrSay(); if (keys) onSearchLike(keys); }}>Search more like these</button>
             </div>

@@ -5,6 +5,7 @@ import { count, n } from '../shared/format';
 import { previewProblem, previewProblemText } from '../shared/googleProblems';
 import { PhotoSize, type SizeMemory, type SizeStep } from '../shared/photoSize';
 import { ViewRotations } from '../shared/viewRotation';
+import { markStateOf, type MarkState } from '../shared/gridSelection';
 import type { StoredDecision } from './reviewStore';
 import { decisionItems, type Blocked, type DecisionKind, type DuplicateGroup, type GroupMember, type ReviewQueue } from './rules';
 import type { TrashQueueStatus } from './trash';
@@ -106,6 +107,8 @@ export interface ViewerView {
 
 export interface DuplicatesView {
   loadingText: string | null;
+  /** Space's checkbox: whether the outlined photos that can go are selected for the trash; empty with no group. */
+  markState: MarkState;
   /** Shown with a spinner while something takes a moment ("Undoing…"); null otherwise. */
   workingText: string | null;
   /** The groups and how far the review is, on one line: "1,952 groups (12 decided · 1,938 to go)". */
@@ -756,6 +759,7 @@ export class DuplicatesReview {
       canShrink: this.size.canShrink,
       canGrow: this.size.canGrow,
       group: group ? this.groupView(group) : null,
+      markState: group ? markStateOf(group.members.filter((m, index) => this.outlined.has(index) && m.selectable).map((m) => m.mediaKey), this.selectionOf(group)) : 'none',
       notice: this.notice,
       viewer: group && this.viewerIndex !== null ? this.viewerView(group, this.viewerIndex) : null,
     };

@@ -131,7 +131,8 @@ From here on, approving moves photos to Google Photos' trash: use photos you don
    to one outline. A plain click outlines just that photo and toggles it between TRASH and KEEP.
    **Ctrl/Cmd-click** adds or removes a photo without changing any TRASH or KEEP mark (the last one
    stays); **Shift-click** outlines a range from the photo last clicked without changing the marks.
-   **Space** then toggles all outlined photos together. Its button is second, beside **Trash selected**.
+   **Space** then toggles all outlined photos together. Its button is second, beside **Trash selected**: a
+   checkbox, empty, half ticked or ticked as none, some or all of the outlined photos that can go are for the trash.
    Clicking blank, non-interactive space in the tab removes every outline without changing TRASH or KEEP.
 4. **D** trashes the selection, **F** keeps all, **S** skips. **Z** undoes, with a
    spinner while it works.
@@ -215,7 +216,8 @@ From here on, approving moves photos to Google Photos' trash: use photos you don
    Ctrl/Cmd+Shift-click adds another range, a click on blank space clears, **A** selects every photo that can be
    trashed. **Space** marks the selected photos for the trash (a red frame with a **Trash** label; **D · Trash
    marked (N)** counts them; a protected one isn't marked and says why), and again unmarks them; clicking elsewhere
-   keeps the marks. **H** on a selected photo sets it aside
+   keeps the marks. Space's button is a checkbox: select marked and unmarked photos together and it is half ticked;
+   Space (or a click on it) marks the rest and ticks it. **H** on a selected photo sets it aside
    (a **Doesn’t belong** label, not dimmed); on several it asks first; selected again, **H** puts it back. Protected
    photos are grey with a lock and a click says why, with **Open Settings**; **D** trashes only the marked photos. Leave and come back: the photo is still set aside, counted in the fold, and **Show** brings it back to the page.
 5. In the viewer, Space marks the photo shown for the trash or unmarks it ("Marked for the trash").

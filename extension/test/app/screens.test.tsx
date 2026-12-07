@@ -448,7 +448,10 @@ describe('clicks and keys reach what they should', () => {
     const root = await duplicatesShown();
     await vi.waitFor(() => expect(focusedTile(dupTiles(root))).toBe(0));
     await shows(root, '2 of 3 photos selected for the trash');
-    expect([...root.querySelectorAll('.duplicates .buttons > button')].slice(0, 2).map((b) => b.textContent)).toEqual(['D · Trash selected', 'Space · Toggle trash']);
+    expect([...root.querySelectorAll('.duplicates .buttons > button')].slice(0, 2).map((b) => b.textContent)).toEqual(['D · Trash selected', 'Space · Trash']);
+    // Space is a checkbox of the outlined photos: empty on the first, a favourite that is always kept.
+    const markBox = () => root.querySelector<HTMLElement>('.duplicates [role="checkbox"]')!;
+    expect(markBox().getAttribute('aria-checked')).toBe('false');
     // "No photo of this moment will be kept" has a line of its own under the buttons, there while empty too, so the
     // buttons never move as it comes and goes (the user, 2026-12-07).
     expect(root.querySelector('.duplicates .pinned-bar > .bar-warning')!.textContent).toBe('');
@@ -457,6 +460,7 @@ describe('clicks and keys reach what they should', () => {
 
     press('ArrowRight');
     await vi.waitFor(() => expect(focusedTile(dupTiles(root))).toBe(1));
+    expect(markBox().getAttribute('aria-checked')).toBe('true'); // the second, proposed for the trash: ticked
     press(' ');
     await vi.waitFor(() => expect(labels(root)).toEqual(['KEEP · protected (favourite)', 'KEEP (your choice)', 'TRASH']));
     await shows(root, '1 of 3 photos selected for the trash');
@@ -1501,8 +1505,11 @@ describe('the Categories tab', () => {
     await pageBarShows(root, '3 photos · 1 protected', 1);
     // Selected only: the plain outline. Space marks it for the trash: framed in red with "Trash" on it (the user, 2026-12-07).
     expect(categoryTiles(root)[2]!.className).toBe('category-tile selected');
+    const markBox = () => root.querySelector<HTMLElement>('.categories:not([hidden]) .category-bar [role="checkbox"]')!;
+    expect(markBox().getAttribute('aria-checked')).toBe('false'); // Space's checkbox: empty
     press(' ');
     await pageBarShows(root, '3 photos · 1 protected', 1, 1);
+    expect(markBox().getAttribute('aria-checked')).toBe('true');
     expect(categoryTiles(root)[2]!.className).toBe('category-tile selected trash');
     expect(categoryTiles(root)[2]!.querySelector('.tile-note')!.textContent).toBe('Trash');
     image(1).dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true })); // a range
@@ -1511,8 +1518,10 @@ describe('the Categories tab', () => {
     await pageBarShows(root, '3 photos · 1 protected', 0, 1);
     press('a'); // every photo that can be trashed
     await pageBarShows(root, '3 photos · 1 protected', 2, 1);
-    press(' '); // one of them marked already: Space marks the other too
+    expect(markBox().getAttribute('aria-checked')).toBe('mixed'); // half ticked: one of them is marked
+    markBox().click(); // as Space: marks the other too
     await pageBarShows(root, '3 photos · 1 protected', 2, 2);
+    expect(markBox().getAttribute('aria-checked')).toBe('true');
 
     press('d');
     await shows(root, 'Trash 2 photos from Receipts? They stay in Google Photos’ trash for 30 days');

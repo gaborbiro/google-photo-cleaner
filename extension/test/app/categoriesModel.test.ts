@@ -461,13 +461,17 @@ describe('a clutter page', () => {
   it('Space marks for the trash only the selected photos that can be; D trashes the marked ones, wherever the selection is', async () => {
     const { model, view, fake } = await opened();
     model.openReview('receipts');
+    expect(view().page!.markState).toBe('none');
     model.tileClicked(4, true); // r-0 to r-4; r-1 is protected
     model.markSelected();
     expect(tiles(model).filter((t) => t.trash).map((t) => t.mediaKey)).toEqual(['r-0', 'r-2', 'r-3', 'r-4']);
+    // Space's checkbox: ticked, as every selected photo that can be trashed is marked (r-1 can't be).
+    expect(view().page!.markState).toBe('all');
     // A click elsewhere selects again, and the marks stay (the user, 2026-12-07).
     model.tileClicked(8);
     model.tileClicked(10, true, true); // Ctrl+Shift: another stretch, added to the selection
     expect(selected(model)).toEqual(['r-8', 'r-9', 'r-10']);
+    expect(view().page!.markState).toBe('none');
     expect(tiles(model).filter((t) => t.trash).map((t) => t.mediaKey)).toEqual(['r-0', 'r-2', 'r-3', 'r-4']);
     model.markSelected();
     expect(view().page!.trashButtonText).toBe('Trash marked (7)');
@@ -476,7 +480,9 @@ describe('a clutter page', () => {
     model.markSelected();
     expect(model.tileAt(9)).toMatchObject({ trash: false, note: null });
     model.tileClicked(10, true);
+    expect(view().page!.markState).toBe('some'); // r-10 marked, r-9 not: half ticked, Space marks the rest
     model.markSelected();
+    expect(view().page!.markState).toBe('all');
     expect(tiles(model).filter((t) => t.trash).map((t) => t.mediaKey)).toEqual(['r-0', 'r-2', 'r-3', 'r-4', 'r-8', 'r-9', 'r-10']);
     // A photo said not to belong is unmarked: it is never trashed from here.
     model.tileClicked(0);

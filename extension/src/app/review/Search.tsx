@@ -6,7 +6,7 @@ import { searchKey, searchViewerKey } from '../duplicates/keys';
 import { SORTS, type ExampleView, type SearchModel, type SearchTile } from '../search/searchModel';
 import { ProtectionLine } from '../ui/JobCard';
 import { ScrollFrame } from '../ui/scrollFrames';
-import { SizeButtons, tileSizeStyle, Toast, useFocusFeedback, usePinnedHeight, useWorkbenchKeys, Viewer } from '../ui/Workbench';
+import { MarkBox, SizeButtons, tileSizeStyle, Toast, useFocusFeedback, usePinnedHeight, useWorkbenchKeys, Viewer } from '../ui/Workbench';
 import type { EmbeddingStats } from './embeddingStats';
 
 
@@ -139,7 +139,7 @@ export function Search({ model, stats, active, protectionText, openScan, openSet
             {view.resultText && <div className="selection">{view.resultText}</div>}
             <div className="buttons">
               <button tabIndex={-1} className="danger-outline" onClick={() => model.approve()}><kbd>D</kbd> · {view.trashButtonText}</button>
-              <button tabIndex={-1} onClick={() => model.markSelected()}><kbd>Space</kbd> · Mark for trash</button>
+              <MarkBox state={view.markState} onToggle={() => model.markSelected()} />
               <button tabIndex={-1} disabled={!view.canHideSelected} title="Hidden until a new search" onClick={() => model.hideSelected()}><kbd>H</kbd> · Hide from results</button>
               <button tabIndex={-1} disabled={view.searching} onClick={() => model.addExamples('more')}><kbd>M</kbd> · More like selected</button>
               <button tabIndex={-1} disabled={view.searching} onClick={() => model.addExamples('less')}><kbd>L</kbd> · Less like selected</button>

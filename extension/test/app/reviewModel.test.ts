@@ -183,13 +183,17 @@ describe('the Duplicates review', () => {
   it('A again goes back to the single outline and leaves the marks as they are', async () => {
     const { review, view } = await opened();
     review.focusMove(1, 0);
+    expect(view().markState).toBe('all'); // Space's checkbox: b, outlined, is proposed for the trash
     review.focusAll();
+    expect(view().markState).toBe('some'); // a and b can go, only b is for the trash: half ticked
     review.toggleFocused(); // marks a and b
+    expect(view().markState).toBe('all');
     review.focusAll();
     expect(view().group!.tiles.map((t) => t.focused)).toEqual([false, true, false]);
     expect(view().group!.selectionText).toBe('2 of 3 photos selected for the trash');
     review.toggleFocused(); // the single outlined photo again, not the whole group
     expect(view().group!.selectionText).toBe('1 of 3 photos selected for the trash');
+    expect(view().markState).toBe('none');
   });
 
   it('the next group starts with its first photo outlined', async () => {

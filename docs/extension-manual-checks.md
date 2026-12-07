@@ -96,6 +96,12 @@ and copy the console (right-click the page → Inspect → Console).
    "Quick refresh: N unchanged albums carried over" for that run, and with album protection on, both
    new photos are protected. Once the last full read is a week old (set the clock ahead), the run says
    "Full read" and is followed by a "Quick refresh check" whose **MISSED** is 0.
+   With a few new photos taken since the last check, the analysis after it uses the scan's photo list:
+   in Copy diagnostics its run says "reading the library 0 s" and takes seconds, not the half minute
+   a second read of the library took. The scan's preview links expire: pause the analysis of a large
+   batch (or a first analysis) and resume it hours later, the next day if you can. It goes on without
+   "Google Photos stopped sending photo previews" and without photos counted as failed, its run
+   showing some time "reading the library" (fresh links).
 8. Note the speed (photos per second) and how long the full library took. Before a release, add a row to
    [speed-log.md](speed-log.md) for your computer (photos/s over the last minute and the "Per photo (ms)"
    line, at full speed, after 10 minutes or more). More than 10% slower than its last row: find out why

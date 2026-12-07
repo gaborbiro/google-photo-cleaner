@@ -135,7 +135,10 @@ describe('AI analysis', () => {
     const env = await setup();
     const clock = { now: 1_000 };
     const embedder = new FakeEmbedder(clock, 100); // 10 photos/s: a fast computer
+    env.source.calls.length = 0;
     const { outcome, progress } = await analyse(env, embedder, clock);
+    // From the scan's list, with its preview links: the library is not read a second time.
+    expect(env.source.calls.filter((c) => c !== 'preview')).toEqual(['session']);
     expect(outcome).toEqual({ kind: 'completed' });
     expect(progress.some((p) => p.stage === 'model' && p.modelPercent !== null)).toBe(true);
     const last = progress.at(-1)!;
@@ -150,7 +153,38 @@ describe('AI analysis', () => {
     expect(saved[0]!.quality).toMatchObject({ width: 1, height: 1 });
     expect(await env.store.embedding(modelKey(140), 'account-a', saved[0]!.mediaKey)).toEqual(saved[0]);
     expect(await env.store.embedding(modelKey(140), 'account-b', saved[0]!.mediaKey)).toBeNull();
-    expect(await env.store.photoInfo('account-a')).toHaveLength(10);
+    // What the keeper choice needs, from the scan's list.
+    const info = await env.store.photoInfo('account-a');
+    expect(info).toHaveLength(10);
+    expect(info.find((i) => i.mediaKey === 'lib-3')).toEqual({ account: 'account-a', mediaKey: 'lib-3', uploadedAtMs: fakeItem(3).uploadedAtMs, width: 100, height: 100 });
+  });
+
+  it('a scan from before upload times were kept: the library is read again for them, then not again', async () => {
+    const env = await setup(Array.from({ length: 10 }, (_, i) => {
+      const { uploadedAtMs: _uploaded, ...item } = fakeItem(i);
+      return item;
+    }));
+    const clock = { now: 1_000 };
+    env.source.calls.length = 0;
+    const { outcome } = await analyse(env, new FakeEmbedder(clock, 100), clock);
+    expect(outcome).toEqual({ kind: 'completed' });
+    expect(env.source.calls.filter((c) => c === 'library')).toHaveLength(4); // 10 photos, 3 a page
+    const info = await env.store.photoInfo('account-a');
+    expect(info).toHaveLength(10);
+    expect(info.every((i) => i.uploadedAtMs === fakeItem(Number(i.mediaKey.slice('lib-'.length))).uploadedAtMs)).toBe(true);
+    // A second run (nothing new) reads nothing.
+    env.source.calls.length = 0;
+    await analyse(env, new FakeEmbedder(clock, 100), clock);
+    expect(env.source.calls).toEqual([]);
+  });
+
+  it('works through the photos newest first by when they were taken, whatever order the scan saved them in', async () => {
+    // Saved by photo key, so lib-10 comes before lib-2; taken, lib-2 is newer.
+    const env = await setup(Array.from({ length: 12 }, (_, i) => fakeItem(i)));
+    const clock = { now: 1_000 };
+    const embedder = new FakeEmbedder(clock, 100);
+    await analyse(env, embedder, clock);
+    expect(embedder.calls.map((c) => c.index)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
   });
 
   it('looks for faces in every photo once, in its 640 px preview as the developer page does, and saves them', async () => {
@@ -216,7 +250,8 @@ describe('AI analysis', () => {
     const clock = { now: 0 };
     const embedder = new FakeEmbedder(clock, 100);
     let checks = 0;
-    const first = await analyse(env, embedder, clock, { shouldStop: async () => ++checks > 20 });
+    // The speed check asks 22 times (fetching and fingerprinting its 11), so this stops partway through the rest.
+    const first = await analyse(env, embedder, clock, { shouldStop: async () => ++checks > 30 });
     expect(first.outcome).toEqual({ kind: 'stopped' });
     const done = (await env.store.analysedKeys(modelKey(140), 'account-a')).size;
     expect(done).toBeGreaterThan(11);
@@ -282,32 +317,43 @@ describe('AI analysis', () => {
   it('after a laptop sleeps, expired preview links are read again once instead of pausing', async () => {
     const env = await setup(Array.from({ length: 60 }, (_, i) => fakeItem(i)));
     env.source.libraryPageSize = 100;
-    // After the speed check's previews (11 photos, each for its fingerprint and its faces), the links expire (asleep):
-    // every preview is refused until the page is read again, which gives working ones.
+    // After the speed check's previews (11 photos, each for its fingerprint and its faces), the scan's links expire
+    // (asleep): every preview is refused until the library is read again, which gives working ones.
     let previews = 0;
-    let pages = 0;
     env.source.failure = (op) => {
-      if (op === 'library') pages++;
-      return op === 'preview' && ++previews > 22 && pages < 3 ? new SourceError('PREVIEW_UNAVAILABLE', 'HTTP 403 fetching preview', 403) : null;
+      if (op === 'preview' && ++previews > 22) env.source.scanLinksExpired = true;
+      return null;
     };
     const clock = { now: 0 };
+    env.source.calls.length = 0;
     const quiet = await analyse(env, new FakeEmbedder(clock, 100), clock);
     expect(quiet.outcome.kind).toBe('completed');
     expect((await env.store.analysedKeys(modelKey(140), 'account-a')).size).toBe(60);
     // Nothing counted as failed: they all came with fresh links.
     expect(quiet.progress.at(-1)!.failed).toBe(0);
-    // The speed check's page, the first page, and that page again for fresh links.
-    expect(pages).toBe(3);
+    // The library once, for fresh links.
+    expect(env.source.calls.filter((c) => c === 'library')).toHaveLength(1);
+  });
+
+  it('resumed long after its scan, the speed check reads the library again for fresh links instead of pausing', async () => {
+    // As when the model could not download and the analysis is resumed the next day: the scan's links have expired.
+    const env = await setup(Array.from({ length: 30 }, (_, i) => fakeItem(i)));
+    env.source.scanLinksExpired = true;
+    const clock = { now: 0 };
+    const { outcome, progress } = await analyse(env, new FakeEmbedder(clock, 100), clock);
+    expect(outcome).toEqual({ kind: 'completed' });
+    expect((await env.store.analysedKeys(modelKey(140), 'account-a')).size).toBe(30);
+    expect(progress.at(-1)!.failed).toBe(0);
   });
 
   it('waits for the network to come back after a laptop wakes, counting nothing as failed', async () => {
     const env = await setup(Array.from({ length: 40 }, (_, i) => fakeItem(i)));
-    // 30 network errors in a row on previews (more than the 25 that used to pause it), then a page read fails 10 times.
+    // The account check fails 10 times, then 30 network errors in a row on previews (more than the 25 that used to pause it).
     let previews = 0;
-    let pages = 0;
+    let checks = 0;
     env.source.failure = (op) => {
       if (op === 'preview' && ++previews > 11 && previews <= 41) return new SourceError('TRANSIENT', 'Network error fetching preview');
-      if (op === 'library' && ++pages > 1 && pages <= 11) return new SourceError('TRANSIENT', 'Network error calling the library');
+      if (op === 'session' && ++checks <= 10) return new SourceError('TRANSIENT', 'Network error calling Google Photos');
       return null;
     };
     const clock = { now: 0 };
@@ -339,19 +385,30 @@ describe('AI analysis', () => {
     expect((await env.store.analysedKeys(modelKey(140), 'account-a')).size).toBe(30);
   });
 
-  it('when no preview works at all, the speed check gives up after 25 tries instead of trying the whole library', async () => {
+  it('when no preview works at all, the speed check gives up after 25 tries, and 25 with fresh links, instead of trying the whole library', async () => {
     const env = await setup(Array.from({ length: 200 }, (_, i) => fakeItem(i)));
     let previews = 0;
     env.source.failure = (op) => (op === 'preview' && ++previews > 0 ? new SourceError('PREVIEW_UNAVAILABLE', 'HTTP 404 fetching preview', 404) : null);
     const clock = { now: 0 };
+    env.source.calls.length = 0;
     const { outcome } = await analyse(env, new FakeEmbedder(clock, 100), clock);
     expect(outcome).toEqual({ kind: 'paused', reason: PREVIEWS_STOPPED_TEXT, untilPhotosOpen: false });
-    expect(previews).toBe(25);
+    expect(previews).toBe(50);
+    // Fresh links for those 25 and the 11 after: 36 photos, 3 a page, not the whole library's 67 pages.
+    expect(env.source.calls.filter((c) => c === 'library')).toHaveLength(12);
   });
 
   it('an answer from Google it does not understand stops it, saying so, before counting anything as failed', async () => {
-    for (const [op, kind] of [['preview', 'BAD_REQUEST'], ['preview', 'PROTOCOL'], ['library', 'PROTOCOL']] as const) {
+    const cases = [
+      ['preview', 'BAD_REQUEST', 'analysis: preview'],
+      ['preview', 'PROTOCOL', 'analysis: preview'],
+      ['session', 'PROTOCOL', 'analysis: session check'],
+      // The library, read again for fresh links.
+      ['library', 'PROTOCOL', 'analysis: library'],
+    ] as const;
+    for (const [op, kind, where] of cases) {
       const env = await setup(Array.from({ length: 30 }, (_, i) => fakeItem(i)));
+      if (op === 'library') env.source.scanLinksExpired = true;
       let calls = 0;
       // Previews fail after the speed check's 11.
       env.source.failure = (o) => (o === op && ++calls > (op === 'preview' ? 11 : 0) ? new SourceError(kind, 'shape changed') : null);
@@ -360,7 +417,7 @@ describe('AI analysis', () => {
       expect(outcome).toEqual({ kind: 'paused', reason: INCOMPATIBLE_TEXT, untilPhotosOpen: false });
       expect(progress.at(-1)?.failed ?? 0).toBe(0);
       // Saved with the job, for a support request.
-      expect(progress.at(-1)?.googleProblem).toEqual({ where: `analysis: ${op}`, kind, message: 'shape changed', rpcCode: null, httpStatus: null });
+      expect(progress.at(-1)?.googleProblem).toEqual({ where, kind, message: 'shape changed', rpcCode: null, httpStatus: null });
     }
   });
 
@@ -537,8 +594,9 @@ describe('AI analysis', () => {
     expect(progress.at(-1)).toMatchObject({ photos: 30, analysed: 30, newPhotos: 0 });
   });
 
-  it('new photos are the newest: reading stops as soon as they are done', async () => {
-    // 30 photos, 3 a page, newest first; then 2 newer ones arrive at the top.
+  it('new photos come from the scan\'s list: the library is not read a second time', async () => {
+    // 30 photos, 3 a page, newest first; then 2 newer ones arrive at the top. Reading the library again for them
+    // took 34 s of a 41 s run for 6 new photos (2026-12-07).
     const library = Array.from({ length: 30 }, (_, i) => fakeItem(i + 2));
     const env = await setup(library);
     const clock = { now: 0 };
@@ -550,7 +608,8 @@ describe('AI analysis', () => {
     embedder.calls.length = 0;
     const { progress } = await analyse(env, embedder, clock);
     expect(embedder.calls.map((c) => c.index).sort()).toEqual([0, 1]);
-    expect(env.source.calls.filter((c) => c === 'library')).toHaveLength(1); // the first page only, not all 11
+    expect(env.source.calls.filter((c) => c === 'library')).toHaveLength(0);
+    expect(env.source.calls.filter((c) => c === 'preview')).toHaveLength(4); // their two previews each, nothing else
     expect(progress.at(-1)).toMatchObject({ photos: 32, analysed: 32, newPhotos: 2, newAnalysed: 2 });
   });
 

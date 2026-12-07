@@ -60,6 +60,11 @@ export interface InventoryItem {
   width: number | null;
   height: number | null;
   thumbUrl: string | null;
+  /**
+   * When it was uploaded (null: Google didn't say); absent for items saved before it was kept (before
+   * 0.6.14.8, 7 Dec 2026). The analysis saves it with its fingerprint, for choosing which duplicate to keep.
+   */
+  uploadedAtMs?: number | null;
 }
 
 /** A favourite, archived or album entry: only which item it is. */

@@ -65,11 +65,15 @@ export interface DocumentAlbum {
 /** Google's number for its "Screenshots and recordings" album among the Documents albums, the same in every language. */
 export const SCREENSHOTS_DOCUMENT_KIND = 14;
 
-/** What the analysis needs to know about a library photo, read fresh so its preview link works. */
+/**
+ * What the analysis needs to know about a library photo: from the scan's list, or read again for a fresh preview
+ * link when that one has expired.
+ */
 export interface LibraryPhoto {
   mediaKey: string;
   mediaType: 'PHOTO' | 'VIDEO' | null;
-  uploadedAtMs: number | null;
+  /** Absent when the scan that listed it didn't keep upload times yet ([InventoryItem.uploadedAtMs]). */
+  uploadedAtMs?: number | null;
   width: number | null;
   height: number | null;
   thumbUrl: string | null;
@@ -80,8 +84,12 @@ export interface Preview {
   bytes: Uint8Array;
 }
 
-/** Google Photos as the analysis reads it: the library again, newest first, and previews. */
+/**
+ * Google Photos as the analysis reads it: which account the tab is signed in to, previews, and the library again,
+ * newest first, only when preview links have expired.
+ */
 export interface AnalysisSource {
+  status(): Promise<{ accountFingerprint: string }>;
   libraryPhotos(pageToken: string | null): Promise<Page<LibraryPhoto>>;
   preview(thumbUrl: string, sizePx: number): Promise<Preview>;
 }
@@ -133,6 +141,7 @@ export class OpPhotosSource implements PhotosSource, AnalysisSource {
         width: i.width,
         height: i.height,
         thumbUrl: i.thumbUrl,
+        uploadedAtMs: i.uploadedAtMs,
       })),
       nextPageToken: dto.nextPageToken,
       accountFingerprint: dto.accountFingerprint,

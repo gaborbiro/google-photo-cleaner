@@ -1,18 +1,21 @@
-// The AI analysis of one account's library. Reads the library again page by page (newest first, so preview links are
-// fresh and recent photos are ready first), and for every photo not analysed yet fetches its
-// 512 px preview, measures its quality, fingerprints it and saves both, and looks for faces in its 640 px preview
+// The AI analysis of one account's library. Works through the photos of the latest library scan, newest first (so
+// recent photos are ready first), with the preview links that scan read: the library is not read a second time (that
+// took 34 s of a 41 s run for 6 new photos, 2026-12-07). It is read again only for fresh links once they have
+// expired (a run of refused previews), and for upload times a scan from before they were kept didn't keep. For every
+// photo not analysed yet it fetches its 512 px preview, measures its quality, fingerprints it and saves both, and looks for faces in its 640 px preview
 // (ai/faceModel.ts, as the developer page does) and saves those. Photos already analysed are skipped, so running
 // again resumes; photos analysed before faces were looked for (2026-12-05) get their faces only. The first run starts with a speed check that chooses
 // the detail for this library.
 
 import type { IndexedDbInventoryStore } from '../scan/inventoryStore';
+import type { InventoryItem } from '../scan/model';
 import { plainMessage } from '../shared/errors';
 import { emitUsage } from '../shared/usageClient';
 import { durationBucket } from '../shared/usage';
 import { AnalysisStats } from '../shared/runStats';
 import { INCOMPATIBLE_TEXT, isIncompatible, logGoogleProblem, PREVIEWS_STOPPED_TEXT, refusedText, type GoogleProblem } from '../shared/googleProblems';
 import { SourceError, waitingForPhotosText, waitsForPhotos, type AnalysisSource, type LibraryPhoto, type Preview } from '../scan/source';
-import type { IndexedDbAnalysisStore } from './analysisStore';
+import type { IndexedDbAnalysisStore, PhotoInfo } from './analysisStore';
 import { chooseDetail, FALLBACK_DETAIL, modelKey, PREFERRED_DETAIL, PREVIEW_SIZE_PX, SPEED_CHECK_PHOTOS, type Detail } from './model';
 import { measureQuality, type RgbaImage } from './quality';
 import { SpeedMeter, type PhotoTiming } from './speed';
@@ -166,6 +169,8 @@ class AnalysisSession {
   private readonly now: () => number;
   private readonly sleep: (ms: number) => Promise<void>;
   private progress: AnalysisProgress = NO_ANALYSIS;
+  /** The photos of the latest scan, newest first, each with the preview link read most recently. */
+  private photos = new Map<string, LibraryPhoto>();
   private photoKeys = new Set<string>();
   /** Photos with a fingerprint, with their faces looked for, and with both. */
   private analysed = new Set<string>();
@@ -192,7 +197,8 @@ class AnalysisSession {
       return { kind: 'not-started', reason: 'The analysis needs a finished library scan. Scan the library first.' };
     }
     const snapshot = await inventory.snapshot(run.id);
-    this.photoKeys = new Set(snapshot.items.filter((i) => i.mediaType === 'PHOTO').map((i) => i.mediaKey));
+    this.photos = newestFirst(snapshot.items);
+    this.photoKeys = new Set(this.photos.keys());
     this.usageTotal = this.photoKeys.size;
     this.progress = { ...NO_ANALYSIS, photos: this.photoKeys.size };
     if (this.photoKeys.size === 0) {
@@ -219,9 +225,11 @@ class AnalysisSession {
         emitUsage({ name: 'analysis_started', params: { work_kind: 'new_work' } }, `${this.usageKey}:started`);
         // Faces alone (a library analysed before faces were looked for) need no AI model.
         if (this.analysed.size < this.photoKeys.size) await this.loadModel();
+        await this.prepare();
       } else {
         emitUsage({ name: 'analysis_started', params: { work_kind: 'new_work' } }, `${this.usageKey}:started`);
         await this.loadModel();
+        await this.prepare();
         const checking = this.now();
         settings = await this.speedCheck();
         this.stats.add('speedCheckMs', this.now() - checking);
@@ -294,25 +302,30 @@ class AnalysisSession {
     this.progress = { ...this.progress, stage: 'speed-check' };
     await this.emit(true);
     const images: { photo: LibraryPhoto; image: RgbaImage }[] = [];
-    const sampled = new Set<string>();
+    const keys = [...this.photos.keys()];
     let failedInARow = 0;
-    let token: string | null = null;
-    do {
+    let readAgain = false;
+    for (let i = 0; i < keys.length && images.length < SPEED_CHECK_PHOTOS + 1; i++) {
       await this.stopIfAsked();
-      const page = await this.readPage(token);
-      const photos = page.entries.filter((p) => this.photoKeys.has(p.mediaKey));
-      await this.deps.store.savePhotoInfo(photos.map((p) => ({ account: this.deps.account, mediaKey: p.mediaKey, uploadedAtMs: p.uploadedAtMs, width: p.width, height: p.height })));
-      for (const photo of page.entries) {
-        if (!this.photoKeys.has(photo.mediaKey) || !photo.thumbUrl || sampled.has(photo.mediaKey)) continue;
-        sampled.add(photo.mediaKey);
-        const image = await this.fetchImage(photo);
-        if (image) images.push({ photo, image });
-        // Previews failing one after another have stopped working altogether: don't try the whole library.
-        failedInARow = image ? 0 : failedInARow + 1;
-        if (images.length === SPEED_CHECK_PHOTOS + 1 || failedInARow >= MAX_FAILED_IN_A_ROW) break;
+      const photo = this.photos.get(keys[i]!)!;
+      if (!photo.thumbUrl) continue;
+      const image = await this.fetchImage(photo);
+      if (image) {
+        images.push({ photo, image });
+        failedInARow = 0;
+        readAgain = false;
+        continue;
       }
-      token = page.nextPageToken;
-    } while (token !== null && images.length < SPEED_CHECK_PHOTOS + 1 && failedInARow < MAX_FAILED_IN_A_ROW);
+      // Previews failing one after another have stopped working altogether: don't try the whole library. Unless
+      // their links expired (a run resumed long after its scan): then the library is read again once, for fresh ones.
+      if (++failedInARow < MAX_FAILED_IN_A_ROW) continue;
+      if (readAgain) break;
+      const from = i - failedInARow + 1;
+      await this.readAgain(new Set(keys.slice(from, from + failedInARow + SPEED_CHECK_PHOTOS + 1)));
+      readAgain = true;
+      failedInARow = 0;
+      i = from - 1;
+    }
     if (images.length === 0 && failedInARow >= MAX_FAILED_IN_A_ROW) throw new Pause(PREVIEWS_STOPPED_TEXT);
     if (images.length === 0) throw new Pause('Not enough photo previews could be fetched for the speed check. Resume to try again.');
     // The first photo also prepares the graphics card, so it is not timed unless it is the only sample.
@@ -342,94 +355,121 @@ class AnalysisSession {
     return settings;
   }
 
-  /**
-   * Reads the library newest first, fingerprints every photo without one and looks for faces in every photo not
-   * looked at yet. New photos are usually the newest, so reading stops as soon as none is left to do.
-   */
+  /** Fingerprints every photo without one and looks for faces in every photo not looked at yet, newest first. */
   private async analyseLibrary(detail: Detail, key: string): Promise<void> {
-    const pending = new Set([...this.photoKeys].filter((k) => !this.done.has(k)));
-    let token: string | null = null;
+    const todo = [...this.photos.keys()].filter((k) => !this.done.has(k));
     let lastPhotoMs = 0;
     let lastEnd: number | null = null;
     let failedInARow = 0;
-    // Preview links expire: a page read before a laptop slept for hours has links Google refuses afterwards. A run of
-    // failures reads the page again once, for fresh links, before deciding previews stopped (2026-11-27).
-    let reread = false;
-    let again = false;
+    // Preview links expire: links read before a laptop slept for hours are refused afterwards (2026-11-27), and so are
+    // a scan's when the analysis resumes long after it. A run of failures reads the library again once, for fresh
+    // links, before deciding previews stopped.
+    let readAgain = false;
+    // Previews download a few photos ahead while the graphics card works on the current one.
+    const ahead = this.deps.prefetch ?? 4;
+    const fetches: Promise<Previews | null>[] = [];
+    const fetchAhead = (index: number) => {
+      const mediaKey = todo[index];
+      if (mediaKey !== undefined) fetches[index] = this.prefetch(this.photos.get(mediaKey)!);
+    };
+    for (let i = 0; i < ahead; i++) fetchAhead(i);
+    for (let i = 0; i < todo.length; i++) {
+      await this.stopIfAsked();
+      const paceStart = this.now();
+      lastEnd ??= paceStart;
+      await this.deps.pace(lastPhotoMs, async (waiting) => {
+        if (waiting === this.progress.waiting) return;
+        this.progress = { ...this.progress, waiting };
+        await this.emit(true);
+      });
+      fetchAhead(i + ahead);
+      const previewStart = this.now();
+      const images = await fetches[i]!;
+      const photo = this.photos.get(todo[i]!)!;
+      if (images === null) {
+        this.stats.previewFailed();
+        this.progress = { ...this.progress, failed: this.progress.failed + 1 };
+        if (++failedInARow >= MAX_FAILED_IN_A_ROW) {
+          // Failing again with fresh links is no matter of expired links: previews stopped.
+          if (readAgain) throw new Pause(PREVIEWS_STOPPED_TEXT);
+          // Not failed after all, unless they fail again with fresh links: every photo left gets one, and the
+          // failed ones are tried again.
+          this.progress = { ...this.progress, failed: this.progress.failed - failedInARow };
+          const from = i - failedInARow + 1;
+          await this.readAgain(new Set(todo.slice(from)));
+          readAgain = true;
+          failedInARow = 0;
+          for (let j = from; j < from + ahead; j++) fetchAhead(j);
+          i = from - 1;
+        }
+        lastEnd = this.now();
+        continue;
+      }
+      failedInARow = 0;
+      readAgain = false;
+      if (this.progress.waiting === WAITING_FOR_NETWORK_TEXT) this.progress = { ...this.progress, waiting: null };
+      const aiStart = this.now();
+      // Side by side: the fingerprint on the graphics card, the faces on another processor core (the face worker).
+      // A failure of either counts as the AI failing.
+      // Each step is timed on its own too, so one that grows shows (Per photo, Copy diagnostics).
+      const [fingerprinted, faceSearch] = await Promise.all([
+        images.print ? this.timed(() => this.embed(images.print!, detail)) : null,
+        images.faces ? this.timed(() => this.ai(() => this.deps.faces.find(images.faces!))) : null,
+      ]);
+      const vector = fingerprinted?.result ?? null;
+      const faces = faceSearch?.result ?? null;
+      const saveStart = this.now();
+      if (images.print && vector) await this.save(photo, images.print, vector, key);
+      if (faces) await this.saveFaces(photo, faces);
+      const end = this.now();
+      lastPhotoMs = saveStart - aiStart;
+      this.progress = { ...this.progress, newAnalysed: this.progress.newAnalysed + 1 };
+      const timing: PhotoTiming = {
+        other: paceStart - lastEnd, pace: previewStart - paceStart, preview: aiStart - previewStart, ai: saveStart - aiStart,
+        fingerprint: fingerprinted?.ms ?? 0, faces: faceSearch?.ms ?? 0, save: end - saveStart,
+      };
+      this.speed!.record(end, timing);
+      this.stats.photo(timing);
+      await this.emit(false);
+      lastEnd = end;
+    }
+  }
+
+  /**
+   * Before the first photo: checks the Google Photos tab is still signed in to this account, reads the library again
+   * for upload times when the scan is from before they were kept, and saves what is known of the photos to analyse
+   * (upload time and size, for choosing which duplicate to keep).
+   */
+  private async prepare(): Promise<void> {
+    await this.ask('session check', () => this.deps.source.status());
+    const todo = [...this.photos.values()].filter((p) => !this.done.has(p.mediaKey));
+    const unknown = todo.filter((p) => p.uploadedAtMs === undefined).map((p) => p.mediaKey);
+    if (unknown.length > 0) await this.readAgain(new Set(unknown));
+    const info: PhotoInfo[] = [];
+    for (const { mediaKey } of todo) {
+      const { uploadedAtMs, width, height } = this.photos.get(mediaKey)!;
+      // Not listed again (gone since the scan): no upload time to save.
+      if (uploadedAtMs !== undefined) info.push({ account: this.deps.account, mediaKey, uploadedAtMs, width, height });
+    }
+    await this.deps.store.savePhotoInfo(info);
+  }
+
+  /**
+   * Reads the library again, newest first, until it has listed every photo of [wanted] (or it ends), and keeps what it
+   * lists of them: fresh preview links, and upload times. The photos left to do are usually the newest, so it rarely
+   * reads far.
+   */
+  private async readAgain(wanted: Set<string>): Promise<void> {
+    const missing = new Set(wanted);
+    let token: string | null = null;
     do {
       await this.stopIfAsked();
-      const page = await this.readPage(token);
-      again = false;
-      // Failures of the current run on this page: tried again with fresh links.
-      let failedHere = 0;
-      const photos = page.entries.filter((p) => this.photoKeys.has(p.mediaKey));
-      await this.deps.store.savePhotoInfo(photos.map((p) => ({ account: this.deps.account, mediaKey: p.mediaKey, uploadedAtMs: p.uploadedAtMs, width: p.width, height: p.height })));
-      const todo = photos.filter((p) => !this.done.has(p.mediaKey));
-      // Previews download a few photos ahead while the graphics card works on the current one.
-      const ahead = this.deps.prefetch ?? 4;
-      const fetches: Promise<Previews | null>[] = todo.slice(0, ahead).map((p) => this.prefetch(p));
-      for (let i = 0; i < todo.length; i++) {
-        await this.stopIfAsked();
-        const paceStart = this.now();
-        lastEnd ??= paceStart;
-        await this.deps.pace(lastPhotoMs, async (waiting) => {
-          if (waiting === this.progress.waiting) return;
-          this.progress = { ...this.progress, waiting };
-          await this.emit(true);
-        });
-        const next = todo[i + ahead];
-        if (next) fetches.push(this.prefetch(next));
-        const previewStart = this.now();
-        const images = await fetches[i]!;
-        pending.delete(todo[i]!.mediaKey);
-        if (images === null) {
-          this.stats.previewFailed();
-          this.progress = { ...this.progress, failed: this.progress.failed + 1 };
-          failedHere++;
-          if (++failedInARow >= MAX_FAILED_IN_A_ROW) {
-            // A run reaching back over pages read fresh is no matter of stale links: previews stopped.
-            if (reread || failedHere < failedInARow) throw new Pause(PREVIEWS_STOPPED_TEXT);
-            // Not failed after all, unless they fail again with fresh links.
-            this.progress = { ...this.progress, failed: this.progress.failed - failedHere };
-            reread = true;
-            again = true;
-            failedInARow = 0;
-            break;
-          }
-          lastEnd = this.now();
-          continue;
-        }
-        failedInARow = 0;
-        failedHere = 0;
-        reread = false;
-        if (this.progress.waiting === WAITING_FOR_NETWORK_TEXT) this.progress = { ...this.progress, waiting: null };
-        const aiStart = this.now();
-        // Side by side: the fingerprint on the graphics card, the faces on another processor core (the face worker).
-        // A failure of either counts as the AI failing.
-        // Each step is timed on its own too, so one that grows shows (Per photo, Copy diagnostics).
-        const [fingerprinted, faceSearch] = await Promise.all([
-          images.print ? this.timed(() => this.embed(images.print!, detail)) : null,
-          images.faces ? this.timed(() => this.ai(() => this.deps.faces.find(images.faces!))) : null,
-        ]);
-        const vector = fingerprinted?.result ?? null;
-        const faces = faceSearch?.result ?? null;
-        const saveStart = this.now();
-        if (images.print && vector) await this.save(todo[i]!, images.print, vector, key);
-        if (faces) await this.saveFaces(todo[i]!, faces);
-        const end = this.now();
-        lastPhotoMs = saveStart - aiStart;
-        this.progress = { ...this.progress, newAnalysed: this.progress.newAnalysed + 1 };
-        const timing: PhotoTiming = {
-          other: paceStart - lastEnd, pace: previewStart - paceStart, preview: aiStart - previewStart, ai: saveStart - aiStart,
-          fingerprint: fingerprinted?.ms ?? 0, faces: faceSearch?.ms ?? 0, save: end - saveStart,
-        };
-        this.speed!.record(end, timing);
-        this.stats.photo(timing);
-        await this.emit(false);
-        lastEnd = end;
+      const page = await this.ask('library', () => this.deps.source.libraryPhotos(token));
+      for (const photo of page.entries) {
+        if (missing.delete(photo.mediaKey)) this.photos.set(photo.mediaKey, photo);
       }
-      if (!again) token = page.nextPageToken;
-    } while (again || (token !== null && pending.size > 0));
+      token = page.nextPageToken;
+    } while (token !== null && missing.size > 0);
   }
 
   /** [work]'s result, and how long it took. */
@@ -527,29 +567,33 @@ class AnalysisSession {
     }
   }
 
-  private async readPage(token: string | null) {
+  /**
+   * A request for a library page or which account is signed in, whose answer must be this account's: network failures
+   * are waited out and refusals tried again a few times.
+   */
+  private async ask<T extends { accountFingerprint: string }>(what: 'library' | 'session check', request: () => Promise<T>): Promise<T> {
     let waited = 0;
     let networkAttempts = 0;
     for (let attempt = 1; ; attempt++) {
       const start = this.now();
       try {
-        const page = await this.deps.source.libraryPhotos(token);
-        this.stats.add('pagesMs', this.now() - start);
-        if (page.accountFingerprint !== this.deps.account) {
+        const answer = await request();
+        if (what === 'library') this.stats.add('pagesMs', this.now() - start);
+        if (answer.accountFingerprint !== this.deps.account) {
           throw new Pause('The Google Photos tab is signed in to a different account. Switch it back, then resume.');
         }
-        return page;
+        return answer;
       } catch (e) {
         if (!(e instanceof SourceError)) throw e;
         if (waitsForPhotos(e)) throw new Pause(waitingForPhotosText(e), true);
-        if (isIncompatible(e.kind)) throw new Pause(INCOMPATIBLE_TEXT, false, logGoogleProblem('analysis: library', e));
+        if (isIncompatible(e.kind)) throw new Pause(INCOMPATIBLE_TEXT, false, logGoogleProblem(`analysis: ${what}`, e));
         if (e.kind === 'TRANSIENT') {
           waited = await this.waitForNetwork(waited, ++networkAttempts);
           continue;
         }
         if (attempt >= MAX_PAGE_ATTEMPTS) {
           if (e.kind === 'RATE_LIMIT') throw new Pause('Google is limiting requests. Resume the analysis later.');
-          throw new Pause(refusedText('library', e.rpcCode ?? e.httpStatus), false, logGoogleProblem('analysis: library', e));
+          throw new Pause(refusedText('library', e.rpcCode ?? e.httpStatus), false, logGoogleProblem(`analysis: ${what}`, e));
         }
         await this.sleep(5_000 * attempt);
       }
@@ -609,6 +653,12 @@ class AnalysisSession {
 interface Previews {
   print: RgbaImage | null;
   faces: RgbaImage | null;
+}
+
+/** The scan's photos (not its videos), newest first, with what the analysis needs of each. */
+function newestFirst(items: InventoryItem[]): Map<string, LibraryPhoto> {
+  const photos = items.filter((i) => i.mediaType === 'PHOTO').sort((a, b) => b.takenAtMs - a.takenAtMs || (a.mediaKey < b.mediaKey ? -1 : 1));
+  return new Map(photos.map((i) => [i.mediaKey, { mediaKey: i.mediaKey, mediaType: 'PHOTO', uploadedAtMs: i.uploadedAtMs, width: i.width, height: i.height, thumbUrl: i.thumbUrl }]));
 }
 
 function intersect(a: Set<string>, b: Set<string>): Set<string> {

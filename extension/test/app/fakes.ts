@@ -35,6 +35,7 @@ export function fakeItem(index: number, opts: Partial<Pick<InventoryItem, 'isFav
     width: 100,
     height: 100,
     thumbUrl: `https://photos.fife.usercontent.google.com/pw/thumb-${index}`,
+    uploadedAtMs: 10_000_000 - index * 1_000 + 60_000,
   };
 }
 
@@ -140,12 +141,19 @@ export class FakePhotos implements PhotosSource {
   /** Previews of these library indexes answer as unavailable. */
   unavailablePreviews = new Set<number>();
 
+  /**
+   * The scan's preview links have expired (a laptop slept, or the analysis resumed long after the scan): they are
+   * refused, and only those the analysis reads again (`libraryPhotos`, which gives fresh ones) work.
+   */
+  scanLinksExpired = false;
+
+  /** The library as the analysis reads it again: with new preview links each time, as Google gives. */
   async libraryPhotos(token: string | null) {
     this.before('library');
     const page = this.page('lib', this.library, token, this.libraryPageSize);
     return {
       ...page,
-      entries: page.entries.map((i) => ({ mediaKey: i.mediaKey, mediaType: i.mediaType, uploadedAtMs: i.takenAtMs + 60_000, width: i.width, height: i.height, thumbUrl: i.thumbUrl })),
+      entries: page.entries.map((i) => ({ mediaKey: i.mediaKey, mediaType: i.mediaType, uploadedAtMs: i.takenAtMs + 60_000, width: i.width, height: i.height, thumbUrl: `${i.thumbUrl}?fresh` })),
     };
   }
 
@@ -156,7 +164,8 @@ export class FakePhotos implements PhotosSource {
   async preview(thumbUrl: string, sizePx: number) {
     this.before('preview');
     this.previewSizes.push(sizePx);
-    const index = Number(thumbUrl.split('thumb-')[1]);
+    const index = Number.parseInt(thumbUrl.split('thumb-')[1]!, 10);
+    if (this.scanLinksExpired && !thumbUrl.endsWith('?fresh')) throw new SourceError('PREVIEW_UNAVAILABLE', 'HTTP 403 fetching preview', 403);
     if (this.unavailablePreviews.has(index)) throw new SourceError('PREVIEW_UNAVAILABLE', 'HTTP 404 fetching preview', 404);
     return { contentType: 'image/jpeg', bytes: new Uint8Array([index, 7]) };
   }

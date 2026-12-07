@@ -64,6 +64,13 @@ page's Results will report the two apart, so Hard to say can be watched and tune
 never as folds: chips on the list page, a small badge ("Screenshot") on a tagged tile in a category's page, and
 the tile's category as its caption on a tag's page.
 
+**Google's own screenshots** (2026-12-07): a photo in Google Photos' automatic "Screenshots and recordings" album
+(read by the scan) is in the **Screenshots** tag whatever the AI says, first in it (surest), its closest match "a
+screenshot, says Google Photos" (`categories/places.ts`). Google knows a phone screenshot by how it was made; the
+AI's tag still finds the rest (years before Google's album, screenshots Google filed in another Documents album or
+never sorted). Not a category of its own: the user wants the one Screenshots tag. Protection is unchanged: a
+protected screenshot shows locked, as any photo. Only analysed photos are sorted, Google's screenshots included.
+
 ### A fold
 
 - The name and an **`about` line** written for users (a new field per category in the shipped list,

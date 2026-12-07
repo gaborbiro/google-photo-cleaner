@@ -48,7 +48,7 @@ export function pathText(path: (number | string)[]): string {
 function scanLines(scan: ScanJob | null): string[] {
   if (scan === null) return ['Step 1, read your library: not started'];
   const p = scan.progress;
-  const counts = `library ${n(p.libraryEntries)} · favourites ${n(p.favouriteEntries)} · archive ${n(p.archiveEntries)} · albums ${n(p.albumsRead)} of ${n(p.albumsListed)} read, ${n(p.albumsFailed)} could not be read`;
+  const counts = `library ${n(p.libraryEntries)} · favourites ${n(p.favouriteEntries)} · archive ${n(p.archiveEntries)}${p.googleScreenshotEntries === undefined ? '' : ` · Google’s screenshots ${n(p.googleScreenshotEntries)}`} · albums ${n(p.albumsRead)} of ${n(p.albumsListed)} read, ${n(p.albumsFailed)} could not be read`;
   return [
     `Step 1, read your library: ${scan.status}${p.phase ? ` at ${p.phase}` : ''}${scan.resumeWhenPhotosOpen ? ', waiting for Google Photos' : ''} · ${counts}`,
     ...(p.notice ? [`  ${p.notice}`] : []),

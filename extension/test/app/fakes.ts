@@ -9,7 +9,7 @@ import type { AlbumRecord, EntryRef, InventoryItem } from '../../src/app/scan/mo
 import { classify, type Classification } from '../../src/app/scan/report';
 import { ALL_PROTECTED } from '../../src/app/shared/preferences';
 import { runScan, type ScanOutcome, type ScanPolicy, type ScanProgress } from '../../src/app/scan/session';
-import { SourceError, type Page, type PhotosSource } from '../../src/app/scan/source';
+import { SCREENSHOTS_DOCUMENT_KIND, SourceError, type Page, type PhotosSource } from '../../src/app/scan/source';
 import type { OpError, OpResult, PageOp } from '../../src/shared/protocol';
 
 /**
@@ -62,7 +62,7 @@ export class FakePhotos implements PhotosSource {
   accountFingerprint = 'account-a';
   favourites: InventoryItem[];
   archive: InventoryItem[];
-  /** Operation names in call order: "session", "library", "favourites", "archive", "albums", "album:<key>". */
+  /** Operation names in call order: "session", "library", "favourites", "archive", "documents", "document:<key>", "albums", "album:<key>". */
   readonly calls: string[] = [];
   /** An error to throw for the n-th (0-based) call overall, or null to answer normally. */
   failure: (op: string, callIndex: number) => SourceError | null = () => null;
@@ -157,6 +157,23 @@ export class FakePhotos implements PhotosSource {
     const index = Number(thumbUrl.split('thumb-')[1]);
     if (this.unavailablePreviews.has(index)) throw new SourceError('PREVIEW_UNAVAILABLE', 'HTTP 404 fetching preview', 404);
     return { contentType: 'image/jpeg', bytes: new Uint8Array([index, 7]) };
+  }
+
+  /** Google's own screenshot album: its key among the Documents albums (null: the library has none), and its photos. */
+  screenshotAlbumKey: string | null = 'doc-screenshots';
+  googleScreenshots: EntryRef[] = [];
+
+  async documentAlbums() {
+    this.before('documents');
+    // A Receipts album first, as Google lists others too; the scan picks screenshots by kind, not position.
+    const albums = [{ albumKey: 'doc-receipts', kind: 5 }, ...(this.screenshotAlbumKey === null ? [] : [{ albumKey: this.screenshotAlbumKey, kind: SCREENSHOTS_DOCUMENT_KIND }])];
+    return { albums, accountFingerprint: this.accountFingerprint };
+  }
+
+  async documentAlbumPage(albumKey: string, token: string | null) {
+    this.before(`document:${albumKey}`);
+    if (albumKey !== this.screenshotAlbumKey) throw new SourceError('RPC_ERROR', 'documents album not found', null, 5);
+    return this.page('shots', this.googleScreenshots, token, 2);
   }
 
   async albumItemsPage(albumKey: string, _authKey: string | null, token: string | null) {

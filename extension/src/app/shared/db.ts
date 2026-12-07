@@ -11,6 +11,8 @@ export const STORES = {
   items: 'items',
   favourites: 'favourites',
   archive: 'archive',
+  /** Per scan run: the photos in Google's own screenshot album, as the scan read it (2026-12-07). */
+  googleScreenshots: 'googleScreenshots',
   albums: 'albums',
   albumMembers: 'albumMembers',
   /** A photo's fingerprint and quality, per account and model key: [account, modelKey, mediaKey]. */
@@ -146,6 +148,7 @@ function upgrade(open: IDBOpenDBRequest): void {
     create(STORES.usage, { keyPath: 'id' });
     create(STORES.choices, { keyPath: 'id', autoIncrement: true })?.createIndex('account', 'account');
     create(STORES.faces, { keyPath: ['account', 'model', 'mediaKey'] });
+    create(STORES.googleScreenshots, { keyPath: ['runId', 'mediaKey'] });
   };
 }
 

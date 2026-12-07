@@ -395,6 +395,52 @@ A shipped list of kinds of clutter, counted in the user's library, offered as su
 - [ ] Try one other library
 - [ ] Note how long describing the categories and matching take on a big library
 
+### Google's own screenshots
+
+Checked on my library on 2026-12-07 (read-only, in Google Photos' own page). Google knows how a phone screenshot
+was made (the button press); the AI only sees the picture. So phone screenshots should come from Google, and the
+AI's Screenshots tag covers what Google doesn't call a screenshot.
+
+- **Google's automatic album "Screenshots and recordings"** (Google Photos › Documents). It's the album with the
+  **Archive after 30 days** switch, which is why Clutter › Screenshots was mostly locked (archived) tiles.
+  Archiving only hides photos from the photo view: they keep their space. On my library: 942 photos, 834 of them
+  archived; 939 of the 942 named `Screenshot_YYYYMMDD-HHMMSS.png` (the rest: 2 WhatsApp images, 1 camera photo).
+  Almost all from 2026: the album only covers recent screenshots, not older years. A photo can be moved out of it
+  (**Change**), and Google respects that.
+  - Found by the Documents page's request `yQelMe` `[null,null,null,[[5]]]`: one entry per Documents album, its
+    key at `[0][0]` and its kind at the end: **14 is Screenshots and recordings**, whatever the language. (The
+    others: 5 Receipts, 7 Identity, 4 Recipes and menus, 3 Notes, 11 Event information, 10 Social, 6 Payment
+    methods, 9 Books and magazines.)
+  - Listed by `EzkLib` `[null, null, pageToken, null, 500, null, null, [null, [[[…21 nulls…, [null, [albumKey]]]]]]]`:
+    library items, as favourites come, archived ones included. `snAcKc` (ordinary albums) refuses it (code 5).
+- **File names**, in bulk: `EWgK9e` `[[[keys.map(k => [k])], [[]]]]` answers with each photo's file name at
+  `[0][1][i][1][3]`, 500 photos per request at least (GPTK sends 5,000). Android names screenshots
+  `Screenshot_…` (Mac and Windows: `Screenshot …`; iPhone: `IMG_….PNG`, which says nothing). Of Google's text
+  search for "screenshots" (1,532 photos, image recognition like ours), 590 weren't in the album: 88 named
+  `Screenshot_…` (84 from 2026, not yet sorted into the album), 298 WhatsApp images (`IMG-…-WA…`), 150 camera
+  photos (`PXL_`, `IMG_`), 54 other. File names would only ever be read in the page script, never stored.
+- **Google's other Documents albums are poor** (my review, 2026-12-07): Recipes and menus (about 30 photos) is
+  mostly food-delivery screenshots, meal-box screenshots and a granola label, with a few real recipes; Notes has 2
+  photos (an IKEA manual and a colleague's drawing); Event information about 20, of which maybe 4 are events (the
+  rest: weather, an empty calendar, a holiday booking form). Not worth reading. **Event information is a good
+  category to have**, though: worth adding to our own list.
+
+- **Compared with our Screenshots tag** (my library, 2026-12-07, lab `gs1`/`gs2`): the tag offers 848 of Google's
+  945 (90%); the 97 it leaves are almost all real screenshots, 76 of them Screenshots by too small a lead. Since
+  Google's album starts (22 June 2026) the tag offers 48 more: 13 sit in Google's Recipes and menus instead (food
+  delivery screens, carts, a recipe in YouTube comments: Google files a photo in one Documents album only), about 25
+  real screenshots are in no Documents album at all (more delivery dishes, a meal tracker, settings, a car rental),
+  and 10 aren't screenshots (6 camera photos of floors and walls, 4 nearly black frames). Before Google's period the
+  tag offers 219 and Google has 4: not yet looked at. Google's other albums now: Recipes and menus 58, Kind 8 (not
+  named yet) 30, Identity 26, Event information 20, Books and magazines 7, Social 5, Notes 2, Payment methods 2.
+
+- [x] Read Google's screenshot album in the scan (a step of its own after the archive), saved per run
+- [x] Compare the two on my library (above), and decide: Google's screenshots are in the Screenshots tag whatever
+      the AI says, first in it; the AI's tag adds the rest. No category of its own (decided 2026-12-07; built in
+      0.6.10, `categories/places.ts`)
+- [ ] File names in bulk for what the album misses (older years, not yet sorted)
+- [ ] Event information as a category of our own
+
 ### In the product
 
 Designed on 2026-12-03/04: a **Categories** tab, in place of the chips in Search planned before. The whole design

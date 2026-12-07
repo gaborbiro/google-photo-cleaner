@@ -17,7 +17,8 @@ enum class RunStatus {
     FAILED,
 }
 
-enum class ScanPhase { LIBRARY, FAVOURITES, ARCHIVE, ALBUM_LIST, ALBUM_MEMBERS }
+/** SCREENSHOTS: Google's own screenshot album, read for Clutter; protection doesn't depend on it. */
+enum class ScanPhase { LIBRARY, FAVOURITES, ARCHIVE, SCREENSHOTS, ALBUM_LIST, ALBUM_MEMBERS }
 
 enum class StoredMediaType { PHOTO, VIDEO }
 

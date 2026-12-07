@@ -3,6 +3,7 @@ import {
   normalizeAlbumItemsPage,
   normalizeAlbumsPage,
   normalizeArchivePage,
+  normalizeDocumentAlbums,
   normalizeGenericPage,
   normalizeTimelinePage,
   normalizeTrashPage,
@@ -13,12 +14,15 @@ import {
   albumKey,
   albumsPayload,
   dedupKey,
+  documentAlbumKey,
+  documentAlbumsPayload,
   genericPayload,
   marker,
   mediaKey,
   rawAlbum,
   rawAlbumMember,
   rawArchiveItem,
+  rawDocumentAlbum,
   rawLibraryItem,
   rawTrashItem,
   timelinePayload,
@@ -364,6 +368,49 @@ describe('album contents', () => {
       const other = [...entry.slice(0, -1), ...new Array(length - entry.length).fill(null), entry.at(-1)];
       protocolFailure(() => normalizeAlbumItemsPage(albumItemsPayload([other], null)));
     }
+  });
+});
+
+describe("Google's Documents albums", () => {
+  it('reads each album’s key and kind, whatever its title', () => {
+    const page = normalizeDocumentAlbums(documentAlbumsPayload([
+      rawDocumentAlbum(documentAlbumKey('shots'), 14, 'Captures d’écran et enregistrements'),
+      rawDocumentAlbum(documentAlbumKey('receipts'), 5),
+    ]));
+    expect(page).toEqual({ albums: [{ albumKey: documentAlbumKey('shots'), kind: 14 }, { albumKey: documentAlbumKey('receipts'), kind: 5 }] });
+  });
+
+  it('a library without Documents albums has none', () => {
+    expect(normalizeDocumentAlbums([null]).albums).toEqual([]);
+    expect(normalizeDocumentAlbums([null, []]).albums).toEqual([]);
+    expect(normalizeDocumentAlbums([null, [[5]]]).albums).toEqual([]);
+    expect(normalizeDocumentAlbums([null, [[5, null]]]).albums).toEqual([]);
+    // Another group, not asked for, is passed over.
+    expect(normalizeDocumentAlbums([null, [[6, [rawDocumentAlbum(documentAlbumKey('x'), 14)]]]]).albums).toEqual([]);
+  });
+
+  it('refuses rows of another length, keys of the wrong form and kinds that are not numbers, saying where', () => {
+    const row = rawDocumentAlbum(documentAlbumKey('shots'), 14);
+    const failsAt = (payload: unknown, at: (number | string)[]) => {
+      try {
+        normalizeDocumentAlbums(payload);
+      } catch (error) {
+        expect(error).toBeInstanceOf(OpFailure);
+        expect((error as OpFailure).error.kind).toBe('PROTOCOL');
+        expect((error as OpFailure).details.at).toEqual(at);
+        return;
+      }
+      throw new Error('expected a PROTOCOL failure');
+    };
+    failsAt(documentAlbumsPayload([row.slice(0, 13)]), [1, 0, 1, 0]);
+    failsAt(documentAlbumsPayload([[...row, null]]), [1, 0, 1, 0]);
+    failsAt(documentAlbumsPayload([[['not a key'], ...row.slice(1)]]), [1, 0, 1, 0, 0, 0]);
+    failsAt(documentAlbumsPayload([[mediaKey('a'), ...row.slice(1)]]), [1, 0, 1, 0, 0]);
+    failsAt(documentAlbumsPayload([[...row.slice(0, 13), ['14', null, [true]]]]), [1, 0, 1, 0, 13, 0]);
+    failsAt(documentAlbumsPayload([[...row.slice(0, 13), null]]), [1, 0, 1, 0, 13]);
+    failsAt([null, [[5, 'albums']]], [1, 0, 1]);
+    failsAt([null, 'groups'], [1]);
+    protocolFailure(() => normalizeDocumentAlbums('nothing'));
   });
 });
 

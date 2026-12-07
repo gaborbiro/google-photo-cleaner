@@ -29,7 +29,7 @@ describe('the diagnostics text', () => {
       'Without photos, album names or account details. Answers from Google are described by their structure only: "key:44" is an ID of 44 characters, "s:12" a text of 12, "n" a large number.',
       '',
       'Scan',
-      'Step 1, read your library: failed at ALBUM_LIST · library 18,432 · favourites 15 · archive 0 · albums 0 of 0 read, 0 could not be read',
+      'Step 1, read your library: failed at ALBUM_LIST · library 18,432 · favourites 15 · archive 0 · Google’s screenshots 0 · albums 0 of 0 read, 0 could not be read',
       `  ${INCOMPATIBLE_TEXT}`,
       'Step 2, analyse photos: not started',
       '',
@@ -48,6 +48,13 @@ describe('the diagnostics text', () => {
       '',
       'Usage statistics: not answered yet (asked once a scan has finished), nothing sent so far',
     ].join('\n'));
+  });
+
+  it('a scan saved before Google’s screenshots were read says nothing about them', () => {
+    const { googleScreenshotEntries: _, ...older } = stopped.progress;
+    const text = diagnosticsText({ version: '0.4.13', nowMs: NOW, scan: { ...stopped, progress: older }, analysis: null, problems: [], runs: [], report: null, usageAnswer: 'unknown', usageConfigured: true });
+    expect(text).toContain('· archive 0 · albums 0 of 0 read');
+    expect(text).not.toContain('screenshots');
   });
 
   it('a refusal, an envelope, an unexpected error and the analysis', () => {

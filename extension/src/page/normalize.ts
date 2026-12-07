@@ -415,6 +415,50 @@ export function normalizeAlbumItemsPage(payload: unknown): AlbumItemsPageDto {
   };
 }
 
+export interface DocumentAlbumDto {
+  albumKey: string;
+  /** Which of Google's Documents albums it is, by Google's number (14: Screenshots and recordings), whatever the language. */
+  kind: number;
+}
+
+export interface DocumentAlbumsDto {
+  albums: DocumentAlbumDto[];
+}
+
+/** A Documents album's ID: AF1Qip and 40 more characters (seen December 2026); a little either side is read too. */
+const DOCUMENT_ALBUM_KEY = /^AF1Qip[A-Za-z0-9_-]{36,64}$/;
+/** The group of Google's automatic albums the Documents page lists (asked for as [[5]]). */
+export const DOCUMENTS_GROUP = 5;
+/** A Documents album's row: 14 fields, its key at [0][0] and its kind at the end ([kind, null, [flag]]); seen December 2026. */
+const DOCUMENT_ALBUM_ROW_LENGTHS = [14];
+
+/**
+ * yQelMe asked for the Documents albums: [null, [[5, [album rows]]]] (December 2026, nine albums). A library
+ * whose Documents page has no albums was not seen; a group without rows, or no group 5, is read as none.
+ */
+export function normalizeDocumentAlbums(payload: unknown): DocumentAlbumsDto {
+  const raw = asArray(payload, 'Documents albums');
+  const groups = raw[1] === null || raw[1] === undefined ? [] : within([1], () => asArray(raw[1], 'Documents album groups'));
+  const albums: DocumentAlbumDto[] = [];
+  groups.forEach((value, g) => {
+    const group = within([1, g], () => asArray(value, 'Documents album group'));
+    if (group[0] !== DOCUMENTS_GROUP) return;
+    const list = group[1] === null || group[1] === undefined ? [] : within([1, g, 1], () => asArray(group[1], 'Documents albums'));
+    list.forEach((value, i) => {
+      const at = [1, g, 1, i];
+      const albumRow = within(at, () => row(value, DOCUMENT_ALBUM_ROW_LENGTHS, 'Documents album', false));
+      const last = albumRow.length - 1;
+      const keyHolder = within([...at, 0], () => asArray(albumRow[0], 'Documents album key'));
+      const kindHolder = within([...at, last], () => asArray(albumRow[last], 'Documents album kind'));
+      albums.push({
+        albumKey: within([...at, 0, 0], () => requireKey(keyHolder[0], DOCUMENT_ALBUM_KEY, 'album key')),
+        kind: within([...at, last, 0], () => count(kindHolder[0], 'Documents album kind')),
+      });
+    });
+  });
+  return { albums };
+}
+
 export interface TrashPageDto {
   /** The dedup keys of the photos in the trash, as the trash and restore requests name them. */
   dedupKeys: string[];

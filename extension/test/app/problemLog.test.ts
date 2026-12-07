@@ -30,7 +30,22 @@ import {
   type RunEntry,
 } from '../../src/app/shared/problemLog';
 import type { ReadOp } from '../../src/shared/protocol';
-import { albumKey, albumsPayload, dedupKey, envelope, genericPayload, marker, mediaKey, rawAlbum, rawArchiveItem, rawLibraryItem, timelinePayload } from '../fixtures';
+import {
+  albumKey,
+  albumsPayload,
+  dedupKey,
+  documentAlbumKey,
+  documentAlbumsPayload,
+  envelope,
+  genericPayload,
+  marker,
+  mediaKey,
+  rawAlbum,
+  rawArchiveItem,
+  rawDocumentAlbum,
+  rawLibraryItem,
+  timelinePayload,
+} from '../fixtures';
 import { TEST_POLICY } from './fakes';
 
 const DAY = 86_400_000;
@@ -149,7 +164,9 @@ describe('from a real-looking answer to the copied diagnostics', () => {
     rows[1] = [...rows[1]!.slice(0, -1), [7], rows[1]!.at(-1)];
     const answers: Record<string, unknown> = {
       lcxiM: timelinePayload([rawLibraryItem({ mediaKey: mediaKey('PHOTO'), dedupKey: dedupKey('PHOTO'), actorId: ACTOR })], null),
+      // Favourites, and Google's screenshot album, are empty.
       EzkLib: genericPayload([], null),
+      yQelMe: documentAlbumsPayload([rawDocumentAlbum(documentAlbumKey('SHOTS'), 14)]),
       Z5xsfc: albumsPayload(rows, null),
     };
     return {
@@ -195,7 +212,7 @@ describe('from a real-looking answer to the copied diagnostics', () => {
     expect(text).toContain('Request: listAlbumsPage (Z5xsfc) · sent with nothing');
     expect(text).toContain('Gave up at: [0][1]');
     expect(text).toContain('That part: ["key:44",["url","n","n",null,null,null,null,null,null,[1]],null,null,null,null,["id:25"],[[3],[4]],[7],{"72930366":[1,"s:25",');
-    expect(text).toContain('library 1 · favourites 0 · archive 1 · albums 0 of 0 read');
+    expect(text).toContain('library 1 · favourites 0 · archive 1 · Google’s screenshots 0 · albums 0 of 0 read');
     for (const secret of ['AF1Qip', TITLE, 'Rome', 'Anna', AUTH_KEY, ACTOR, 'photos.fife', 'usercontent', EMAIL, 'AT_SESSION_TOKEN', FINGERPRINT, dedupKey('PHOTO')]) {
       expect(text, secret).not.toContain(secret);
       expect(JSON.stringify(entry), secret).not.toContain(secret);

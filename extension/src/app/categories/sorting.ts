@@ -16,6 +16,8 @@ export interface SortedPhoto extends Dated {
   vector: Float32Array;
   /** The faces the face model found in it (none: looked at, no face). */
   faces: readonly Face[];
+  /** In Google's own screenshot album, as the latest scan read it: in the Screenshots tag whatever the AI says. */
+  googleScreenshot: boolean;
 }
 
 /** How a photo's closest match reads when it is the face vote ([FACE_DESCRIPTION] is the developer page's word). */
@@ -61,7 +63,8 @@ export async function sortLibrary(photos: readonly SortedPhoto[], list: AxisList
   const voted = settings.faces.weight > 0 ? withFaceVote(scored, overlap, rows, faces, settings.faces) : { scored, overlap, rows };
   const { matches } = matchLibrary(voted.rows, voted.scored, voted.overlap, settings, dated, (key) => facedOf(faces.get(key), settings.faces));
   const categories = voted.scored.map((s) => ({ ...s.category, descriptions: s.category.descriptions.map((d) => (d === FACE_DESCRIPTION ? FACE_CLOSEST : d)) }));
-  return matches.map((m) => placeOf(m, categories, list.exceptions));
+  const google = new Set(photos.filter((p) => p.googleScreenshot).map((p) => p.mediaKey));
+  return matches.map((m) => placeOf(m, categories, list.exceptions, google.has(m.mediaKey)));
 }
 
 /** How the descriptions overlap over [rows] evened out, as the developer page measures it; none with fewer than two photos. */

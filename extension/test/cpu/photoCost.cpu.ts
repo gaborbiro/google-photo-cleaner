@@ -5,6 +5,7 @@
 // See "Speed" in AGENTS.md; simulated, the whole pipeline is in test/app/analysisSpeed.test.ts.
 
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { FACE_INPUT } from '../../src/app/ai/faces';
 import { PREVIEW_SIZE_PX } from '../../src/app/ai/model';
@@ -28,7 +29,8 @@ describe('what a photo costs the processor', () => {
   it('the face model: one look at a photo', async () => {
     const ort = require('onnxruntime-web') as typeof import('onnxruntime-web');
     ort.env.wasm.numThreads = 1; // as in the extension
-    const session = await ort.InferenceSession.create(new URL('../../static-app/face/face_detection_yunet_2023mar.onnx', import.meta.url).pathname, { executionProviders: ['wasm'] });
+    // fileURLToPath, not the URL's pathname: on Windows that is "/C:/…", which reads as C:\C:\….
+    const session = await ort.InferenceSession.create(fileURLToPath(new URL('../../static-app/face/face_detection_yunet_2023mar.onnx', import.meta.url)), { executionProviders: ['wasm'] });
     const input = new ort.Tensor('float32', new Float32Array(3 * FACE_INPUT * FACE_INPUT).fill(128), [1, 3, FACE_INPUT, FACE_INPUT]);
     const ms = await median(5, () => session.run({ [session.inputNames[0]!]: input }));
     console.info(`face model: ${ms.toFixed(0)} ms per look`);

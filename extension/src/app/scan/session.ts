@@ -9,7 +9,7 @@ import { durationBucket } from '../shared/usage';
 import type { AlbumStatus, ScanPhase, ScanRun } from './model';
 import { INCOMPATIBLE_TEXT, logGoogleProblem, refusedText, type GoogleProblem } from '../shared/googleProblems';
 import { ScanStats } from '../shared/runStats';
-import { SourceError, waitingForPhotosText, waitsForPhotos, type PhotosSource } from './source';
+import { SCREENSHOTS_DOCUMENT_KIND, SourceError, waitingForPhotosText, waitsForPhotos, type PhotosSource } from './source';
 
 export interface ScanPolicy {
   pacingMs: number;
@@ -39,6 +39,8 @@ export interface ScanProgress {
   libraryEntries: number;
   favouriteEntries: number;
   archiveEntries: number;
+  /** Photos in Google's own screenshot album (absent in jobs saved before it was read). */
+  googleScreenshotEntries?: number;
   albumsListed: number;
   albumsRead: number;
   albumsFailed: number;
@@ -112,6 +114,8 @@ class ScanSession {
   private notice: string | null = null;
   private googleProblem: GoogleProblem | null = null;
   private libraryReachedMs: number | null = null;
+  /** Google's screenshot album, once looked up in this session: its key, null when there is none, undefined before. */
+  private screenshotAlbum: string | null | undefined = undefined;
   private readonly stats: ScanStats;
 
   constructor(private readonly deps: ScanDeps) {
@@ -147,6 +151,7 @@ class ScanSession {
       await this.libraryPhase();
       await this.favouritesPhase();
       await this.archivePhase();
+      await this.screenshotsPhase();
       await this.albumListPhase();
       await this.albumMembersPhase();
       await this.albumRereads();
@@ -204,6 +209,30 @@ class ScanSession {
       const page = await this.deps.source.archivePage(token);
       this.verifyAccount(page.accountFingerprint);
       await this.deps.store.savePage(this.run.id, { phase: 'ARCHIVE', entries: page.entries }, page.nextPageToken);
+      return page.nextPageToken;
+    });
+  }
+
+  /**
+   * Google's own "Screenshots and recordings" album: found among the Documents albums by its kind, then read like
+   * favourites. A library without one (no Documents albums yet) has no Google screenshots: the phase ends empty.
+   * Should Google ever list two, the first is read.
+   */
+  private async screenshotsPhase(): Promise<void> {
+    this.phase = 'SCREENSHOTS';
+    await this.pagedPhase('SCREENSHOTS', '', 'Google’s screenshots', async (token) => {
+      if (this.screenshotAlbum === undefined) {
+        const found = await this.deps.source.documentAlbums();
+        this.verifyAccount(found.accountFingerprint);
+        this.screenshotAlbum = found.albums.find((a) => a.kind === SCREENSHOTS_DOCUMENT_KIND)?.albumKey ?? null;
+      }
+      if (this.screenshotAlbum === null) {
+        await this.deps.store.savePage(this.run.id, { phase: 'SCREENSHOTS', entries: [] }, null);
+        return null;
+      }
+      const page = await this.deps.source.documentAlbumPage(this.screenshotAlbum, token);
+      this.verifyAccount(page.accountFingerprint);
+      await this.deps.store.savePage(this.run.id, { phase: 'SCREENSHOTS', entries: page.entries }, page.nextPageToken);
       return page.nextPageToken;
     });
   }
@@ -427,6 +456,7 @@ class ScanSession {
       libraryEntries: seen('LIBRARY'),
       favouriteEntries: seen('FAVOURITES'),
       archiveEntries: seen('ARCHIVE'),
+      googleScreenshotEntries: seen('SCREENSHOTS'),
       albumsListed: albums.length,
       albumsRead: albums.filter((a) => a.membersComplete && a.failureReason === null).length,
       albumsFailed: albums.filter((a) => a.failureReason !== null).length,

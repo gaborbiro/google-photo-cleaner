@@ -5,9 +5,11 @@
 import type { AnswerDiagnostic, OpError, OpResult, ReadOp } from '../shared/protocol';
 import { scrubbed } from '../shared/scrub';
 import {
+  DOCUMENTS_GROUP,
   normalizeAlbumItemsPage,
   normalizeAlbumsPage,
   normalizeArchivePage,
+  normalizeDocumentAlbums,
   normalizeGenericPage,
   normalizeTimelinePage,
   normalizeTrashPage,
@@ -27,6 +29,10 @@ const TIMELINE_PAGE_SIZE = 500;
 /** lcxiM source codes (api.ts:122-124): 2 = archive only, 3 = library and archive together. */
 const TIMELINE_SOURCE_ARCHIVE = 2;
 const TIMELINE_SOURCE_ALL = 3;
+/** Where a Documents album's key goes in the listing's filter: after 21 empty fields (December 2026). */
+const DOCUMENT_FILTER_SLOT = 21;
+/** The page asks for 50; 500 was answered in full too (December 2026), as the library listing uses. */
+const DOCUMENT_PAGE_SIZE = 500;
 
 const PREVIEW_HOSTS = ['photos.fife.usercontent.google.com'];
 const PREVIEW_HOST_SUFFIXES = ['.googleusercontent.com'];
@@ -183,6 +189,18 @@ async function dispatch(env: PageEnvironment, op: ReadOp, params: Record<string,
         if (page.albumKey !== albumKey) throw new OpFailure({ kind: 'PROTOCOL', message: 'Album page is for a different album' }, { at: [3, 0] });
         return page;
       });
+    }
+
+    case 'listDocumentAlbums':
+      // Not in GPTK: what Google Photos' Documents page asks for (seen December 2026), its automatic albums.
+      return read('yQelMe', [null, null, null, [[DOCUMENTS_GROUP]]], normalizeDocumentAlbums);
+
+    case 'listDocumentAlbumPage': {
+      // Not in GPTK: how the Documents page lists one of its albums (December 2026), the library listing
+      // filtered by the album's key; ordinary albums' request refuses these keys. Archived photos come too.
+      const albumKey = requiredString(params, 'albumKey');
+      const filter = [null, [[[...Array<null>(DOCUMENT_FILTER_SLOT).fill(null), [null, [albumKey]]]]]];
+      return read('EzkLib', [null, null, optionalString(params, 'pageToken'), null, DOCUMENT_PAGE_SIZE, null, null, filter], normalizeGenericPage);
     }
 
     case 'listTrashPage':

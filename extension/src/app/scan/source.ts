@@ -2,7 +2,7 @@
 // read-only operations return them. In the extension the background page asks the service
 // worker, which runs the operation in a Photos tab signed in to the scanned account.
 
-import type { AlbumDto, AlbumItemsPageDto, AlbumsPageDto, LibraryPageDto } from '../../page/normalize';
+import type { AlbumDto, AlbumItemsPageDto, AlbumsPageDto, DocumentAlbumsDto, LibraryPageDto } from '../../page/normalize';
 import type { ErrorKind, OpResult, ReadOp } from '../../shared/protocol';
 import { requestDetails, type RequestDetails } from '../shared/problemLog';
 import type { AlbumRecord, EntryRef, InventoryItem } from './model';
@@ -52,7 +52,18 @@ export interface PhotosSource {
   archivePage(pageToken: string | null): Promise<Page<EntryRef>>;
   albumsPage(pageToken: string | null): Promise<Page<AlbumRecord>>;
   albumItemsPage(albumKey: string, authKey: string | null, pageToken: string | null): Promise<Page<EntryRef>>;
+  /** Google's automatic Documents albums, each with Google's number for its kind ([SCREENSHOTS_DOCUMENT_KIND]). */
+  documentAlbums(): Promise<{ albums: DocumentAlbum[]; accountFingerprint: string }>;
+  documentAlbumPage(albumKey: string, pageToken: string | null): Promise<Page<EntryRef>>;
 }
+
+export interface DocumentAlbum {
+  albumKey: string;
+  kind: number;
+}
+
+/** Google's number for its "Screenshots and recordings" album among the Documents albums, the same in every language. */
+export const SCREENSHOTS_DOCUMENT_KIND = 14;
 
 /** What the analysis needs to know about a library photo, read fresh so its preview link works. */
 export interface LibraryPhoto {
@@ -173,6 +184,18 @@ export class OpPhotosSource implements PhotosSource, AnalysisSource {
       nextPageToken: dto.nextPageToken,
       accountFingerprint: dto.accountFingerprint,
     };
+  }
+
+  async documentAlbums(): Promise<{ albums: DocumentAlbum[]; accountFingerprint: string }> {
+    const dto = await this.call<WithAccount<DocumentAlbumsDto>>('listDocumentAlbums', {});
+    return { albums: dto.albums.map((a) => ({ albumKey: a.albumKey, kind: a.kind })), accountFingerprint: dto.accountFingerprint };
+  }
+
+  async documentAlbumPage(albumKey: string, pageToken: string | null): Promise<Page<EntryRef>> {
+    const params: Record<string, unknown> = { albumKey };
+    if (pageToken) params['pageToken'] = pageToken;
+    const dto = await this.call<WithAccount<LibraryPageDto>>('listDocumentAlbumPage', params);
+    return { entries: dto.items.map((i) => ({ mediaKey: i.mediaKey, dedupKey: i.dedupKey })), nextPageToken: dto.nextPageToken, accountFingerprint: dto.accountFingerprint };
   }
 
   async albumItemsPage(albumKey: string, authKey: string | null, pageToken: string | null): Promise<Page<EntryRef>> {

@@ -190,6 +190,15 @@ describe('one Scan in two stages', () => {
     expect(view.lines[2]).toBe('Archived photos: 2 entries');
   });
 
+  it('counts Google’s screenshots while reading; a scan saved before they were read has no such line', () => {
+    const view = scanView(reportProgress(startScanJob('acc1', 0), { ...NO_PROGRESS, googleScreenshotEntries: 942 }, 1_000), null, NOW, 'tab');
+    expect(view.lines[3]).toBe('Google’s screenshots: 942 entries');
+    expect(view.lines[4]).toMatch(/^Albums:/);
+    const { googleScreenshotEntries: _, ...older } = NO_PROGRESS;
+    const before = scanView(reportProgress(startScanJob('acc1', 0), older, 1_000), null, NOW, 'tab');
+    expect(before.lines.some((l) => l.includes('screenshots'))).toBe(false);
+  });
+
   it('stage 2 analyses the new photos: the bar fills for the model download, then for the photos', () => {
     const downloading = scanView(scanned, reportProgress(analysing, { ...NO_ANALYSIS, stage: 'model', modelPercent: 42, photos: 17_202 }, 1), NOW, 'tab');
     expect(downloading).toMatchObject({ title: 'Scanning', stage: 'Stage 2 of 2 · Getting the AI model ready (once)', percent: 42, target: 'analysis' });

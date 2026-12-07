@@ -60,6 +60,11 @@ import {
   type SideAxis,
   type Verdict,
 } from '../search/clutterAxes';
+import { tagOf } from '../search/clutterAxes';
+import { compareScreenshots, otherDocumentAlbums, screenshotComparisonSummary } from '../search/googleScreenshots';
+import { IndexedDbInventoryStore } from '../scan/inventoryStore';
+import { OpPhotosSource, SCREENSHOTS_DOCUMENT_KIND } from '../scan/source';
+import { runPageOp } from '../shared/pageOps';
 import {
   addAxisCategory,
   addDescription,
@@ -386,6 +391,8 @@ const scoringName = (s: Scoring) => (s === 'raw' ? 'raw scores' : 'evened-out sc
 const SHEET_COLUMNS = 6;
 // 192 px: still recognisable, and a sheet half the size of one at 256 for the agent reading it (lab/).
 const SHEET_CELL = 192;
+/** The most photos each side of a googleScreenshots comparison draws on sheets (ten sheets). */
+const GOOGLE_SHEETS_MAX = 240;
 /** A zoom sheet's columns and photos (a lab request's zoom): a few at a time, large. */
 const ZOOM_COLUMNS = 2;
 /** The face trial's sheets: large enough to see the boxes. */
@@ -1723,6 +1730,57 @@ export function AxesPage() {
       localStorage.setItem(BLIND_DRAWS_KEY, rememberBlindDraw(localStorage.getItem(BLIND_DRAWS_KEY), `${request.id}-quality`, listed.keys));
       await writeFile(out, 'quality-labels.json', JSON.stringify(listed.rows));
       notes.push(`Listed ${listed.rows.length} labelled photos with their quality numbers (quality-labels.json).`);
+    }
+    // Google's own screenshot album beside the Screenshots tag (2026-12-07): counts, and numbered sheets of what each
+    // side has that the other hasn't. By number, no keys; kept as draws, to open or zoom on one.
+    if (request.googleScreenshots) {
+      const shots = target.list.categories.find((c) => c.id === 'screenshots' && c.axis === 'form');
+      if (!shots) return refuse(['"googleScreenshots": the list has no Screenshots form to compare with']);
+      if (account === null) return refuse(['"googleScreenshots": no account is signed in']);
+      const inventory = new IndexedDbInventoryStore();
+      const run = await inventory.latestRun(account);
+      if (!run) return refuse(['"googleScreenshots": this account has no scan']);
+      const snapshot = await inventory.snapshot(run.id);
+      if (!snapshot.cursors.some((c) => c.phase === 'SCREENSHOTS' && c.scope === '' && c.completed)) {
+        return refuse(['"googleScreenshots": the latest scan didn’t read Google’s screenshots (it is older than 0.6.7, or unfinished): scan again']);
+      }
+      const comparison = compareScreenshots(new Set(snapshot.googleScreenshotMediaKeys), afterMatches, target.list.categories, tagOf(shots), snapshot.items);
+      const sheets = async (prefix: string, part: { key: string; note: string }[]) => {
+        localStorage.setItem(BLIND_DRAWS_KEY, rememberBlindDraw(localStorage.getItem(BLIND_DRAWS_KEY), `${request.id}-${prefix}`, part.map((p) => p.key)));
+        for (let start = 0; start < part.length; start += LAB_SHEET_MAX) {
+          const page = start / LAB_SHEET_MAX + 1;
+          setLab((l) => ({ ...l, message: `${request.id}: drawing ${prefix} sheet ${page}…` }));
+          const sheet = [];
+          for (const [i, p] of part.slice(start, start + LAB_SHEET_MAX).entries()) {
+            const thumbUrl = worked.photos.get(p.key)?.thumbUrl ?? null;
+            sheet.push({ number: start + i + 1, url: thumbUrl ? await preview(thumbUrl, SHEET_CELL) : null, note: p.note });
+          }
+          await writeFile(out, `${prefix}-${String(page).padStart(2, '0')}.png`, await contactSheet(sheet));
+        }
+      };
+      const itemByKey = new Map(snapshot.items.map((i) => [i.mediaKey, i]));
+      const monthOf = (key: string) => { const t = itemByKey.get(key)?.takenAtMs; return t === undefined ? '' : new Date(t).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }); };
+      await sheets('google-missed', comparison.missed.slice(0, GOOGLE_SHEETS_MAX).map((m) => ({ key: m.mediaKey, note: m.reason })));
+      // Google's other Documents albums, read now from the Google Photos tab (not kept): the tag's screenshots Google
+      // left out of its screenshot album may sit in one of them instead.
+      const source = new OpPhotosSource((op, params) => runPageOp(account, op, params));
+      const albums = new Map<number, Set<string>>();
+      for (const album of (await source.documentAlbums()).albums) {
+        if (album.kind === SCREENSHOTS_DOCUMENT_KIND) continue;
+        setLab((l) => ({ ...l, message: `${request.id}: reading Google’s Documents album of kind ${album.kind}…` }));
+        const keys = albums.get(album.kind) ?? new Set<string>();
+        let token: string | null = null;
+        do {
+          const page = await source.documentAlbumPage(album.albumKey, token);
+          for (const e of page.entries) keys.add(e.mediaKey);
+          token = page.nextPageToken;
+        } while (token !== null);
+        albums.set(album.kind, keys);
+      }
+      const filed = otherDocumentAlbums(comparison.tagOnlyInPeriod, albums);
+      await sheets('tag-only', comparison.tagOnlyInPeriod.slice(0, GOOGLE_SHEETS_MAX).map((key) => ({ key, note: filed.albumsOf.get(key)!.join(', ') || `${monthOf(key)}, no album` })));
+      await writeFile(out, 'google-screenshots.json', JSON.stringify({ ...screenshotComparisonSummary(comparison), tagOnlyInPeriodByAlbum: filed.byAlbum, tagOnlyInPeriodInNoAlbum: filed.inNone }, null, 2));
+      notes.push(`Google’s screenshots: the tag finds ${comparison.found.length} of the ${comparison.googleAnalysed} analysed, and offers ${comparison.tagOnlyInPeriod.length} more in Google’s period (google-screenshots.json).`);
     }
     // Your answers given in a photo opened large, with the time between them (2026-12-04): ← and → also stepped a
     // focused category box and saved it. By number, no keys; kept as a draw "<id>-answers", to open or zoom on one.

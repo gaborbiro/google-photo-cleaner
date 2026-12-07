@@ -10,6 +10,8 @@ export const READ_OPS = [
   'listArchivePage',
   'listAlbumsPage',
   'listAlbumItemsPage',
+  'listDocumentAlbums',
+  'listDocumentAlbumPage',
   'fetchPreview',
   'listTrashPage',
 ] as const;

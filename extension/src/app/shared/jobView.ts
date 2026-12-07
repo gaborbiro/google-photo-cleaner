@@ -171,6 +171,8 @@ function readingView(scan: ScanJob, fullSpeed: boolean, nowMs: number): ScanSumm
       `Library: ${count(p.libraryEntries, 'entry', 'entries')}` + (p.libraryReachedMs !== null ? `, reached photos from ${day(p.libraryReachedMs)}` : ''),
       `Favourite photos: ${count(p.favouriteEntries, 'entry', 'entries')}`,
       `Archived photos: ${count(p.archiveEntries, 'entry', 'entries')}`,
+      // Jobs saved before Google's screenshots were read don't have the count.
+      ...(p.googleScreenshotEntries === undefined ? [] : [`Google’s screenshots: ${count(p.googleScreenshotEntries, 'entry', 'entries')}`]),
       `Albums: ${n(p.albumsRead)} of ${n(p.albumsListed)} read` + (p.albumsFailed > 0 ? `, ${n(p.albumsFailed)} could not be read` : ''),
     ],
     notice: p.notice,

@@ -92,6 +92,7 @@ async function loadLibrary({ inventory, analysis, review, preferences }: Categor
   const classified = new Map(classification.items.map((i) => [i.mediaKey, i]));
   const wouldProtect = new Map(allOn.items.map((i) => [i.mediaKey, i.protectionReasons as ProtectionReason[]]));
   const approved = new Set((await review.activeDecisions(account)).filter((d) => d.kind === 'APPROVED').flatMap((d) => d.items.map((i) => i.mediaKey)));
+  const googleScreenshots = new Set(snapshot.googleScreenshotMediaKeys);
   const photos = new Map<string, CategoriesPhoto>();
   let photosInLibrary = 0;
   for (const item of snapshot.items) {
@@ -115,6 +116,7 @@ async function loadLibrary({ inventory, analysis, review, preferences }: Categor
       protectedBy: status === 'protected' ? (c!.protectionReasons as ProtectionReason[]) : [],
       unprotected: status === 'trashable' ? (wouldProtect.get(item.mediaKey) ?? []) : [],
       approved: approved.has(item.mediaKey),
+      googleScreenshot: googleScreenshots.has(item.mediaKey),
     });
   }
   return { blocked: null, scanOutOfDate: coverage.isStale, photos, photosInLibrary, protection };

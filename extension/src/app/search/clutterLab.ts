@@ -81,6 +81,13 @@ export interface LabRequest {
    * as a draw "<id>-answers", to open or zoom on one. Null for none; nothing is changed.
    */
   answerTimes: number | null;
+  /**
+   * [googleScreenshots]: Google's own screenshot album (read by the scan) beside the Screenshots tag (2026-12-07):
+   * google-screenshots.json with the counts, and numbered sheets of Google's screenshots the tag misses
+   * (google-missed-NN.png, captioned with what the tag came to) and of what only the tag offers in Google's period
+   * (tag-only-NN.png). Kept as draws "<id>-google-missed" and "<id>-tag-only", to open or zoom on one. Nothing is changed.
+   */
+  googleScreenshots: boolean;
 }
 
 /** The most labelled photos one [LabRequest.faceLabels] looks for faces in. */
@@ -105,6 +112,7 @@ export function readLabRequest(text: string): { request: LabRequest } | { proble
   if (r.holdout !== undefined && typeof r.holdout !== 'boolean') return { problem: '"holdout" must be true or false' };
   if (r.findFaces !== undefined && typeof r.findFaces !== 'boolean') return { problem: '"findFaces" must be true or false' };
   if (r.qualityLabels !== undefined && typeof r.qualityLabels !== 'boolean') return { problem: '"qualityLabels" must be true or false' };
+  if (r.googleScreenshots !== undefined && typeof r.googleScreenshots !== 'boolean') return { problem: '"googleScreenshots" must be true or false' };
   const answerTimesDay = r.answerTimes ?? null;
   const answerTimes = typeof answerTimesDay === 'string' ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(answerTimesDay) : null;
   if (answerTimesDay !== null && answerTimes === null) return { problem: '"answerTimes" must be a day, "YYYY-MM-DD"' };
@@ -159,6 +167,7 @@ export function readLabRequest(text: string): { request: LabRequest } | { proble
       moveKind: moveKind ? { from: moveKind.from as string, to: moveKind.to as string } : null,
       agentKind: agentKind ? { kind: agentKind.kind as string } : null,
       qualityLabels: r.qualityLabels === true,
+      googleScreenshots: r.googleScreenshots === true,
       answerTimes: answerTimes ? new Date(+answerTimes[1]!, +answerTimes[2]! - 1, +answerTimes[3]!).getTime() : null,
     },
   };

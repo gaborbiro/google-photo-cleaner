@@ -152,6 +152,20 @@ describe('the Categories tab trashes a batch: checked again just before anything
     expect(await stores.review.activeDecisions('account-a')).toHaveLength(1);
   });
 
+  it("knows which photos are in Google's screenshot album from the latest scan; one there is protected as any other", async () => {
+    const { categories, stores, source, rescan } = await withCategories();
+    expect([...(await categories.loadLibrary()).photos.values()].filter((p) => p.googleScreenshot)).toEqual([]);
+    // lib-0 is a favourite.
+    source.googleScreenshots = [0, 4].map((i) => ({ mediaKey: `lib-${i}`, dedupKey: fakeDedupKey(i) }));
+    await rescan();
+    const photos = (await categories.loadLibrary()).photos;
+    expect([...photos.values()].filter((p) => p.googleScreenshot).map((p) => p.mediaKey).sort()).toEqual(['lib-0', 'lib-4']);
+    expect(photos.get('lib-0')).toMatchObject({ status: 'protected', protectedBy: ['FAVOURITE'] });
+    const SCREENSHOTS: PlaceInfo = { id: 'screenshots', label: 'Screenshots', about: 'Screenshots.', kind: 'tag' };
+    expect(await categories.trash(SCREENSHOTS, ['lib-0', 'lib-4'])).toMatchObject({ queued: ['lib-4'], leftOut: ['lib-0'] });
+    expect(await stores.review.activeDecisions('account-a')).toMatchObject([{ items: [{ mediaKey: 'lib-4' }] }]);
+  });
+
   it('with favourite protection off, a favourite can go, and the tab knows what protection would have kept it', async () => {
     const { categories, stores } = await withCategories();
     await stores.preferences.setProtection('account-a', NO_FAVOURITES);

@@ -50,6 +50,8 @@ export interface CategoriesPhoto {
   unprotected: ProtectionReason[];
   /** In the trash queue already. */
   approved: boolean;
+  /** In Google's own screenshot album, as the latest scan read it: in the Screenshots tag whatever the AI says. */
+  googleScreenshot: boolean;
 }
 
 export interface CategoriesLibrary {
@@ -549,7 +551,8 @@ export class CategoriesModel {
       this.setAside = setAsideByPlace(choices);
       this.batchList = batches;
       if (!library.blocked) {
-        const keys = [...library.photos.keys()].sort().join('\n');
+        // Sorted again when the photos change, or which of them are in Google's screenshot album (a new scan).
+        const keys = [...library.photos.values()].map((p) => `${p.mediaKey}${p.googleScreenshot ? ' google' : ''}`).sort().join('\n');
         if (keys !== this.sortedFor) {
           this.loadingText = 'Sorting your photos into categories…';
           this.publish();

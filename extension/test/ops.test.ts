@@ -4,7 +4,23 @@ import { describe, expect, it } from 'vitest';
 import { previewUrl, runOp, type PageEnvironment } from '../src/page/ops';
 import { runWriteOp } from '../src/page/trashOps';
 import { isAllowedOp, isReadOp, READ_OPS, WRITE_OPS } from '../src/shared/protocol';
-import { albumItemsPayload, albumKey, dedupKey, envelope, marker, mediaKey, rawAlbumMember, rawArchiveItem, rawLibraryItem, rawTrashItem, timelinePayload } from './fixtures';
+import {
+  albumItemsPayload,
+  albumKey,
+  dedupKey,
+  documentAlbumKey,
+  documentAlbumsPayload,
+  envelope,
+  genericPayload,
+  marker,
+  mediaKey,
+  rawAlbumMember,
+  rawArchiveItem,
+  rawDocumentAlbum,
+  rawLibraryItem,
+  rawTrashItem,
+  timelinePayload,
+} from './fixtures';
 
 const wiz = { SNlM0e: 'AT', FdrFJe: '1', cfb2h: 'bl', eptZe: '/_/PhotosUi/', oPEP7c: 'someone@example.com' };
 
@@ -53,6 +69,30 @@ describe('runOp', () => {
     const result = await runOp(e, 'listArchivePage', {});
     expect(result).toMatchObject({ ok: true, data: { items: [{ dedupKey: dedupKey('ARCHIVED'), isArchived: true }] } });
     expect(body).toContain('[null,null,500,null,1,2]');
+  });
+
+  it("lists Google's Documents albums as the Documents page asks for them", async () => {
+    let body = '';
+    const e = env((_url, init) => {
+      body = decodeURIComponent(String(init.body));
+      return envelope('yQelMe', documentAlbumsPayload([rawDocumentAlbum(documentAlbumKey('shots'), 14)]));
+    });
+    expect(await runOp(e, 'listDocumentAlbums', {})).toMatchObject({ ok: true, data: { albums: [{ albumKey: documentAlbumKey('shots'), kind: 14 }] } });
+    expect(body).toContain('"yQelMe","[null,null,null,[[5]]]"');
+  });
+
+  it('lists a Documents album by its key, 500 photos a page, and needs the key', async () => {
+    let body = '';
+    const e = env((_url, init) => {
+      body = decodeURIComponent(String(init.body));
+      return envelope('EzkLib', genericPayload([rawLibraryItem({ archived: true })], marker()));
+    });
+    const key = documentAlbumKey('shots');
+    expect(await runOp(e, 'listDocumentAlbumPage', { albumKey: key, pageToken: marker('p2') }))
+      .toMatchObject({ ok: true, data: { items: [{ isArchived: true }], nextPageToken: marker() } });
+    const filter = JSON.stringify([null, [[[...new Array(21).fill(null), [null, [key]]]]]]);
+    expect(body).toContain(JSON.stringify(JSON.stringify([null, null, marker('p2'), null, 500, null, null, JSON.parse(filter)])).slice(1, -1));
+    expect(await runOp(e, 'listDocumentAlbumPage', {})).toMatchObject({ ok: false, error: { kind: 'BAD_REQUEST' } });
   });
 
   it('an album page must be about the album that was asked for', async () => {
@@ -178,7 +218,7 @@ describe('nothing changes Google Photos but the trash request, and only from Pho
     .filter((path) => /\.(tsx?|m?js)$/.test(path));
 
   it('the read operations are exactly these, and the only writes are trash and restore', () => {
-    expect([...READ_OPS].sort()).toEqual(['fetchPreview', 'listAlbumItemsPage', 'listAlbumsPage', 'listArchivePage', 'listFavouritesPage', 'listLibraryPage', 'listTrashPage', 'status']);
+    expect([...READ_OPS].sort()).toEqual(['fetchPreview', 'listAlbumItemsPage', 'listAlbumsPage', 'listArchivePage', 'listDocumentAlbumPage', 'listDocumentAlbums', 'listFavouritesPage', 'listLibraryPage', 'listTrashPage', 'status']);
     expect([...WRITE_OPS].sort()).toEqual(['moveToTrash', 'restoreFromTrash']);
     expect(isReadOp('moveToTrash')).toBe(false);
     // Where writes aren't allowed (a relay installed without them, the default), a write is refused like an unknown operation.

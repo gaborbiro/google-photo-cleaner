@@ -10,7 +10,7 @@ import { IndexedDbChoicesStore, setAsideByPlace, trashedLabels, type Choice, typ
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { FINGERPRINTS_FILE, packFingerprints, readFingerprints, TEXT_MODEL } from '../../src/app/categories/fingerprints';
-import { HARD_TO_SAY, placeOf } from '../../src/app/categories/places';
+import { GOOGLE_SCREENSHOT_CLOSEST, GOOGLE_SURENESS, HARD_TO_SAY, placeOf } from '../../src/app/categories/places';
 import { listVersion, placesOf } from '../../src/app/categories/session';
 import { FACE_CLOSEST, scoredList, sortLibrary } from '../../src/app/categories/sorting';
 import type { Face } from '../../src/app/ai/faces';
@@ -79,6 +79,26 @@ describe('one photo, one category', () => {
     // Not a screenshot wins: no tag, and Not a screenshot is never one.
     expect(place(v(0.3, 0.7, 0.4, 0.7, 0.3, 0.5, 0.7)).tags).toEqual([]);
   });
+
+  it("in Google's screenshot album: in the Screenshots tag whatever the AI says, surest of all; its category stays the AI's", () => {
+    const googleTag = { id: 'screenshots', sureness: GOOGLE_SURENESS, closest: GOOGLE_SCREENSHOT_CLOSEST };
+    const googlePlace = (row: Float32Array) => placeOf(matchAxes('p', row, SCORED, apart(WIDTH), SETTINGS), LIST.categories, LIST.exceptions, true);
+    // Not a screenshot, says the AI: Google's word puts it in the tag.
+    const notShot = v(0.3, 0.7, 0.4, 0.7, 0.3, 0.5, 0.7);
+    expect(googlePlace(notShot)).toEqual({ ...place(notShot), tags: [googleTag] });
+    // A screenshot either way: once, as Google's.
+    expect(googlePlace(v(0.3, 0.7, 0.4, 0.7, 0.3, 0.7, 0.5)).tags).toEqual([googleTag]);
+    // A receipt stays a receipt (and selected for the trash only as its protection allows, like any photo).
+    expect(googlePlace(v(0.7, 0.4, 0.3, 0.7, 0.3, 0.3, 0.5)).category).toMatchObject({ id: 'receipts' });
+  });
+
+  it("refuses Google's screenshots with a list that has no Screenshots form to put them in", () => {
+    const without = LIST.categories.filter((c) => c.tag === undefined);
+    const scored = scoredList({ categories: without, exceptions: [] }, FINGERPRINTS);
+    const match = matchAxes('p', v(0.7, 0.4, 0.3, 0.7, 0.3), scored, apart(without.length), SETTINGS);
+    expect(placeOf(match, without, []).tags).toEqual([]);
+    expect(() => placeOf(match, without, [], true)).toThrow('Google’s screenshots need the list’s clutter form “screenshots” in a tag');
+  });
 });
 
 describe('working the categories out for a library', () => {
@@ -89,6 +109,7 @@ describe('working the categories out for a library', () => {
     takenAtMs: new Date(2026, 0, 1 + i, 12).getTime(),
     takenOffsetMs: null,
     faces: [] as Face[],
+    googleScreenshot: false,
   }));
   /** A sure, large face looking at the camera. */
   const FACE: Face = { x: 0.3, y: 0.2, w: 0.4, h: 0.5, score: 0.98, cut: 0, marks: [0.42, 0.4, 0.58, 0.4, 0.5, 0.5, 0.44, 0.6, 0.56, 0.6] };
@@ -140,6 +161,17 @@ describe('working the categories out for a library', () => {
     expect(people(faceless)).toBe(0);
     const withFaces = await sortLibrary(library.map((p) => ({ ...p, faces: [FACE] })), needing, SETTINGS, FINGERPRINTS, () => {}, async () => {});
     expect(people(withFaces)).toBeGreaterThan(0);
+  });
+
+  it("puts the photos in Google's screenshot album in the Screenshots tag, and changes nothing else", async () => {
+    const library = photos(300);
+    const plain = await sortLibrary(library, LIST, SETTINGS, FINGERPRINTS, () => {}, async () => {});
+    const google = new Set(['p-3', 'p-40', 'p-299']);
+    const marked = await sortLibrary(library.map((p) => ({ ...p, googleScreenshot: google.has(p.mediaKey) })), LIST, SETTINGS, FINGERPRINTS, () => {}, async () => {});
+    const googleTag = { id: 'screenshots', sureness: GOOGLE_SURENESS, closest: GOOGLE_SCREENSHOT_CLOSEST };
+    expect(marked).toEqual(plain.map((p) => (google.has(p.mediaKey) ? { ...p, tags: [googleTag] } : p)));
+    // Not all of them were screenshots to the AI: Google's word added some.
+    expect(plain.filter((p) => google.has(p.mediaKey) && p.tags.length === 0).length).toBeGreaterThan(0);
   });
 
   it('works for a single photo (no overlap to measure) and for none', async () => {

@@ -2,7 +2,8 @@
 // (repositories/inventory/domain), so a snapshot can be classified by the shared Kotlin rules.
 
 export type RunStatus = 'RUNNING' | 'PAUSED' | 'CANCELLED' | 'COMPLETED' | 'FAILED';
-export type ScanPhase = 'LIBRARY' | 'FAVOURITES' | 'ARCHIVE' | 'ALBUM_LIST' | 'ALBUM_MEMBERS';
+/** SCREENSHOTS: Google's own "Screenshots and recordings" album, for Clutter; protection doesn't depend on it. */
+export type ScanPhase = 'LIBRARY' | 'FAVOURITES' | 'ARCHIVE' | 'SCREENSHOTS' | 'ALBUM_LIST' | 'ALBUM_MEMBERS';
 export type StoredMediaType = 'PHOTO' | 'VIDEO';
 /** What a photo's location field held, without its values (page/normalize.ts): coordinates, numbers elsewhere in it, or none. */
 export type LocationField = 'COORDINATES' | 'ELSEWHERE' | 'EMPTY';
@@ -87,6 +88,11 @@ export interface InventorySnapshot {
   items: InventoryItem[];
   favouriteDedupKeys: string[];
   archivedDedupKeys: string[];
+  /**
+   * The photos in Google's own screenshot album ("Screenshots and recordings": Google knows a phone screenshot
+   * by how it was made). Complete only when the SCREENSHOTS phase's cursor is; empty in runs from before it existed.
+   */
+  googleScreenshotMediaKeys: string[];
   albums: AlbumStatus[];
   /** dedupKey -> keys of the albums it appears in. */
   albumMembership: Record<string, string[]>;

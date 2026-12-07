@@ -17,8 +17,9 @@ export const DB_NAME = 'photo-cleaner';
  * 7: the simulated trash's store removed (photos always go to Google Photos' trash).
  * 8: the problem log, for diagnosing failures after they happened. 9: optional usage consent and local milestone receipts.
  * 10: users' choices about photos (setting one aside in the Categories tab). 11: the faces found in each photo.
+ * 12: the photos in Google's own screenshot album, per scan run.
  */
-export const DB_VERSION = 11;
+export const DB_VERSION = 12;
 
 /**
  * How long Google Photos keeps trashed photos, and so how long they can be restored. Its bin says 30 days (seen

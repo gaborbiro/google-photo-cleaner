@@ -19,6 +19,7 @@ export type PageEntries =
   | { phase: 'LIBRARY'; entries: InventoryItem[] }
   | { phase: 'FAVOURITES'; entries: EntryRef[] }
   | { phase: 'ARCHIVE'; entries: EntryRef[] }
+  | { phase: 'SCREENSHOTS'; entries: EntryRef[] }
   | { phase: 'ALBUM_LIST'; entries: AlbumRecord[] }
   | { phase: 'ALBUM_MEMBERS'; albumKey: string; entries: EntryRef[] };
 
@@ -89,7 +90,7 @@ export class IndexedDbInventoryStore {
    * page was saved (no next page) is complete and takes no more pages.
    */
   async savePage(runId: number, page: PageEntries, nextPageToken: string | null): Promise<void> {
-    const store = { LIBRARY: STORES.items, FAVOURITES: STORES.favourites, ARCHIVE: STORES.archive, ALBUM_LIST: STORES.albums, ALBUM_MEMBERS: STORES.albumMembers }[page.phase];
+    const store = { LIBRARY: STORES.items, FAVOURITES: STORES.favourites, ARCHIVE: STORES.archive, SCREENSHOTS: STORES.googleScreenshots, ALBUM_LIST: STORES.albums, ALBUM_MEMBERS: STORES.albumMembers }[page.phase];
     const tx = await this.tx([store, STORES.cursors], 'readwrite');
     const records = tx.objectStore(store);
     let duplicates = 0;
@@ -134,6 +135,7 @@ export class IndexedDbInventoryStore {
       case 'LIBRARY': clear(STORES.items); break;
       case 'FAVOURITES': clear(STORES.favourites); break;
       case 'ARCHIVE': clear(STORES.archive); break;
+      case 'SCREENSHOTS': clear(STORES.googleScreenshots); break;
       case 'ALBUM_LIST':
         clear(STORES.albums);
         clear(STORES.albumMembers);
@@ -227,6 +229,7 @@ export class IndexedDbInventoryStore {
     const items = (await all<InventoryItem & { runId: number }>(STORES.items)).map(strip).map((item) => ({ ...item, takenOffsetMs: item.takenOffsetMs ?? null, locationField: item.locationField ?? null }));
     const favourites = await all<EntryRef>(STORES.favourites);
     const archived = await all<EntryRef>(STORES.archive);
+    const screenshots = await all<EntryRef>(STORES.googleScreenshots);
     const members = await all<EntryRef & { albumKey: string }>(STORES.albumMembers);
     const membership: Record<string, string[]> = {};
     for (const m of members) {
@@ -239,6 +242,7 @@ export class IndexedDbInventoryStore {
       items,
       favouriteDedupKeys: [...new Set(favourites.map((f) => f.dedupKey))],
       archivedDedupKeys: [...new Set(archived.map((a) => a.dedupKey))],
+      googleScreenshotMediaKeys: screenshots.map((s) => s.mediaKey),
       albums: await this.albumsIn(tx, runId),
       albumMembership: membership,
     };
@@ -250,7 +254,7 @@ export class IndexedDbInventoryStore {
     const runs = await request(tx.objectStore(STORES.runs).index('account').getAll(account) as IDBRequest<ScanRun[]>);
     for (const run of runs) {
       if (run.id === keepRunId) continue;
-      for (const store of [STORES.cursors, STORES.items, STORES.favourites, STORES.archive, STORES.albums, STORES.albumMembers]) {
+      for (const store of [STORES.cursors, STORES.items, STORES.favourites, STORES.archive, STORES.googleScreenshots, STORES.albums, STORES.albumMembers]) {
         tx.objectStore(store).delete(prefixRange(run.id));
       }
       tx.objectStore(STORES.runs).delete(run.id);

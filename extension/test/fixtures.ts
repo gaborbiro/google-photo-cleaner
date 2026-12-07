@@ -149,6 +149,21 @@ export function rawTrashItem(dedup: string, key = mediaKey('trashed')): unknown[
   return [key, ['https://photos.fife.usercontent.google.com/pw/T', 10, 10], 1_700_000_000_000, dedup, 3_600_000, 1_700_000_100_000, null, null, 1, null, null, null, null, null, 1_700_000_300_000];
 }
 
+/** A Documents album's key: AF1Qip and 40 more characters, as seen. */
+export function documentAlbumKey(label: string): string {
+  return `AF1Qip${label.padEnd(40, 'x')}`;
+}
+
+/** One of Google's Documents albums as yQelMe lists it (December 2026): 14 fields, the key first, the kind last. */
+export function rawDocumentAlbum(key: string, kind: number, title = 'Synthetic documents album'): unknown[] {
+  const filter = [[null, [[[...new Array(21).fill(null), [null, [key]]]]]]];
+  return [[key], [null, null, 1_796_546_731_338, 0, 16, title, [[[key]], ['https://photos.fife.usercontent.google.com/pw/D']]], 7, 1, null, null, null, [2, 1], null, null, filter, null, null, [kind, null, [true]]];
+}
+
+export function documentAlbumsPayload(albums: unknown[]): unknown[] {
+  return [null, [[5, albums]]];
+}
+
 export function envelope(rpcid: string, payload: unknown): string {
   const line = JSON.stringify([['wrb.fr', rpcid, JSON.stringify(payload), null, null, null, 'generic'], ['di', 42]]);
   return `)]}'\n\n${line.length}\n${line}\n`;

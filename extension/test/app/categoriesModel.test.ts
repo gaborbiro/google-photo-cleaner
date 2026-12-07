@@ -68,7 +68,7 @@ class FakeCategories {
         const unprotected: ProtectionReason[] = key === 'r-2' ? ['FAVOURITE'] : [];
         this.photos.set(key, {
           mediaKey: key, dedupKey: `d-${key}`, takenAtMs: new Date(2026, 0, 1 + i, 12).getTime(), takenOffsetMs: null, thumbUrl: `thumb:${key}`,
-          vector: Float32Array.from([i, 1]), faces: [], status, protectedBy, unprotected, approved: false,
+          vector: Float32Array.from([i, 1]), faces: [], status, protectedBy, unprotected, approved: false, googleScreenshot: false,
         });
         const tags = key === 'r-0' || key === 'r-5' ? [{ id: 'screenshots', sureness: 0.5 - i / 100, closest: 'a screenshot' }] : [];
         this.places.push({ mediaKey: key, category: { id: spec.category, sureness: 1 - i / 100, closest: `a ${spec.category}` }, tags });
@@ -695,6 +695,18 @@ describe('other tabs', () => {
   it('newly analysed photos sort the library again', async () => {
     const { model, fake } = await opened();
     fake.photos.delete('h-1');
+    model.libraryChanged();
+    await settle();
+    expect(fake.sorts).toBe(2);
+  });
+
+  it("a scan that finds a photo newly in Google's screenshot album sorts the library again", async () => {
+    const { model, fake } = await opened();
+    fake.photos.set('h-1', { ...fake.photos.get('h-1')!, googleScreenshot: true });
+    model.libraryChanged();
+    await settle();
+    expect(fake.sorts).toBe(2);
+    // The same again: nothing to sort.
     model.libraryChanged();
     await settle();
     expect(fake.sorts).toBe(2);

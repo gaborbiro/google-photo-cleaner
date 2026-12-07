@@ -243,6 +243,17 @@ folder `lab/<id>/` already has a `result.json` is done and is not run again.
   now; no keys. Until 0.5.339, ← and → in a photo opened large also stepped a focused category box and saved it, so
   answers a second or two apart, photo after photo, are the ones to check. `open` and `zoom` take `<id>-answers`.
   Nothing is changed.
+- `googleScreenshots` (optional, default false; 2026-12-07): Google's own screenshot album, as the latest scan read it
+  (refused if that scan hasn't read it to the end), beside what the Screenshots tag offers (`search/googleScreenshots.ts`).
+  `google-screenshots.json` gives the counts: Google's screenshots, how many are videos, not analysed or no longer in the
+  library, how many of the analysed ones the tag offers and why it leaves the rest, the tag's offers Google doesn't
+  call screenshots (since the day Google's album mostly starts, and before it), and both per year; no keys. Sheets
+  `google-missed-NN.png` (Google's, which the tag leaves; the note is why) and `tag-only-NN.png` (the tag's, in Google's
+  period, which Google leaves; the note is the other Documents album holding it, or the month and "no album"), at
+  most 240 photos each. Google's other Documents albums (Recipes and menus, Event information…) are read then from
+  the Google Photos tab, not kept: `tagOnlyInPeriodByAlbum` counts, for each, its photos and how many of the tag's
+  own it holds. `open` and `zoom` take
+  `<id>-google-missed` and `<id>-tag-only`. Nothing is changed.
 - **Needs a face** (2026-11-29): a category in the list can need a face (`"needsFace": true`, the "needs a face" tick
   box in the editor; People and Children ship with it). In a photo where the face model found no face that passes the
   face vote's checks (certainty, size, cut off, facing; whatever the vote's weight), it drops out of its side, as if

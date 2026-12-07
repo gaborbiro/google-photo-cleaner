@@ -80,6 +80,7 @@ export const NO_PROGRESS: ScanProgress = {
   libraryEntries: 0,
   favouriteEntries: 0,
   archiveEntries: 0,
+  googleScreenshotEntries: 0,
   albumsListed: 0,
   albumsRead: 0,
   albumsFailed: 0,

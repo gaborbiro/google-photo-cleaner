@@ -59,6 +59,84 @@ describe('the scan’s patience with the network', () => {
   });
 });
 
+describe("Google's own screenshots in the scan", () => {
+  const shots = (...indexes: number[]) => indexes.map((i) => ({ mediaKey: `lib-${i}`, dedupKey: fakeDedupKey(i) }));
+
+  it('reads Google’s screenshot album page by page, after the archive, found by its kind', async () => {
+    const store = newStore();
+    const source = standardAccount();
+    source.googleScreenshots = shots(0, 6, 7);
+    const { outcome, progress } = await scan(source, store);
+    expect(outcome).toEqual({ kind: 'completed' });
+    expect(source.calls.filter((c) => c === 'documents' || c.startsWith('document:'))).toEqual(['documents', 'document:doc-screenshots', 'document:doc-screenshots']);
+    expect(source.calls.indexOf('documents')).toBeGreaterThan(source.calls.lastIndexOf('archive'));
+    expect(source.calls.indexOf('documents')).toBeLessThan(source.calls.indexOf('albums'));
+    expect(progress.at(-1)).toMatchObject({ googleScreenshotEntries: 3 });
+    const snapshot = await store.snapshot((await store.latestRun('account-a'))!.id);
+    expect(snapshot.googleScreenshotMediaKeys.sort()).toEqual(['lib-0', 'lib-6', 'lib-7']);
+    expect(snapshot.cursors.find((c) => c.phase === 'SCREENSHOTS')).toMatchObject({ completed: true });
+  });
+
+  it('a library without Google’s screenshot album has none, and the scan completes', async () => {
+    const store = newStore();
+    const source = standardAccount();
+    source.screenshotAlbumKey = null;
+    expect((await scan(source, store)).outcome).toEqual({ kind: 'completed' });
+    const snapshot = await store.snapshot((await store.latestRun('account-a'))!.id);
+    expect(snapshot.googleScreenshotMediaKeys).toEqual([]);
+    expect(snapshot.cursors.find((c) => c.phase === 'SCREENSHOTS')).toMatchObject({ completed: true, entriesSeen: 0 });
+    expect(source.calls.some((c) => c.startsWith('document:'))).toBe(false);
+  });
+
+  it('changes nothing about what is protected', async () => {
+    const withShots = standardAccount();
+    withShots.googleScreenshots = shots(0, 3, 6);
+    const [a, b] = [newStore(), newStore()];
+    await scan(withShots, a);
+    await scan(standardAccount(), b);
+    expect(eligibleIndexes(await classifyLatest(a))).toEqual(eligibleIndexes(await classifyLatest(b)));
+  });
+
+  it('a paused scan resumes the album where it stopped, looking it up again', async () => {
+    const store = newStore();
+    const source = standardAccount();
+    source.googleScreenshots = shots(0, 6, 7, 8, 9);
+    // Pause once the album's first page is saved.
+    let pause = true;
+    const first = await scan(source, store, { shouldStop: async () => pause && source.calls.filter((c) => c.startsWith('document:')).length === 1 });
+    expect(first.outcome).toEqual({ kind: 'stopped' });
+    pause = false;
+    source.calls.length = 0;
+    expect((await scan(source, store)).outcome).toEqual({ kind: 'completed' });
+    expect(source.calls.filter((c) => c === 'documents' || c.startsWith('document:'))).toEqual(['documents', 'document:doc-screenshots', 'document:doc-screenshots']);
+    const snapshot = await store.snapshot((await store.latestRun('account-a'))!.id);
+    expect(snapshot.googleScreenshotMediaKeys.sort()).toEqual(['lib-0', 'lib-6', 'lib-7', 'lib-8', 'lib-9']);
+  });
+
+  it('an answer that doesn’t fit stops the scan as Google’s other listings do', async () => {
+    const store = newStore();
+    const source = standardAccount();
+    source.failure = (op) => (op === 'documents' ? new SourceError('PROTOCOL', 'Documents album has 13 fields, expected 14') : null);
+    const { outcome, progress } = await scan(source, store);
+    expect(outcome).toEqual({ kind: 'failed', reason: INCOMPATIBLE_TEXT });
+    expect(progress.at(-1)!.googleProblem).toMatchObject({ where: 'scan: Google’s screenshots', kind: 'PROTOCOL' });
+  });
+
+  it('an older completed run has no screenshots and no cursor for them; a new run drops it with what it read', async () => {
+    const store = newStore();
+    const old = await store.createRun('account-a', NOW);
+    await store.savePage(old.id, { phase: 'SCREENSHOTS', entries: shots(1) }, null);
+    await store.updateRunStatus(old.id, 'COMPLETED', null, NOW);
+    const source = standardAccount();
+    source.googleScreenshots = shots(2);
+    await scan(source, store);
+    const latest = (await store.latestRun('account-a'))!;
+    expect(latest.id).not.toBe(old.id);
+    expect((await store.snapshot(latest.id)).googleScreenshotMediaKeys).toEqual(['lib-2']);
+    await expect(store.snapshot(old.id)).rejects.toThrow('does not exist');
+  });
+});
+
 describe('library scan', () => {
   it('enumerates every page and classifies by favourites and albums', async () => {
     const store = newStore();
@@ -624,7 +702,7 @@ describe("the library read's numbers (for Copy diagnostics)", () => {
     });
     expect(outcome).toEqual({ kind: 'completed' });
     const l = stats.stats.listings;
-    expect(Object.keys(l).sort()).toEqual(['album contents', 'album list', 'archive', 'favourites', 'library', 'session check'].sort());
+    expect(Object.keys(l).sort()).toEqual(['album contents', 'album list', 'archive', 'favourites', 'Google’s screenshots', 'library', 'session check'].sort());
     expect(l['library']).toMatchObject({ pages: 4, networkRetries: 0, rateLimits: 0, refusals: 0 });
     expect(l['favourites']).toMatchObject({ pages: 1, networkRetries: 1 });
     // Each request and each wait reads the clock twice here, 10 ms apart.

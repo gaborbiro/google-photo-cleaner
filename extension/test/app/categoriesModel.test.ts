@@ -154,7 +154,7 @@ describe('the list', () => {
     const { view, fake } = await opened();
     expect(view().workingText).toBeNull();
     expect(fake.sorts).toBe(1);
-    const [clutter, other] = view().sections;
+    const { clutter, other } = view();
     expect(clutter!.title).toBe('Probably clutter');
     expect(clutter!.folds.map((f) => [f.name, f.countText])).toEqual([['Receipts', '30 photos · 1 protected'], ['A few more', '1 category · 3 photos']]);
     expect(other!.folds.map((f) => f.name)).toEqual(['People', 'A few more', 'Hard to say']);
@@ -165,31 +165,31 @@ describe('the list', () => {
 
   it('the arrows step through the folds; → opens one with its surest and least sure photos; ← closes it', async () => {
     const { model, view } = await opened();
-    expect(view().sections[0]!.folds[0]!.focused).toBe(true);
+    expect(view().clutter!.folds[0]!.focused).toBe(true);
     model.listOpen();
-    const receipts = view().sections[0]!.folds[0]!;
+    const receipts = view().clutter!.folds[0]!;
     expect(receipts.open).toBe(true);
     expect(receipts.previews.map((r) => [r.label, r.tiles.map((t) => t.mediaKey)])).toEqual([
       ['Surest', ['r-0', 'r-1', 'r-2', 'r-3', 'r-4', 'r-5', 'r-6', 'r-7']],
       ['Least sure, worth a look', ['r-29', 'r-28', 'r-27', 'r-26', 'r-25', 'r-24', 'r-23', 'r-22', 'r-21', 'r-20']],
     ]);
     await settle();
-    expect(view().sections[0]!.folds[0]!.previews[0]!.tiles[0]!.imageUrl).toBe('data:thumb:r-0');
+    expect(view().clutter!.folds[0]!.previews[0]!.tiles[0]!.imageUrl).toBe('data:thumb:r-0');
     model.listMove(1);
     model.listOpen(); // A few more
-    expect(view().sections[0]!.folds[1]!.folds.map((f) => f.name)).toEqual(['Parking signs']);
+    expect(view().clutter!.folds[1]!.folds.map((f) => f.name)).toEqual(['Parking signs']);
     model.listMove(1);
-    expect(view().sections[0]!.folds[1]!.folds[0]!.focused).toBe(true);
+    expect(view().clutter!.folds[1]!.folds[0]!.focused).toBe(true);
     model.listClose(); // inside A few more: closes it
-    expect(view().sections[0]!.folds[1]!).toMatchObject({ open: false, focused: true });
+    expect(view().clutter!.folds[1]!).toMatchObject({ open: false, focused: true });
     model.listMove(-1);
     model.listClose();
-    expect(view().sections[0]!.folds[0]!.open).toBe(false);
+    expect(view().clutter!.folds[0]!.open).toBe(false);
   });
 
   it('Hard to say shows a random sample, not its surest and least sure: the same while open, drawn again when reopened', async () => {
     const { model, view } = await opened(SPECS.map((s) => (s.category === HARD_TO_SAY ? { ...s, count: 30 } : s)));
-    const hard = () => view().sections[1]!.folds.find((f) => f.id === HARD_TO_SAY)!;
+    const hard = () => view().other!.folds.find((f) => f.id === HARD_TO_SAY)!;
     model.toggleFold(HARD_TO_SAY);
     const rows = hard().previews;
     expect(rows.map((r) => r.label)).toEqual(['A random sample']);
@@ -221,7 +221,7 @@ describe('the list', () => {
     model.showList();
     expect(view().page).toBeNull();
     expect(view().pageTabs.map((t) => [t.text, t.selected])).toEqual([['People', false]]);
-    expect(view().sections[1]!.folds[0]!).toMatchObject({ name: 'People', focused: true });
+    expect(view().other!.folds[0]!).toMatchObject({ name: 'People', focused: true });
     expect(events.filter((e) => (e as { name: string }).name === 'category_reviewed')).toEqual([]);
     // Closing its tab says how the page went.
     model.closePage('people');
@@ -392,6 +392,8 @@ describe('a clutter page', () => {
       lines: ['Say 3 photos don’t belong in Receipts? They won’t be offered here again; “Show” at the top of the page brings them back. Nothing is trashed.'],
       leastSureUnseen: false,
       buttonText: 'Doesn’t belong',
+      className: 'confirm confirm-hide', // calm: nothing is trashed
+      buttonClassName: 'primary',
     });
     model.cancel();
     await settle();
@@ -427,7 +429,7 @@ describe('a clutter page', () => {
     model.setAsideSelected(); // r-0
     await settle();
     model.closePage('receipts');
-    expect(view().sections[0]!.folds[0]!.countText).toBe('29 photos · 1 protected · 1 doesn’t belong');
+    expect(view().clutter!.folds[0]!.countText).toBe('29 photos · 1 protected · 1 doesn’t belong');
     expect(view().chips).toEqual([{ id: 'screenshots', text: 'Screenshots · 2' }]);
     model.openReview('receipts');
     expect(view().page).toMatchObject({ count: 29, setAsideText: 'Hidden: 1 photo you said doesn’t belong here.' });
@@ -450,6 +452,8 @@ describe('a clutter page', () => {
       lines: ['Trash 29 photos from Receipts? They stay in Google Photos’ trash for 30 days, and you can restore them from here.', 'You haven’t looked at the least sure ones yet.', 'Includes 1 favourite (favourite protection is off).'],
       leastSureUnseen: true,
       buttonText: 'Trash anyway',
+      className: 'confirm',
+      buttonClassName: 'danger',
     });
     expect(fake.trashCalls).toEqual([]);
     // Show them: the end of the Best order, where the least sure are; once drawn, they count as seen.
@@ -571,7 +575,7 @@ describe('a clutter page', () => {
     expect(view().page).toMatchObject({ id: 'parking' });
     model.closePage('parking');
     // Its only small clutter category, so "A few more" is gone with it.
-    expect(view().sections.find((s) => s.key === 'clutter')!.folds.map((f) => f.id)).toEqual(['receipts']);
+    expect(view().clutter!.folds.map((f) => f.id)).toEqual(['receipts']);
 
     // A tag's trashing joins it, newest first, each line named after where it came from.
     model.openReview('screenshots');
@@ -582,12 +586,13 @@ describe('a clutter page', () => {
     model.enter();
     await settle();
     model.closePage('screenshots');
-    expect(view().recentlyTrashed).toMatchObject({ id: RECENTLY_TRASHED, countText: '2 trashings · 5 photos can be restored', badge: '2', open: false, batches: [] });
+    expect(view().recentlyTrashed).toMatchObject({ id: RECENTLY_TRASHED, countText: '2 trashings · 5 photos can be restored', badge: '2', open: false, buttonClassName: 'history-button', batches: [] });
     // Behind the list's history icon: the arrows don't stop on it (the first stop is the first category), a click opens it.
     for (let i = 0; i < 10; i++) model.listMove(-1);
-    expect(view().sections[0]!.folds[0]!).toMatchObject({ id: 'receipts', focused: true });
+    expect(view().clutter!.folds[0]!).toMatchObject({ id: 'receipts', focused: true });
     model.toggleHistory(RECENTLY_TRASHED);
-    expect(view().sections[0]!.folds[0]!.focused).toBe(true);
+    expect(view().clutter!.folds[0]!.focused).toBe(true);
+    expect(view().recentlyTrashed).toMatchObject({ open: true, buttonClassName: 'history-button open' });
     expect(view().recentlyTrashed!.batches).toEqual([
       { decisionId: 2, text: 'Screenshots · 2 photos · 4 Dec · restore until 3 Jan', canRestore: true },
       { decisionId: 1, text: 'Parking signs · 3 photos · 4 Dec · restore until 3 Jan', canRestore: true },
@@ -772,15 +777,53 @@ describe('order and moving around', () => {
     model.openLike();
     model.setLikeText('a big bowl');
     model.sortLike();
-    expect(model.getView().page).toMatchObject({ likeBusy: true, likeStatus: 'Getting the AI model ready (about 10–20 s the first time)…' });
+    expect(model.getView().page).toMatchObject({ likeStatus: 'Getting the AI model ready (about 10–20 s the first time)…' });
     model.closeLike();
-    expect(model.getView().page).toMatchObject({ likeOpen: false, likeBusy: false, likeStatus: null, sort: 'newest' });
+    expect(model.getView().page).toMatchObject({ likeOpen: false, likeStatus: null, sort: 'newest' });
     answer(Float32Array.from([1, 0]));
     await settle();
-    expect(model.getView().page).toMatchObject({ likeOpen: false, likeBusy: false, sort: 'newest' });
-    // And the box works again afterwards.
+    expect(model.getView().page).toMatchObject({ likeOpen: false, likeStatus: null, sort: 'newest' });
+    // And the box works again afterwards: nothing is still loading.
     model.openLike();
-    expect(model.getView().page!.likeBusy).toBe(false);
+    expect(model.getView().page).toMatchObject({ likeOpen: true, likeStatus: null });
+  });
+
+  it('the Like box says how far the AI model has downloaded, then which words order the photos; a failure says so', async () => {
+    const fake = new FakeCategories();
+    let progress!: (fraction: number) => void;
+    let answer!: (vector: Float32Array) => void;
+    let fail!: (error: Error) => void;
+    const model = new CategoriesModel({
+      ...fake.deps(),
+      embedQuery: (_text, onProgress) => new Promise<Float32Array>((resolve, reject) => { progress = onProgress; answer = resolve; fail = reject; }),
+    });
+    model.start();
+    await settle();
+    model.openReview('food');
+    model.setSort('oldest');
+    model.openLike();
+    model.setLikeText('  a big bowl ');
+    model.sortLike();
+    expect(model.getView().page).toMatchObject({ likeOpen: true, likeStatus: 'Getting the AI model ready (about 10–20 s the first time)…', sort: 'oldest' });
+    model.sortLike(); // Enter again while it works: nothing more starts
+    progress(0.426);
+    expect(model.getView().page!.likeStatus).toBe('Downloading the AI model (once): 42%');
+    progress(1);
+    expect(model.getView().page!.likeStatus).toBe('Getting the AI model ready (about 10–20 s the first time)…');
+    answer(Float32Array.from([1, 0]));
+    await settle();
+    expect(model.getView().page).toMatchObject({ likeOpen: true, sort: 'like', likeText: '  a big bowl ', likeStatus: 'Most like “a big bowl” first; nothing is hidden.', focusIndex: 0 });
+
+    // New words, and the AI model fails: the order stays, and the user is told.
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    model.setLikeText('a dog');
+    model.sortLike();
+    fail(new Error('no graphics card'));
+    await settle();
+    expect(model.getView().notice).toMatchObject({ text: 'Sorting by description failed: the AI model could not be loaded.', tone: 'negative' });
+    expect(model.getView().page).toMatchObject({ likeOpen: true, sort: 'like' });
+    model.closeLike();
+    expect(model.getView().page).toMatchObject({ likeOpen: false, sort: 'oldest', likeStatus: null });
   });
 
   it('arrows move the selection within the rows the grid measured, Shift extends it; Home and End select; Enter views the photo large', async () => {
@@ -888,7 +931,7 @@ describe('ready before the tab is opened (the user, 2026-12-07)', () => {
     model.start();
     await settle();
     expect(model.getView().workingText).toBeNull();
-    expect(model.getView().sections[0]!.folds.map((f) => f.name)).toEqual(['Receipts', 'A few more']);
+    expect(model.getView().clutter!.folds.map((f) => f.name)).toEqual(['Receipts', 'A few more']);
     expect(fake.sorts).toBe(1);
     expect(fake.loads).toBe(1);
   });
@@ -964,7 +1007,7 @@ describe('other tabs', () => {
     await settle();
     expect(tiles(model).map((t) => t.mediaKey)).toEqual(['k-0', 'k-2']);
     model.showList();
-    expect(view().sections[0]!.folds[1]!.countText).toBe('1 category · 2 photos');
+    expect(view().clutter!.folds[1]!.countText).toBe('1 category · 2 photos');
     expect(fake.sorts).toBe(1);
   });
 
@@ -1003,7 +1046,7 @@ describe('other tabs', () => {
     expect(fake.loads).toBe(2);
     model.start();
     await settle();
-    expect(model.getView().sections[0]!.folds[1]!.countText).toBe('1 category · 2 photos');
+    expect(model.getView().clutter!.folds[1]!.countText).toBe('1 category · 2 photos');
     expect(fake.loads).toBe(2);
   });
 

@@ -10,6 +10,8 @@ import type { StoredDecision } from '../duplicates/reviewStore';
 import type { Blocked } from '../duplicates/rules';
 import { previewProblem } from '../shared/googleProblems';
 import { TRASH_DAYS } from '../shared/constants';
+import { confirmLook, type ConfirmBarView } from '../shared/confirm';
+import { markedText, markOrUnmark, toggleMark } from '../shared/marking';
 import { PhotoSize, type SizeMemory, type SizeStep } from '../shared/photoSize';
 import { ViewRotations } from '../shared/viewRotation';
 import { clearSelection, clickAt, moveBy, newSelection, SELECT_HELP, selectAllOf, markStateOf, type GridSelection, type MarkState } from '../shared/gridSelection';
@@ -80,6 +82,17 @@ export interface SearchDeps {
 export type Tone = 'positive' | 'caution' | 'negative' | 'neutral';
 export type Sort = 'best' | 'newest' | 'oldest';
 export const SORTS: { id: Sort; label: string }[] = [{ id: 'best', label: 'Best match' }, { id: 'newest', label: 'Newest' }, { id: 'oldest', label: 'Oldest' }];
+/** One of the order's buttons, pressed when chosen. */
+export interface SortButton {
+  id: Sort;
+  label: string;
+  selected: boolean;
+}
+
+/** The question before trashing the marked photos (D) or hiding the selected ones (H). */
+export interface SearchConfirm extends ConfirmBarView {
+  kind: 'trash' | 'hide';
+}
 
 export interface Notice {
   text: string;
@@ -99,6 +112,8 @@ export interface SearchTile {
   trash: boolean;
   /** "Trash" on a marked photo, drawn as a label. */
   note: string | null;
+  /** Its class: selected, and marked for the trash. */
+  className: string;
   /** The photo last clicked or moved to: kept in view and lifted on each click or arrow, but not outlined. */
   current: boolean;
   caption: string;
@@ -147,6 +162,7 @@ export interface SearchView {
   hiddenText: string | null;
   blockedText: string | null;
   sort: Sort;
+  sortButtons: SortButton[];
   /** How large the results are shown, and whether − and + can change it. */
   tilePx: number;
   canShrink: boolean;
@@ -158,10 +174,7 @@ export interface SearchView {
   resultsVersion: number;
   focusPulse: number;
   showMoreVisible: boolean;
-  confirmText: string | null;
-  confirmKind: 'trash' | 'hide' | null;
-  confirmTitle: string;
-  confirmButtonText: string;
+  confirm: SearchConfirm | null;
   canHideSelected: boolean;
   notice: Notice | null;
   viewer: ViewerView | null;
@@ -674,11 +687,7 @@ export class SearchModel {
     if (this.searching) return;
     if (this.grid.selected.size === 0) return this.sayAndPublish('Select photos first, then press Space to mark them for the trash.', 'caution');
     const keys = [...this.grid.selected];
-    const unmark = keys.every((key) => this.marked.has(key));
-    for (const key of keys) {
-      if (unmark) this.marked.delete(key);
-      else this.marked.add(key);
-    }
+    markOrUnmark(this.marked, keys);
     this.confirming = null;
     this.publish();
   }
@@ -835,9 +844,7 @@ export class SearchModel {
   /** Space in the viewer: the photo shown is marked for the trash or unmarked, as Space does on the grid. */
   viewerToggle(): void {
     if (this.viewerIndex === null) return;
-    const key = this.shown[this.viewerIndex]!.mediaKey;
-    if (this.marked.has(key)) this.marked.delete(key);
-    else this.marked.add(key);
+    toggleMark(this.marked, this.shown[this.viewerIndex]!.mediaKey);
     this.confirming = null;
     this.publish();
   }
@@ -892,6 +899,7 @@ export class SearchModel {
       hiddenText: this.query && hiddenParts.length > 0 ? hiddenParts.join(' · ') : null,
       blockedText: this.library?.blocked ? BLOCKED_TEXT[this.library.blocked] : this.library?.scanOutOfDate ? SCAN_OUT_OF_DATE_TEXT : null,
       sort: this.sort,
+      sortButtons: SORTS.map((s) => ({ ...s, selected: s.id === this.sort })),
       tilePx: this.size.current.tilePx,
       canShrink: this.size.canShrink,
       canGrow: this.size.canGrow,
@@ -904,6 +912,7 @@ export class SearchModel {
         selected: this.grid.selected.has(h.mediaKey),
         trash: this.marked.has(h.mediaKey),
         note: this.marked.has(h.mediaKey) ? 'Trash' : null,
+        className: ['search-tile', ...(this.grid.selected.has(h.mediaKey) ? ['selected'] : []), ...(this.marked.has(h.mediaKey) ? ['trash'] : [])].join(' '),
         current: index === this.grid.focus,
         caption: caption(h),
         link: `https://photos.google.com/photo/${h.mediaKey}`,
@@ -914,17 +923,32 @@ export class SearchModel {
       focusPulse: this.focusPulse,
       showMoreVisible: this.hasMore,
       canHideSelected: this.grid.selected.size > 0 && !this.searching,
-      confirmKind: this.confirming,
-      confirmTitle: this.confirming === 'hide' ? 'Hide from results?' : 'Move to the trash?',
-      confirmButtonText: this.confirming === 'hide' ? 'Hide from results' : 'Move to trash',
-      confirmText: this.confirming === 'hide'
-        ? `Hide ${count(this.grid.selected.size, 'selected photo', 'selected photos')} from these results? Nothing will be trashed. A new search will show them again.`
-        : this.confirming === 'trash'
-          ? `Move ${count(this.marked.size, 'photo', 'photos')} to the trash? They go to Google Photos' trash, where they stay for ${TRASH_DAYS} days.`
-          : null,
+      confirm: this.confirmView(),
       notice: this.notice,
       viewer: this.viewerIndex === null ? null : this.viewerView(this.viewerIndex, caption),
     };
+  }
+
+  private confirmView(): SearchConfirm | null {
+    if (this.confirming === 'hide') {
+      return {
+        kind: 'hide',
+        title: 'Hide from results?',
+        lines: [`Hide ${count(this.grid.selected.size, 'selected photo', 'selected photos')} from these results? Nothing will be trashed. A new search will show them again.`],
+        buttonText: 'Hide from results',
+        ...confirmLook(false),
+      };
+    }
+    if (this.confirming === 'trash') {
+      return {
+        kind: 'trash',
+        title: 'Move to the trash?',
+        lines: [`Move ${count(this.marked.size, 'photo', 'photos')} to the trash? They go to Google Photos' trash, where they stay for ${TRASH_DAYS} days.`],
+        buttonText: 'Move to trash',
+        ...confirmLook(true),
+      };
+    }
+    return null;
   }
 
   private viewerView(index: number, caption: (h: SearchHit) => string): ViewerView {
@@ -938,7 +962,7 @@ export class SearchModel {
       loading: large === null || large === undefined,
       statusText: failed ? 'The large preview could not be loaded; showing the thumbnail.' : large ? null : 'Loading the large preview…',
       infoText: `${index + 1} of ${n(this.shown.length)} · ${caption(hit)}`,
-      selectionText: marked ? 'Marked for the trash' : 'Not marked for the trash',
+      selectionText: markedText(marked),
       toggleText: 'Toggle trash',
       tone: marked ? 'negative' : 'neutral',
       link: `https://photos.google.com/photo/${hit.mediaKey}`,

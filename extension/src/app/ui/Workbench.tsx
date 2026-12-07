@@ -1,9 +1,11 @@
-// What the review tab's workbenches (Duplicates and Search) share: the keyboard (with held arrows
-// that slide), the outline's bounce, the large photo viewer and the toast.
+// What the review tab's workbenches (Duplicates, Search and Clutter's pages) share: the keyboard (with held arrows
+// that slide), the outline's bounce, the bar's pieces, a photo's tile pieces, the large photo viewer and the toast.
 
-import { type CSSProperties, type RefObject, useEffect, useRef, useState } from 'react';
-import { HeldArrow, repeatsWhenHeld, viewerKey, type KeyPress, type KeyResult, type ViewerAction } from '../duplicates/keys';
+import { type CSSProperties, type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
+import { HeldArrow, repeatsWhenHeld, viewerKey, type KeyPress, type KeyResult, type ViewerAction } from '../shared/keys';
+import type { ConfirmBarView } from '../shared/confirm';
 import type { MarkState } from '../shared/gridSelection';
+import { markBoxLook } from '../shared/marking';
 
 function pressOf(e: KeyboardEvent): KeyPress {
   const target = e.target as HTMLElement | null;
@@ -121,21 +123,22 @@ export function tileSizeStyle(tilePx: number): CSSProperties {
   return { '--tile-px': `${tilePx}px` } as CSSProperties;
 }
 
-/** − and +: the photos one size smaller or larger (the - and + keys do the same). */
 /**
  * Space as a checkbox (the user, 2026-12-07): ticked when every photo Space acts on is marked for the trash, half
  * ticked when some are (Space then marks the rest), empty when none are. A click does what Space does. With nothing
- * selected ([state] null) it isn't shown, but keeps its place, so the buttons beside it never move.
+ * selected ([state] null) it isn't shown, but keeps its place, so the buttons beside it never move ([markBoxLook]).
  */
 export function MarkBox({ state, onToggle }: { state: MarkState | null; onToggle: () => void }) {
+  const look = markBoxLook(state);
   return (
-    <button tabIndex={-1} role="checkbox" aria-checked={state === 'all' ? true : state === 'some' ? 'mixed' : false} className={state === null ? 'mark-box away' : `mark-box ${state}`} onClick={onToggle}>
+    <button tabIndex={-1} role="checkbox" aria-checked={look.checked} className={look.className} onClick={onToggle}>
       <span className="mark-box-square" aria-hidden="true" />
       <kbd>Space</kbd> · Trash
     </button>
   );
 }
 
+/** − and +: the photos one size smaller or larger (the - and + keys do the same). */
 export function SizeButtons({ canShrink, canGrow, onResize }: { canShrink: boolean; canGrow: boolean; onResize: (delta: 1 | -1) => void }) {
   return (
     <span className="segmented size-buttons" role="group" aria-label="Photo size">
@@ -143,6 +146,65 @@ export function SizeButtons({ canShrink, canGrow, onResize }: { canShrink: boole
       <button tabIndex={-1} disabled={!canGrow} title="Larger photos (+)" aria-label="Larger photos" onClick={() => onResize(1)}>+</button>
     </span>
   );
+}
+
+/** An option of the order's buttons ("Best", "Newest"…), as the models give them. */
+export interface OrderButton {
+  id: string;
+  label: string;
+  selected: boolean;
+}
+
+/** The order's buttons at the end of the bar; [children] after them (a Clutter page's magnifier). */
+export function OrderButtons<I extends string>({ options, onSort, children }: { options: (OrderButton & { id: I })[]; onSort: (id: I) => void; children?: ReactNode }) {
+  return (
+    <span className="segmented" role="group" aria-label="Order">
+      {options.map((o) => (
+        <button key={o.id} tabIndex={-1} className={o.selected ? 'selected' : ''} aria-pressed={o.selected} onClick={() => onSort(o.id)}>{o.label}</button>
+      ))}
+      {children}
+    </span>
+  );
+}
+
+/** The question in the bar before something happens: Enter confirms, Esc cancels; [children] before Enter's button. */
+export function Confirm({ confirm, onEnter, onCancel, children }: { confirm: ConfirmBarView; onEnter: () => void; onCancel: () => void; children?: ReactNode }) {
+  return (
+    <div className={confirm.className} role="alertdialog" aria-label={confirm.title}>
+      {confirm.lines.map((line) => <strong key={line}>{line}</strong>)}
+      <div className="buttons">
+        {children}
+        <button className={confirm.buttonClassName} onClick={onEnter}><kbd>Enter</kbd> · {confirm.buttonText}</button>
+        <button onClick={onCancel}><kbd>Esc</kbd> · Cancel</button>
+      </div>
+    </div>
+  );
+}
+
+/** The library can't be searched or sorted yet (not scanned, or the scan unfinished): why, and the way to the Scan tab. */
+export function BlockedBanner({ text, openScan }: { text: string | null; openScan: () => void }) {
+  if (!text) return null;
+  return (
+    <div className="banner tone-caution">
+      <strong>⚠ {text}</strong>
+      <button onClick={openScan}>Open Scan</button>
+    </div>
+  );
+}
+
+/** A photo's thumbnail in a tile, or while there is none, why (or … while it loads). */
+export function Thumb({ imageUrl, error }: { imageUrl: string | null; error: string | null }) {
+  return imageUrl ? <img src={imageUrl} alt="" draggable={false} /> : <span className="muted small">{error ?? '…'}</span>;
+}
+
+/** ⤢ on a tile: views the photo large, without selecting it. */
+export function ExpandButton({ onOpen }: { onOpen: () => void }) {
+  return <button className="expand" title="View large (Enter)" aria-label="View large" tabIndex={-1} onClick={(e) => { e.stopPropagation(); onOpen(); }}>⤢</button>;
+}
+
+/** Under a tile: when the photo was taken (and more), a link to it in Google Photos. */
+export function TileCaption({ link, caption }: { link: string; caption: string }) {
+  return <figcaption className="small"><a href={link} target="_blank" rel="noreferrer" tabIndex={-1}>{caption}</a></figcaption>;
 }
 
 export interface ViewerProps {

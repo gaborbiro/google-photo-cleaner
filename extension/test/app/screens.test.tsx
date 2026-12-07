@@ -1385,6 +1385,43 @@ describe('the Categories tab', () => {
     expect(order()).not.toBeNull();
   });
 
+  it('the Like box: Enter orders the photos most like the words first and says so; the cursor leaves the box; × goes back to the order before', async () => {
+    // The search field's AI model, as the extension's search-ai.js offers it: every description points at 90°, so the
+    // receipts (photos at 0°, 2° and 4°) come in the opposite order to Best's.
+    const textModel = 'export const embedQuery = async (text, onProgress) => { onProgress(0.5); return Float32Array.from([0, 1]); };';
+    const runtime = (globalThis as unknown as { chrome: { runtime: { getURL: (path: string) => string } } }).chrome.runtime;
+    const getURL = runtime.getURL;
+    runtime.getURL = (path) => (path === 'search-ai.js' ? `data:text/javascript,${encodeURIComponent(textModel)}` : getURL(path));
+    const root = await categoriesShown();
+    press('Enter');
+    await vi.waitFor(() => expect(fold(root, 'Receipts')).toBeDefined());
+    press('ArrowDown');
+    await vi.waitFor(() => expect(fold(root, 'Receipts')!.classList.contains('focused')).toBe(true));
+    press('ArrowRight');
+    await click(fold(root, 'Receipts')!, 'Review');
+    await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(3));
+    const bar = () => root.querySelector<HTMLElement>('.categories:not([hidden]) .category-bar')!;
+    const likeBox = () => bar().querySelector<HTMLInputElement>('#category-like');
+    const shown = () => categoryTiles(root).map((t) => t.querySelector('figcaption a')!.getAttribute('href')!.split('/').pop());
+    expect(shown()).toEqual(['lib-0', 'lib-1', 'lib-2']);
+
+    bar().querySelector<HTMLButtonElement>('button[aria-label="Sort by words"]')!.click();
+    await vi.waitFor(() => expect(document.activeElement).toBe(likeBox()));
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(likeBox(), ' paper ');
+    likeBox()!.dispatchEvent(new Event('input', { bubbles: true }));
+    await vi.waitFor(() => expect(likeBox()!.value).toBe(' paper '));
+    likeBox()!.form!.requestSubmit();
+    await vi.waitFor(() => expect(bar().querySelector('.like-status')?.textContent).toBe('Most like “paper” first; nothing is hidden.'));
+    expect(shown()).toEqual(['lib-2', 'lib-1', 'lib-0']);
+    expect(document.activeElement).not.toBe(likeBox()); // the keys work the photos again
+    expect(likeBox()!.value).toBe(' paper ');
+
+    bar().querySelector<HTMLButtonElement>('button[aria-label="Close the Like box"]')!.click();
+    await vi.waitFor(() => expect(likeBox()).toBeNull());
+    expect(bar().querySelector('.segmented[aria-label="Order"] button[aria-pressed="true"]')!.textContent).toBe('Best');
+    expect(shown()).toEqual(['lib-0', 'lib-1', 'lib-2']);
+  });
+
   it('the open categories’ tabs, always in the main row after Categories: each page opened stays a tab; a click shows it as left, from any tab; Categories shows the list; × closes it', async () => {
     const root = await categoriesShown();
     const mainTab = (label: string) => [...root.querySelectorAll<HTMLElement>('nav.tabs button.tab')].find((b) => b.textContent!.includes(label))!.click();

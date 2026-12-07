@@ -85,14 +85,14 @@ describe('Search & sweep', () => {
     model.tileClicked(1, true);
     model.hideSelected();
     expect(keys(model)).toHaveLength(4);
-    expect(view()).toMatchObject({ confirmKind: 'hide', confirmText: expect.stringContaining('Hide 2 selected photos') });
+    expect(view()).toMatchObject({ confirm: expect.objectContaining({ kind: 'hide', lines: [expect.stringContaining('Hide 2 selected photos')] }) });
     model.cancel();
-    expect(view().confirmText).toBeNull();
+    expect(view().confirm).toBeNull();
     expect(keys(model)).toHaveLength(4);
     model.hideSelected();
     model.enter();
     expect(keys(model)).toEqual(['tub', 'cat']);
-    expect(view()).toMatchObject({ resultText: '2 best matches', trashButtonText: 'Trash marked (0)', confirmText: null });
+    expect(view()).toMatchObject({ resultText: '2 best matches', trashButtonText: 'Trash marked (0)', confirm: null });
     expect(fakes.swept).toEqual([]);
     expect(changed).not.toHaveBeenCalled();
   });
@@ -101,7 +101,7 @@ describe('Search & sweep', () => {
     const { model, view, fakes } = await searched();
     model.tileClicked(2, false);
     model.hideResult('box1');
-    expect(view().confirmText).toBeNull();
+    expect(view().confirm).toBeNull();
     expect(view().tiles.filter((t) => t.selected).map((t) => t.mediaKey)).toEqual(['tub']);
     expect(view().tiles.find((t) => t.current)?.mediaKey).toBe('tub');
     model.setSort('oldest');
@@ -110,7 +110,7 @@ describe('Search & sweep', () => {
     expect(keys(model)).not.toContain('box1');
     model.hideSelected();
     expect(keys(model)).not.toContain('tub');
-    expect(view().confirmText).toBeNull();
+    expect(view().confirm).toBeNull();
     expect(fakes.swept).toEqual([]);
     model.searchText();
     await settle();
@@ -143,10 +143,10 @@ describe('Search & sweep', () => {
     model.markSelected();
     model.approve();
     model.hideSelected();
-    expect(view().confirmKind).toBe('hide');
+    expect(view().confirm?.kind).toBe('hide');
     model.enter();
     expect(keys(model)).toEqual([]);
-    expect(view()).toMatchObject({ viewer: null, confirmText: null, resultText: '0 best matches', trashButtonText: 'Trash marked (0)' });
+    expect(view()).toMatchObject({ viewer: null, confirm: null, resultText: '0 best matches', trashButtonText: 'Trash marked (0)' });
     model.enter();
     expect(fakes.swept).toEqual([]);
   });
@@ -219,7 +219,7 @@ describe('Search & sweep', () => {
     // What the trash question counts and the sweep moves is what is shown as selected.
     model.markSelected();
     model.approve();
-    expect(view().confirmText).toContain('Move 1 photo to the trash?');
+    expect(view().confirm!.lines[0]).toContain('Move 1 photo to the trash?');
     model.enter();
     await settle();
     expect(fakes.swept).toEqual([['box2']]);
@@ -299,9 +299,9 @@ describe('Search & sweep', () => {
     model.clearSelection(); // a click on blank space: the marks stay
     expect(view().markState).toBeNull(); // nothing selected: Space's checkbox isn't shown
     model.approve();
-    expect(view().confirmText).toBe("Move 3 photos to the trash? They go to Google Photos' trash, where they stay for 30 days.");
+    expect(view().confirm!.lines[0]).toBe("Move 3 photos to the trash? They go to Google Photos' trash, where they stay for 30 days.");
     model.cancel();
-    expect(view().confirmText).toBeNull();
+    expect(view().confirm).toBeNull();
     model.approve();
     model.enter();
     await settle();
@@ -551,7 +551,7 @@ describe('Search & sweep', () => {
     expect(selected()).toEqual(['box2']);
     model.tileClicked(3, true, true);
     expect(selected()).toEqual(['box2', 'tub', 'cat']);
-    expect(view().confirmText).toBeNull();
+    expect(view().confirm).toBeNull();
     expect(fakes.swept).toEqual([]);
   });
 
@@ -586,7 +586,7 @@ describe('Search & sweep', () => {
     model.tileClicked(0, false);
     model.markSelected();
     model.approve();
-    expect(view().confirmText).toBeNull();
+    expect(view().confirm).toBeNull();
     expect(view().notice).toMatchObject({ text: 'Nothing was moved to the trash: the library scan is more than a day old. Check for new photos on the Scan tab, then try again.', tone: 'caution' });
     model.enter(); // with no question asked, Enter only views the photo
     await settle();
@@ -601,7 +601,7 @@ describe('Search & sweep', () => {
     model.tileClicked(0, false);
     model.markSelected();
     model.approve();
-    expect(view().confirmText).not.toBeNull();
+    expect(view().confirm).not.toBeNull();
     model.enter();
     await settle();
     expect(fakes.swept).toEqual([['box1']]);

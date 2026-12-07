@@ -4,7 +4,7 @@
 import { IndexedDbAnalysisStore } from '../ai/analysisStore';
 import { PREFERRED_DETAIL } from '../ai/model';
 import { IndexedDbInventoryStore } from '../scan/inventoryStore';
-import { classify, type Classification } from '../scan/report';
+import { LatestClassification } from '../scan/latestClassification';
 import { runPageOp } from '../shared/pageOps';
 import { IndexedDbPreferences } from '../shared/preferences';
 import { browserSizeMemory } from '../shared/photoSize';
@@ -118,14 +118,20 @@ export async function refreshReviewSummary(account: string, stores: DuplicatesSt
   await stores.review.saveSummary({ account, groupsToReview: queue.pending.length, atMs: now(), protection: await stores.preferences.protection(account) });
 }
 
-/** The latest library scan, classified now with the account's current protection choices. */
-async function classifyLatest({ inventory, preferences }: DuplicatesStores, account: string, nowMs: number): Promise<Classification | null> {
-  const run = await inventory.latestRun(account);
-  return run ? classify(await inventory.snapshot(run.id), nowMs, await preferences.protection(account)) : null;
+/**
+ * The latest library scan, classified with each account's current protection choices: worked out once
+ * per scan and protection choices, not once per batch of the trash queue (scan/latestClassification.ts).
+ */
+const latestClassifications = new WeakMap<DuplicatesStores, LatestClassification>();
+
+function latestClassification(stores: DuplicatesStores): LatestClassification {
+  let latest = latestClassifications.get(stores);
+  if (!latest) latestClassifications.set(stores, (latest = new LatestClassification(stores.inventory, stores.preferences)));
+  return latest;
 }
 
 export function trashQueueDeps(account: string, stores: DuplicatesStores = sharedStores(), now: () => number = Date.now): TrashQueueDeps {
-  return { account, review: stores.review, trash: stores.trash, classify: () => classifyLatest(stores, account, now()), now };
+  return { account, review: stores.review, trash: stores.trash, classify: () => latestClassification(stores).get(account, now()), now };
 }
 
 /** One pass of [account]'s trash queue. */

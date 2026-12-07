@@ -1,7 +1,7 @@
 // Moving approved photos to the trash, one queue per account.
 // The trash is Google Photos' own (googleTrash.ts).
 
-import type { Classification } from '../scan/report';
+import type { Classification, Eligibility } from '../scan/report';
 import type { IndexedDbReviewStore, TrashJob, TrashJobState } from './reviewStore';
 
 export interface TrashTarget {
@@ -39,7 +39,11 @@ export interface TrashQueueDeps {
   account: string;
   review: IndexedDbReviewStore;
   trash: TrashService;
-  /** The latest library scan, classified now; null before any scan. */
+  /**
+   * The latest library scan, classified now with the current protection choices; null before any scan.
+   * Asked on every pass. It may return the same object while the scan and the choices are unchanged
+   * and the scan is not out of date, never once either changed (scan/latestClassification.ts).
+   */
   classify: () => Promise<Classification | null>;
   now: () => number;
   batchSize?: number;
@@ -123,6 +127,30 @@ async function restoreRequested(deps: TrashQueueDeps): Promise<void> {
   }
 }
 
+/** What the queue looks up for each photo, by media key. */
+interface Verdicts {
+  eligibility: Map<string, Eligibility>;
+  identities: Map<string, string>;
+  /** Videos are never cleanup candidates, whatever approved them. */
+  photos: Set<string>;
+}
+
+/** Worked out once per classification: [TrashQueueDeps.classify] returns the same one while nothing it was worked out from changed. */
+const verdicts = new WeakMap<Classification, Verdicts>();
+
+function verdictsOf(classification: Classification): Verdicts {
+  let found = verdicts.get(classification);
+  if (!found) {
+    found = {
+      eligibility: new Map(classification.items.map((i) => [i.mediaKey, i.eligibility])),
+      identities: new Map(classification.items.map((i) => [i.mediaKey, i.dedupKey])),
+      photos: new Set(classification.items.filter((i) => i.mediaType === 'PHOTO').map((i) => i.mediaKey)),
+    };
+    verdicts.set(classification, found);
+  }
+  return found;
+}
+
 /** Returns why queued jobs are waiting, or null. */
 async function sendQueued(deps: TrashQueueDeps): Promise<string | null> {
   const queued = await deps.review.jobs(deps.account, ['QUEUED'], batch(deps));
@@ -132,10 +160,7 @@ async function sendQueued(deps: TrashQueueDeps): Promise<string | null> {
   const coverage = classification.report.coverage;
   if (!coverage.isComplete) return 'Waiting: the library scan is unfinished. Finish it to continue.';
   if (coverage.isStale) return 'Waiting: the library scan is out of date. Check for new photos to continue.';
-  const eligibility = new Map(classification.items.map((i) => [i.mediaKey, i.eligibility]));
-  const identities = new Map(classification.items.map((i) => [i.mediaKey, i.dedupKey]));
-  // Videos are never cleanup candidates, whatever approved them.
-  const photos = new Set(classification.items.filter((i) => i.mediaType === 'PHOTO').map((i) => i.mediaKey));
+  const { eligibility, identities, photos } = verdictsOf(classification);
   const active = await activeIds(deps);
 
   const sendable: TrashJob[] = [];

@@ -259,6 +259,107 @@ describe('protection choices reach every check', () => {
   });
 });
 
+describe('the trash queue checks batches against one classification per scan and protection choices', () => {
+  /** The queue as the background page runs it, one photo per batch, with a clock the test moves. */
+  function oneAtATime(lib: Awaited<ReturnType<typeof library>>) {
+    const clock = { ms: NOW };
+    const deps = { ...trashQueueDeps('account-a', lib.duplicates, () => clock.ms), batchSize: 1 };
+    return { clock, pass: () => processTrashQueue(deps) };
+  }
+  const blocked = async (lib: Awaited<ReturnType<typeof library>>) =>
+    (await lib.stores.review.jobs('account-a', ['BLOCKED'])).map((j) => [j.mediaKey, j.lastError]);
+
+  it('reads and classifies the scan once for every batch, not once per batch', async () => {
+    const lib = await library();
+    const { pass } = oneAtATime(lib);
+    await lib.search.sweep(['lib-3', 'lib-4', 'lib-5']);
+    const snapshots = vi.spyOn(lib.duplicates.inventory, 'snapshot');
+    for (let i = 0; i < 3; i++) await pass();
+    expect(lib.google.changes()).toEqual([3, 4, 5].map((i) => `moveToTrash: ${fakeDedupKey(i)}`));
+    expect(snapshots).toHaveBeenCalledTimes(1);
+  });
+
+  it('a protection choice changed between batches is honoured on the next batch (Search)', async () => {
+    const lib = await library();
+    const { pass } = oneAtATime(lib);
+    await lib.stores.preferences.setProtection('account-a', NO_FAVOURITES);
+    await lib.search.sweep(['lib-3']);
+    await lib.search.sweep(['lib-0']); // the favourite, queued while favourites were unticked
+    await pass(); // sends lib-3, with favourites unticked
+    await lib.stores.preferences.setProtection('account-a', ALL_PROTECTED);
+    await pass();
+    expect(await blocked(lib)).toEqual([['lib-0', 'No longer eligible (PROTECTED)']]);
+    expect([...lib.google.trash]).toEqual([fakeDedupKey(3)]);
+  });
+
+  it('unticking a protection between batches is honoured too: the classification is worked out again', async () => {
+    const lib = await library();
+    const { pass } = oneAtATime(lib);
+    await lib.search.sweep(['lib-3']);
+    await pass();
+    const snapshots = vi.spyOn(lib.duplicates.inventory, 'snapshot');
+    await lib.stores.preferences.setProtection('account-a', NO_FAVOURITES);
+    await lib.search.sweep(['lib-0']);
+    await pass();
+    expect(snapshots).toHaveBeenCalledTimes(1);
+    expect([...lib.google.trash].sort()).toEqual([fakeDedupKey(0), fakeDedupKey(3)]);
+  });
+
+  it('a new scan between batches is honoured on the next batch: a photo favourited since is never sent (Categories)', async () => {
+    const lib = await library();
+    const { pass } = oneAtATime(lib);
+    const categories = categoriesDeps('account-a', { ...lib.stores, choices: new IndexedDbChoicesStore(lib.factory) }, {
+      list: { categories: AXIS_LIST.categories.filter((c) => c.id === 'receipts'), exceptions: [] },
+      settings: STARTING_AXIS_SETTINGS.raw,
+      fingerprints: async () => new Map(),
+    }, () => NOW, () => {});
+    const RECEIPTS: PlaceInfo = { id: 'receipts', label: 'Receipts and invoices', about: 'Receipts.', kind: 'clutter' };
+    expect(await categories.trash(RECEIPTS, ['lib-3', 'lib-4'])).toMatchObject({ queued: ['lib-3', 'lib-4'] });
+    await pass(); // sends lib-3
+    lib.source.library[4] = fakeItem(4, { isFavourite: true });
+    lib.source.favourites = [lib.source.library[0]!, lib.source.library[4]!];
+    await lib.rescan();
+    await pass();
+    expect(await blocked(lib)).toEqual([['lib-4', 'No longer eligible (PROTECTED)']]);
+    expect([...lib.google.trash]).toEqual([fakeDedupKey(3)]);
+  });
+
+  it('a new scan between batches is honoured on the next batch: a photo gone from the library is never sent (Duplicates)', async () => {
+    const lib = await library();
+    const { pass } = oneAtATime(lib);
+    const group = (await lib.review.loadQueue()).pending[0]!;
+    await lib.review.record(group, 'APPROVED', [1, 2].map((i) => ({ mediaKey: `lib-${i}`, dedupKey: fakeDedupKey(i) })));
+    await pass(); // sends lib-1
+    lib.source.library.splice(2, 1);
+    await lib.rescan();
+    await pass();
+    expect(await blocked(lib)).toEqual([['lib-2', 'No longer in the library']]);
+    expect([...lib.google.trash]).toEqual([fakeDedupKey(1)]);
+  });
+
+  it('a scan that grows out of date between batches is not trusted: the queue waits for a fresh one', async () => {
+    const lib = await library();
+    const { pass, clock } = oneAtATime(lib);
+    await lib.search.sweep(['lib-3', 'lib-4']);
+    await pass();
+    clock.ms = NOW + 25 * 60 * 60 * 1000;
+    expect((await pass()).waitingReason).toBe('Waiting: the library scan is out of date. Check for new photos to continue.');
+    expect([...lib.google.trash]).toEqual([fakeDedupKey(3)]);
+  });
+
+  it('a scan still being read is never kept, as it changes while it reads: the queue waits until it is finished', async () => {
+    const lib = await library();
+    const { pass } = oneAtATime(lib);
+    await lib.search.sweep(['lib-3', 'lib-4']);
+    await pass();
+    await lib.stores.inventory.createRun('account-a', NOW);
+    const snapshots = vi.spyOn(lib.duplicates.inventory, 'snapshot');
+    for (let i = 0; i < 2; i++) expect((await pass()).waitingReason).toBe('Waiting: the library scan is unfinished. Finish it to continue.');
+    expect(snapshots).toHaveBeenCalledTimes(2);
+    expect([...lib.google.trash]).toEqual([fakeDedupKey(3)]);
+  });
+});
+
 describe('the count of groups waiting, for the popup', () => {
   it('is worked out after an analysis and with the choices it was built with; nothing while blocked', async () => {
     const { stores, refreshSummary } = await library();

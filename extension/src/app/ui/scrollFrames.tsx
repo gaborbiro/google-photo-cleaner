@@ -7,6 +7,7 @@
 // is pressed (the user, 2026-12-05: fewer rows over the photos).
 
 import { type HTMLAttributes, type RefObject, useEffect, useLayoutEffect, useRef } from 'react';
+import { barStuck, roomBelowPx, viewPx } from './gridRows';
 
 /** A frame's place, kept by whoever outlives the frame (a Categories page's frame is drawn anew each time it shows). */
 export interface FramePlace {
@@ -58,7 +59,7 @@ export function barAway(frameMove: number, stuck: boolean, wasAway: boolean): bo
 /** Puts [frame]'s pinned bar out of the way, or back (`.scroll-frame[data-bar-away]` in app.css). */
 function setBarAway(frame: HTMLElement, frameMove: number): void {
   const bar = frame.querySelector('.pinned-bar');
-  const stuck = bar !== null && bar.getBoundingClientRect().top <= frame.getBoundingClientRect().top + 1;
+  const stuck = bar !== null && barStuck(bar.getBoundingClientRect().top, frame.getBoundingClientRect().top);
   frame.toggleAttribute('data-bar-away', barAway(frameMove, stuck, frame.hasAttribute('data-bar-away')));
 }
 
@@ -78,7 +79,7 @@ export function frameOf(element: Element): HTMLElement {
 
 /** The height of [frame] in view: its bottom is the window's (app.css gives it the window's height below the main tabs). */
 export function frameViewPx(frame: HTMLElement): number {
-  return window.innerHeight - frame.getBoundingClientRect().top;
+  return viewPx(window.innerHeight, frame.getBoundingClientRect().top);
 }
 
 /** Whether [target] is in something of its own that scrolls, inside [frame] (a list, a text box): that keeps the wheel. */
@@ -110,7 +111,7 @@ export function useOneScroll(header: RefObject<HTMLElement | null>): void {
         header: header.current!.getBoundingClientRect().bottom,
         page: window.scrollY,
         frameAbove: frame.scrollTop,
-        frameBelow: frame.scrollHeight - frame.clientHeight - frame.scrollTop,
+        frameBelow: roomBelowPx(frame.scrollHeight, frame.clientHeight, frame.scrollTop),
       });
       if (page !== 0) window.scrollBy({ top: page, behavior: 'instant' });
       if (inFrame !== 0) frame.scrollBy({ top: inFrame, behavior: 'instant' });

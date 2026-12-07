@@ -545,7 +545,7 @@ button.settings-tab-button { margin-left: auto; display: inline-flex; align-item
 .like-form > .like-close { min-height: 28px; width: 28px; padding: 0; font-size: 18px; line-height: 1; border: none; border-radius: 50%; background: transparent; }
 .like-form > .like-close:hover:not(:disabled) { background: var(--pc-hover); }
 /* Only the rows near the screen exist (ui/VirtualGrid.tsx): the outer box is every row's height, the inner one is
-   moved down to where the drawn rows are. The gap is VirtualGrid's GRID_GAP_PX. */
+   moved down to where the drawn rows are. The gap is gridRows.ts's GRID_GAP_PX. */
 .virtual-grid { position: relative; margin-top: var(--space-5); }
 .virtual-grid-rows { position: absolute; left: 0; right: 0; display: grid; gap: var(--space-4); }
 .category-tile { margin: 0; width: var(--tile-px, 160px); }
@@ -560,7 +560,7 @@ button.settings-tab-button { margin-left: auto; display: inline-flex; align-item
 .fold-photo .tile-note { top: 3px; right: 3px; padding: 0 4px; font-size: 10px; }
 .category-tile.protected img { filter: grayscale(1); opacity: 0.6; }
 .category-tile .search-tile-image:hover .expand { display: block; }
-/* The caption is one line, VirtualGrid's CAPTION_PX (28 px) tall with its margin, so the rows' height is known. */
+/* The caption is one line, gridRows.ts's CAPTION_PX (28 px) tall with its margin, so the rows' height is known. */
 .category-tile figcaption { margin-top: 6px; height: 22px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .category-tile figcaption a { color: var(--pc-muted); text-decoration: none; }
 .category-tile figcaption a:hover { color: var(--pc-text); text-decoration: underline; }

@@ -34,11 +34,17 @@ One-time setup on a new machine (needs network):
 The extension's tests and build refuse to run against an old copy of the shared Kotlin rules. If they
 say so, run `npm run kotlin` (or `npm run full`, which does it).
 
-**Extension versions.** Whenever you change and rebuild the extension, increment the patch (third)
-component of its version before rebuilding, including `npm run full`, in its source manifest
-(`extension/static-app/manifest.json`). Verify that the built manifest has the same new version and
-report that version to the user, so they can click Reload in Chrome's extensions
-page and confirm the new fixes or improvements are loaded.
+**Extension versions.** There is one version number, in the source manifest
+(`extension/static-app/manifest.json`): local builds, GitHub releases and the store all use it.
+- Whenever you change and rebuild the extension (including `npm run full`), first raise the
+  **fourth** part of that version: `0.6.14` → `0.6.14.1`, `0.6.14.1` → `0.6.14.2`. The first three
+  parts stay those of the last release. Verify that the built manifest has the same new version and
+  report it to the user, so they can click Reload in Chrome's extensions page and confirm the new
+  fixes or improvements are loaded.
+- Only a three-part version is a release. Set the next one (`0.6.14.5` → `0.6.15`) only when the
+  user asks to prepare a release; merged to master, it becomes a GitHub release that can be sent to
+  the store. A four-part version on master releases nothing. So the store's versions go up one at a
+  time (`docs/github-releases.md`, "Versioning and retries").
 
 ## Layout
 

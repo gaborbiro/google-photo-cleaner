@@ -2,7 +2,8 @@
 
 The `Build and Package` workflow checks pushes to master and every pull request (a push to another
 branch is checked only through its pull request). A successful push to **master**
-that raises the extension's version also builds the configured extension and publishes a GitHub
+that raises the extension's version to a new release version (three parts, see
+[Versioning](#versioning-and-retries)) also builds the configured extension and publishes a GitHub
 Release with `photo-cleaner-<version>.zip`. Merging a PR into master produces a push and follows the
 same path. A master push that doesn't raise the version (documentation, for example) is checked but
 releases nothing, with a "No release" warning on the run. Failed checks/builds/uploads do not publish a release.
@@ -52,14 +53,23 @@ the changes are pushed and the settings are supplied.
 ## Versioning and retries
 
 A release has exactly the version in `extension/static-app/manifest.json`, the same number a local
-build shows in the panel and Settings ("v0.5.18 · local build"). So the version you tested locally is
-the version you submit to the store. Every local rebuild raises the patch number (AGENTS.md), so a
-merge to master normally carries a new, higher version.
+build shows in the panel and Settings ("v0.6.15 · local build"). So the version you tested locally is
+the version you submit to the store.
+
+Only three-part versions are releases. Every local rebuild raises a fourth part instead, counting
+from the last release (`0.6.14.1`, `0.6.14.2`, …; AGENTS.md), so each build you load still shows a
+new number. To release, set the next three-part version (`0.6.15`) and merge it to master. A master
+push whose version has four parts is checked but releases nothing, with a "No release" warning that
+names the next release version. So release numbers go up one at a time: 0.6.14, 0.6.15, 0.6.16.
+Chrome orders the versions numerically, so `0.6.14.3` is above `0.6.14` and below `0.6.15`.
 
 Before checks and packaging, the workflow lists the published (non-draft) releases. It releases only
-when the manifest version is higher than all of them, comparing numerically. Otherwise it warns and
-releases nothing: a published release is never replaced, and a revert can't make versions go backwards.
-Gaps between release numbers (the local rebuilds in between) are expected.
+when the manifest version is a three-part version higher than all of them, comparing numerically.
+Otherwise it warns and releases nothing: a published release is never replaced, and a revert can't
+make versions go backwards.
+
+Until 2026-12-07 local rebuilds raised the third part, so releases up to `v0.6.14` have gaps (the
+local rebuilds in between).
 
 Until 2026-11-18 CI ignored the manifest and released `0.5.0` plus the workflow's run number, so
 `v0.5.5`–`v0.5.12` don't match the local builds that showed the same numbers. Before 2026-10-29 the

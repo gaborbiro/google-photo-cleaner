@@ -46,7 +46,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           VERSION="$(node -p "require('./extension/static-app/manifest.json').version")"
-          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::The manifest version is not a release version: $VERSION"; exit 1; fi
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error title=Not a release version::Master is version $VERSION, a local build version (four parts). Set extension/static-app/manifest.json to the next three-part release version, push it to master and wait for Build and Package to release it."; exit 1; fi
           echo "Master's version: $VERSION"
           if ! gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json isDraft --jq 'if .isDraft then error("draft") else "" end' > /dev/null 2>&1; then
             echo "::error title=No release yet::Master is version $VERSION, which has no published GitHub Release. Wait for Build and Package to finish on master; if it warned 'No release', raise the version in extension/static-app/manifest.json and push."

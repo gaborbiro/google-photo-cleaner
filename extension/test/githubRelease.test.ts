@@ -71,6 +71,12 @@ it('refuses a mismatched tag or release commit and does not forward credentials 
   await expect(publishRelease(options)).rejects.toThrow('Unexpected GitHub asset upload host');
 });
 
+it('refuses a four-part local build version before calling GitHub', async () => {
+  const { options, fetcher } = fixture([]);
+  await expect(publishRelease({ ...options, version: '0.4.73.2' })).rejects.toThrow('version and GitHub token are required');
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
 it('never publishes when GitHub cannot verify the uploaded ZIP', async () => {
   const responses: Array<[number, unknown]> = [];
   const { options, asset, release, fetcher } = fixture(responses);

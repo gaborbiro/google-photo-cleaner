@@ -96,6 +96,8 @@ it('refuses bad settings or a ZIP named for another version before calling the s
   await expect(submitToChromeWebStore({ ...options, accessToken: '' })).rejects.toThrow('access token are required');
   await expect(submitToChromeWebStore({ ...options, extensionId: 'not-an-id' })).rejects.toThrow('extension ID');
   await expect(submitToChromeWebStore({ ...options, version: '0.4.74' })).rejects.toThrow('does not match its version');
+  // A four-part version is a local build, never a release to submit.
+  await expect(submitToChromeWebStore({ ...options, version: '0.4.73.2' })).rejects.toThrow('version and access token are required');
   await expect(submitToChromeWebStore({ ...options, publishType: 'NOW' as 'DEFAULT_PUBLISH' })).rejects.toThrow('Publish type');
   expect(fetcher).not.toHaveBeenCalled();
 });

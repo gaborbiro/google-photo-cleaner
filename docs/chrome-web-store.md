@@ -5,8 +5,9 @@ Dashboard: https://chrome.google.com/webstore/devconsole
 
 ## Each release
 
-1. Push or merge to master with a raised version in `extension/static-app/manifest.json` (every
-   local rebuild raises it). After checks pass, GitHub publishes the packaged ZIP under that same
+1. Set the next release version in `extension/static-app/manifest.json`: drop the fourth part that
+   local rebuilds raise and raise the third (`0.6.14.5` → `0.6.15`). Rebuild once to check it, then
+   push or merge it to master. After checks pass, GitHub publishes the packaged ZIP under that same
    version, the one your local build showed, in [Releases](https://github.com/gaborbiro/google-photo-cleaner/releases).
    One-time repository configuration is in [automatic releases](github-releases.md).
 2. Check it in Chrome (`docs/extension-manual-checks.md`): a local build of master is enough, since
@@ -34,8 +35,9 @@ the two to match, replace `key` with the public key from the dashboard (Package 
 The `Submit to Chrome Web Store` workflow (`.github/workflows/submit-to-chrome-web-store.yml`) only runs when
 started by hand. It reads the version in master's `extension/static-app/manifest.json` and downloads
 that version's GitHub Release ZIP, which Build and Package built and checked from master. If that
-release isn't published yet, it stops and says so: wait for Build and Package to finish, or raise the
-version if that run warned "No release". It uploads the ZIP with the
+release isn't published yet, or master's version is a four-part local build version, it stops and
+says so: wait for Build and Package to finish, or set the next three-part release version if that
+run warned "No release". It uploads the ZIP with the
 [Chrome Web Store API](https://developer.chrome.com/docs/webstore/using-api) (V2) and submits it for
 review. It changes nothing else on the listing. It refuses, before
 uploading, while another version is still in review or approved but not yet published, and when

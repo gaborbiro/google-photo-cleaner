@@ -25,8 +25,30 @@ it('releases nothing unless the version is higher than every published release',
   expect(releaseVersion('0.5.18', ['store-v0.6.0', 'v0.7', 'nightly']).version).toBe('0.5.18');
 });
 
+it('releases nothing for a local build version, with four parts, and names the next release version', () => {
+  for (const published of [[], ['v0.6.14'], ['v0.5.0']]) {
+    const decision = releaseVersion('0.6.14.3', published);
+    expect(decision.version).toBeNull();
+    expect(decision.reason).toContain('0.6.14.3');
+    expect(decision.reason).toContain('0.6.15');
+  }
+  // Two-part versions are Chrome versions too, but not releases.
+  expect(releaseVersion('0.4', []).version).toBeNull();
+  // A four-part tag is never counted as a release.
+  expect(releaseVersion('0.6.15', ['v0.6.15.2', 'v0.6.14']).version).toBe('0.6.15');
+});
+
 it('refuses manifest versions Chrome would not accept', () => {
-  for (const version of ['0.4', '0.4.1.0', '0.04.1', '0.65536.0', 'anything', undefined]) expect(() => releaseVersion(version as string, [])).toThrow();
+  for (const version of ['0.4.1.0.0', '0.04.1', '0.4.01.2', '0.65536.0', '0.6.14.65536', '0.6.', 'anything', '', undefined]) expect(() => releaseVersion(version as string, [])).toThrow();
+});
+
+it('never prepares a release from a local build version', () => {
+  dir = mkdtempSync(join(tmpdir(), 'photo-cleaner-release-'));
+  const manifest = join(dir, 'manifest.json'), output = join(dir, 'output');
+  writeFileSync(manifest, JSON.stringify({ name: 'Photo Cleaner', version: '0.6.14.3' }));
+  const environment = { GITHUB_REF: 'refs/heads/master', GITHUB_EVENT_NAME: 'push', GITHUB_SHA: 'a'.repeat(40), GITHUB_OUTPUT: output };
+  expect(prepareRelease(manifest, environment, ['v0.6.14']).version).toBeNull();
+  expect(existsSync(output)).toBe(false);
 });
 
 it('only prepares a release for master, never changes the manifest, and writes the version only when releasing', () => {

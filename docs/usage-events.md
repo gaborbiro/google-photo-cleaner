@@ -277,7 +277,7 @@ has been changed during this exploration. Start with package 1, then the consent
 - Extend manual checks sections 1 (opening), 2 (scan/model), 4 (Duplicates), 5 (Search), 5b (real
   trash), 6 (erase), 7 (interruptions), 8 (Google changes), 9 (privacy), including opt-out network
   silence and real GA reporting. No production events during CI.
-- For implementation releases: increment the source manifest patch version before rebuilding;
+- For implementation releases: raise the source manifest version's fourth part before rebuilding (AGENTS.md);
   run `cd extension && npm run full`, verify the built version matches and report the version.
 - Publish the revised privacy policy before analytics goes live. Update `site/privacy.html`, the
   live store listing/disclosures, `docs/chrome-web-store.md`, relevant README/roadmap privacy claims

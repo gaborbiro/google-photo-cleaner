@@ -1,6 +1,6 @@
 # Pushes to master and pull requests are checked; other branches are checked through their pull
 # request, so a push to one isn't checked twice. Successful master pushes that raise the manifest
-# version also publish the configured extension ZIP.
+# version to a new three-part release version also publish the configured extension ZIP.
 name: Build and Package
 
 on:
@@ -39,7 +39,7 @@ jobs:
         working-directory: extension
         run: npm ci
 
-      # Releases the source manifest's version when it is higher than every published release;
+      # Releases the source manifest's version when it has three parts and is higher than every published release;
       # otherwise warns and packages nothing (docs/github-releases.md).
       - name: Choose release version
         id: version

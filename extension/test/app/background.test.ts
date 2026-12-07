@@ -28,6 +28,7 @@ let tabs: {
   update: ReturnType<typeof vi.fn>;
   get: ReturnType<typeof vi.fn>;
   sendMessage: ReturnType<typeof vi.fn>;
+  reload: ReturnType<typeof vi.fn>;
 };
 let executeScript: ReturnType<typeof vi.fn>;
 let focusWindow: ReturnType<typeof vi.fn>;
@@ -52,6 +53,8 @@ beforeEach(async () => {
     update: vi.fn().mockResolvedValue(tab),
     get: vi.fn().mockResolvedValue(tab),
     sendMessage: vi.fn().mockResolvedValue(true),
+    // A sleeping tab reloads, then says so.
+    reload: vi.fn(async (tabId: number) => { updated.emit(tabId, { status: 'complete' }, { ...tab, id: tabId }); }),
   };
   executeScript = vi.fn().mockResolvedValue([]);
   focusWindow = vi.fn().mockResolvedValue(undefined);
@@ -146,12 +149,12 @@ describe('the panel (Chrome’s side panel)', () => {
   it('is kept in a tab just opened on Google Photos, which says where it is going only as its pending address', async () => {
     sidePanel.options.set(5, { tabId: 5, path: 'panel.html?tab=5', enabled: true }); // the popup has just opened it
     updated.emit(5, { status: 'loading' }, { ...page(5, ''), pendingUrl: 'https://photos.google.com/' });
-    await vi.waitFor(() => expect(sidePanel.getOptions).toHaveBeenCalledOnce());
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(sidePanel.setOptions).not.toHaveBeenCalled();
     // Coming from another site (no address without the "tabs" permission), it is offered too.
     updated.emit(6, { status: 'loading' }, { ...page(6), pendingUrl: 'https://photos.google.com/' });
     await vi.waitFor(() => expect(sidePanel.options.get(6)).toEqual({ tabId: 6, path: 'panel.html?tab=6', enabled: true }));
+    // Tab 5's check started first and takes the same steps: by now it is done, and set nothing.
+    expect(sidePanel.getOptions).toHaveBeenCalledWith({ tabId: 5 });
+    expect(sidePanel.setOptions).toHaveBeenCalledExactlyOnceWith({ tabId: 6, path: 'panel.html?tab=6', enabled: true });
   });
 
   it('is set only when it changes, so a panel in use is not reloaded; and only as a page starts loading', async () => {
@@ -159,9 +162,11 @@ describe('the panel (Chrome’s side panel)', () => {
     updated.emit(5, { status: 'loading' }, page(5, 'https://photos.google.com/'));
     updated.emit(5, { status: 'complete' }, page(6, 'https://photos.google.com/'));
     updated.emit(6, { title: 'Photos' }, page(6, 'https://photos.google.com/'));
-    await vi.waitFor(() => expect(sidePanel.getOptions).toHaveBeenCalledOnce());
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(sidePanel.setOptions).not.toHaveBeenCalled();
+    // A page that does need the panel, loading after them: once it has it, the others' checks are done too.
+    updated.emit(7, { status: 'loading' }, page(7, 'https://photos.google.com/'));
+    await vi.waitFor(() => expect(sidePanel.options.get(7)).toMatchObject({ enabled: true }));
+    expect(sidePanel.getOptions.mock.calls).toEqual([[{ tabId: 5 }], [{ tabId: 7 }]]);
+    expect(sidePanel.setOptions).toHaveBeenCalledExactlyOnceWith({ tabId: 7, path: 'panel.html?tab=7', enabled: true });
   });
 
   it('after an install or update, every open Photos tab gets it, also those asleep (which get the page script once awake)', async () => {
@@ -225,8 +230,10 @@ describe('Stats for nerds', () => {
 
   it('ignores other context-menu items', async () => {
     contextClicked.emit({ menuItemId: 'something-else', editable: false }, tab);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(runtimeSend).not.toHaveBeenCalled();
+    // Its own item, chosen after: once that reaches the review tab, the other one has long been turned away.
+    contextClicked.emit({ menuItemId: 'photo-cleaner-stats-for-nerds', editable: false, mediaType: 'image' }, tab);
+    await vi.waitFor(() => expect(runtimeSend).toHaveBeenCalled());
+    expect(runtimeSend).toHaveBeenCalledExactlyOnceWith({ kind: 'app-show-embedding-stats', tabId: 42 });
   });
 });
 describe('which account is signed in', () => {
@@ -317,6 +324,107 @@ describe('which account is signed in', () => {
   });
 });
 
+describe('running a request in a Google Photos tab', () => {
+  const signedIn = { ok: true, data: { accountFingerprint: 'acc1' } };
+  const cutOff = { ok: false, error: { kind: 'TRANSIENT', message: 'Page script did not answer in time' } };
+  const done = { ok: true, data: { done: true } };
+  const trash = { kind: 'app-run-op', account: 'acc1', op: 'moveToTrash', params: { account: 'acc1', dedupKeys: ['d1'] } } as const;
+  const read = { kind: 'app-run-op', account: 'acc1', op: 'listLibraryPage', params: {} } as const;
+  /** The tab's answers: `status` says acc1; the others are taken in turn from [answers] (a function throws). */
+  function tabAnswers(...answers: unknown[]) {
+    tabs.sendMessage.mockImplementation(async (_: number, command: { op: string }) => {
+      if (command.op === 'status') return signedIn;
+      const next = answers.shift();
+      return typeof next === 'function' ? next() : next;
+    });
+  }
+  const sent = (op: string) => tabs.sendMessage.mock.calls.filter(([, command]) => command.op === op).length;
+
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+  });
+
+  it('a read cut off by a tab that fell asleep is sent again once the tab is awake', async () => {
+    tabAnswers(cutOff, done);
+    tabs.get.mockResolvedValue({ ...tab, discarded: true });
+    expect(await send(read)).toEqual(done);
+    expect(tabs.reload).toHaveBeenCalledExactlyOnceWith(42);
+    expect(sent('listLibraryPage')).toBe(2);
+  });
+
+  it('a trash request is never sent again after a tab fell asleep: it may have reached Google already', async () => {
+    tabAnswers(cutOff, done);
+    tabs.get.mockResolvedValue({ ...tab, discarded: true });
+    expect(await send(trash)).toEqual(cutOff);
+    expect(sent('moveToTrash')).toBe(1);
+    expect(tabs.reload).not.toHaveBeenCalled();
+  });
+
+  it('nor a restore', async () => {
+    tabAnswers(cutOff, done);
+    tabs.get.mockResolvedValue({ ...tab, discarded: true });
+    expect(await send({ ...trash, op: 'restoreFromTrash' })).toEqual(cutOff);
+    expect(sent('restoreFromTrash')).toBe(1);
+  });
+
+  it('a trash request cut off inside the browser is not sent again, and answers a passing failure', async () => {
+    tabAnswers(() => { throw new Error('A listener indicated an asynchronous response by returning true, but the message channel closed before a response was received'); }, done);
+    expect(await send(trash)).toEqual({ ok: false, error: { kind: 'TRANSIENT', message: 'The Google Photos tab stopped answering' } });
+    expect(sent('moveToTrash')).toBe(1);
+    expect(executeScript).not.toHaveBeenCalled();
+  });
+
+  it('a trash request that never arrived (nothing listened in the tab yet) is sent once the page script is in', async () => {
+    tabAnswers(() => { throw new Error('Could not establish connection. Receiving end does not exist.'); }, done);
+    expect(await send(trash)).toEqual(done);
+    expect(executeScript).toHaveBeenCalledTimes(2); // page script and relay
+    expect(sent('moveToTrash')).toBe(2);
+  });
+
+  it('a read that failed for any reason is sent again once the page script is in', async () => {
+    tabAnswers(() => { throw new Error('The message port closed before a response was received.'); }, done);
+    expect(await send(read)).toEqual(done);
+    expect(sent('listLibraryPage')).toBe(2);
+  });
+
+  it('a tab whose answer is not a result says so, as an answer that does not fit', async () => {
+    tabAnswers('not a result');
+    expect(await send(read)).toMatchObject({ ok: false, error: { kind: 'PROTOCOL' } });
+  });
+
+  it('a tab that says it is signed in without saying to which account is not used', async () => {
+    tabs.sendMessage.mockResolvedValue({ ok: true, data: {} });
+    expect(await send(read)).toMatchObject({ ok: false, error: { kind: 'PROTOCOL' } });
+    expect(sent('listLibraryPage')).toBe(0);
+  });
+});
+
+describe('requests the service worker does not understand', () => {
+  it('are not answered, and are logged', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const reply = vi.fn();
+    for (const message of [
+      { kind: 'app-run-op', account: 'acc1', op: 'deleteEverything', params: {} },
+      { kind: 'app-run-op', account: 'acc1', op: 'moveToTrash' },
+      { kind: 'app-show-panel', tabId: '42' },
+      { kind: 'app-open-review', account: null, tab: 'nowhere' },
+      { kind: 'app-no-such-request' },
+    ]) {
+      expect(receive(message as unknown as AppRequest, { id: 'photo-cleaner' }, reply)).toBe(false);
+    }
+    expect(reply).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalledTimes(5);
+  });
+
+  it('messages that are not for the service worker are left alone, unlogged', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(receive({ kind: 'app-show-embedding-stats', tabId: 3 } as unknown as AppRequest, { id: 'photo-cleaner' }, vi.fn())).toBe(false);
+    expect(receive({ kind: 'usage-probe' } as unknown as AppRequest, { id: 'photo-cleaner' }, vi.fn())).toBe(false);
+    expect(error).not.toHaveBeenCalled();
+  });
+});
+
 describe('the background page failing', () => {
   const running = (account: string) => startScanJob(account, Date.now());
 
@@ -380,5 +488,17 @@ describe('background trash work', () => {
 
     await vi.waitFor(() => expect(offscreen.createDocument).toHaveBeenCalledOnce());
     expect(offscreen.open).toBe(true);
+  });
+
+  it('says so when the saved work cannot be started again after a browser restart', async () => {
+    const review = new IndexedDbReviewStore(indexedDB);
+    await review.recordDecision('account-a', 'group-a', 'APPROVED', [{ mediaKey: 'lib-1', dedupKey: 'dedup-1' }], ['lib-1'], Date.now());
+    offscreen.open = false;
+    offscreen.createDocument.mockRejectedValue(new Error('Only a single offscreen document may be created'));
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    startup();
+
+    await vi.waitFor(() => expect(error).toHaveBeenCalledWith('Photo Cleaner: could not start the saved work again', expect.any(Error)));
   });
 });

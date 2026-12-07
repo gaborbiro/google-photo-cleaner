@@ -101,7 +101,15 @@ function albumAudit(previous: InventorySnapshot, current: InventorySnapshot): Re
   const nowKeys = new Set(current.albums.map((a) => a.album.albumKey));
   const membersBefore = membersByAlbum(previous);
   const membersNow = membersByAlbum(current);
-  const pagesOf = (albumKey: string) => current.cursors.find((c) => c.phase === 'ALBUM_MEMBERS' && c.scope === albumKey)?.pagesDone ?? 0;
+  const pagesOf = (albumKey: string) => {
+    const cursor = current.cursors.find((c) => c.phase === 'ALBUM_MEMBERS' && c.scope === albumKey);
+    if (cursor) return cursor.pagesDone;
+    // An album Google refused to list has no resume point: none of its pages were read. Any other album
+    // of a finished full read was read, or carried over, and has one.
+    const status = current.albums.find((a) => a.album.albumKey === albumKey);
+    if (status?.failureReason != null) return 0;
+    throw new Error(`Album ${albumKey} of a finished full read has no resume point.`);
+  };
   const audit: RefreshAudit['albums'] = {
     now: current.albums.length,
     added: current.albums.filter((a) => !before.has(a.album.albumKey)).length,
@@ -148,9 +156,12 @@ function libraryAudit(previous: InventorySnapshot, current: InventorySnapshot): 
   // The listing comes newest first: the photos before the first known one are all a quick read would get.
   const newestFirst = [...current.items].sort((x, y) => y.takenAtMs - x.takenAtMs);
   const firstKnown = newestFirst.findIndex((i) => before.has(i.mediaKey));
-  const pages = current.cursors.find((c) => c.phase === 'LIBRARY' && c.scope === '')?.pagesDone ?? 0;
+  const libraryCursor = current.cursors.find((c) => c.phase === 'LIBRARY' && c.scope === '');
+  // A finished full read saved at least one library page (an empty library is one empty page).
+  if (!libraryCursor) throw new Error('A finished full read has no resume point for the library.');
+  const pages = libraryCursor.pagesDone;
   // At this read's own page size: photos read down to the first known one (all, if none was known).
-  const photosPerPage = pages === 0 ? 1 : Math.max(1, current.items.length / pages);
+  const photosPerPage = Math.max(1, current.items.length / pages);
   const photosToRead = firstKnown < 0 ? newestFirst.length : firstKnown + 1;
   const added: InventoryItem[] = current.items.filter((i) => !before.has(i.mediaKey));
   const changed = (flag: 'isFavourite' | 'isArchived') =>

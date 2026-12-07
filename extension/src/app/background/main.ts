@@ -2,7 +2,7 @@
 // state: it starts and stops the background page (which does the work), talks to the
 // Photos tabs, and opens the app's tabs. Job state lives in the job store.
 
-import type { OpError, OpResult, PageOp, TabCommand } from '../../shared/protocol';
+import { isOpResult, isReadOp, isWriteOp, type OpError, type OpResult, type PageOp, type TabCommand } from '../../shared/protocol';
 import { UsageSender } from '../shared/usageSender';
 import { IndexedDbUsageStore } from '../shared/usageStore';
 import type { UsageState } from '../shared/usageStore';
@@ -18,7 +18,7 @@ import { INCOMPATIBLE_TEXT, isIncompatible, logGoogleProblem, tabProblem } from 
 import { ENGINE_FAILED_TEXT } from '../shared/job';
 import { keepProblemsHere, problemsSaved, recordUnexpectedReport } from '../shared/problemLog';
 import { IndexedDbJobStore } from '../shared/store';
-import { isAppRequest, markScanning, panelOptions, reviewUrl, SHOW_EMBEDDING_STATS, type AccountAnswer, type AppRequest, type ReviewTab } from '../shared/messages';
+import { isAppRequest, isMalformedAppRequest, markScanning, panelOptions, reviewUrl, SHOW_EMBEDDING_STATS, type AccountAnswer, type AppRequest, type ReviewTab } from '../shared/messages';
 
 const PHOTOS_URL = 'https://photos.google.com/';
 const STATS_MENU_ID = 'photo-cleaner-stats-for-nerds';
@@ -27,10 +27,15 @@ const review = new IndexedDbReviewStore();
 const usageStore = new IndexedDbUsageStore();
 const usage = new UsageSender(usageStore, USAGE_CONFIG);
 const usageLaunches = new UsageLaunches((input) => { void usage.record(input); }, (surface) => {
-  if (USAGE_CONFIG) void chrome.runtime.sendMessage({ kind: 'usage-probe', surface }).catch(() => {});
+  if (USAGE_CONFIG) void chrome.runtime.sendMessage({ kind: 'usage-probe', surface }).catch(unlessNoPageOpen('the usage probe'));
 });
 let usageContext: UsageState | null = null;
-if (USAGE_CONFIG) void usageStore.get().then((state) => { usageContext = state; }).catch(() => {});
+if (USAGE_CONFIG) {
+  void usageStore.get().then((state) => { usageContext = state; }, (error: unknown) => {
+    // Until it can be read, nothing is recorded (as before an answer).
+    console.warn('Photo Cleaner: could not read the usage settings', error);
+  });
+}
 bindUsageEmitter((event, receipt) => {
   // Before an answer the sender keeps the event on this computer; after a no, nothing.
   if (!USAGE_CONFIG || !usageContext || usageContext.answer === 'no') return;
@@ -49,14 +54,61 @@ async function injectInto(tabId: number): Promise<void> {
   await chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] });
 }
 
-async function sendToTab<T>(tabId: number, message: TabCommand): Promise<T> {
+/** Chrome's words when nothing listens (in a tab, or no extension page open): the message never arrived. */
+function neverArrived(error: unknown): boolean {
+  return error instanceof Error && error.message.includes('Receiving end does not exist');
+}
+
+/** For a message to the extension's own pages: none being open is expected; any other failure is logged. */
+function unlessNoPageOpen(what: string): (error: unknown) => void {
+  return (error) => {
+    if (!neverArrived(error)) console.warn(`Photo Cleaner: ${what} could not be sent`, error);
+  };
+}
+
+/** Tells every open Photo Cleaner page that something changed ([kind]: 'erased', 'usage-changed'). */
+function announce(kind: string): void {
+  const channel = new BroadcastChannel(CHANGES_CHANNEL);
+  channel.postMessage({ kind });
+  channel.close();
+}
+
+/** Whether [sender] is one of the extension's own [pages] (e.g. 'popup.html'), whatever follows its path. */
+function sentFrom(sender: chrome.runtime.MessageSender, pages: readonly string[]): boolean {
+  const path = sender.url?.split('?')[0].split('#')[0];
+  return pages.some((page) => path === chrome.runtime.getURL(page));
+}
+
+/**
+ * Runs [message] in Photos tab [tabId]. A tab opened before the extension started has nothing listening
+ * until the scripts are put in: a failed read is sent again once they are. A trash or restore is sent
+ * again only when Chrome says it never arrived; any other failure (the tab closed or reloaded
+ * mid-request) throws, as it may have reached Google already, and is never sent twice.
+ */
+async function sendToTab(tabId: number, message: TabCommand): Promise<OpResult> {
+  let reply: unknown;
   try {
-    return (await chrome.tabs.sendMessage(tabId, message)) as T;
-  } catch {
-    // Expected for a tab opened before the extension started: nothing listens there until injected.
+    reply = await chrome.tabs.sendMessage(tabId, message);
+  } catch (error) {
+    if (isWriteOp(message.op) && !neverArrived(error)) throw error;
+    console.info(`Photo Cleaner: no answer from a Google Photos tab to "${message.op}"; putting the page script in and asking again`, error);
     await injectInto(tabId);
-    return (await chrome.tabs.sendMessage(tabId, message)) as T;
+    reply = await chrome.tabs.sendMessage(tabId, message);
   }
+  if (isOpResult(reply)) return reply;
+  // The relay always answers a result: anything else means the tab's scripts are out of step with this worker.
+  return { ok: false, error: { kind: 'PROTOCOL', message: `The Google Photos tab gave an answer to "${message.op}" that could not be read` } };
+}
+
+/** The account in a Photos tab's answer to `status`; a failure, or an answer that doesn't say, as an error. */
+function readStatus(result: OpResult): { fingerprint: string; email: string | null } | { failure: OpError } {
+  if (!result.ok) return { failure: result.error };
+  const data = result.data as { accountFingerprint?: unknown; accountEmail?: unknown } | null;
+  if (typeof data !== 'object' || data === null || typeof data.accountFingerprint !== 'string' ||
+    (data.accountEmail !== undefined && typeof data.accountEmail !== 'string')) {
+    return { failure: { kind: 'PROTOCOL', message: 'The Google Photos tab did not say which account is signed in' } };
+  }
+  return { fingerprint: data.accountFingerprint, email: data.accountEmail ?? null };
 }
 
 /** How long a Photos tab has to say which account it is signed in to, so the popup and panel never wait on a frozen tab. */
@@ -81,14 +133,14 @@ async function askAccount(tab: chrome.tabs.Tab): Promise<{ answer: AccountAnswer
   let result: OpResult;
   try {
     if (tabId === null) throw new Error('the tab has no id');
-    result = await timeLimit(sendToTab<OpResult>(tabId, { kind: 'pc-command', op: 'status', params: {} }), ACCOUNT_CHECK_MS);
+    result = await timeLimit(sendToTab(tabId, { kind: 'pc-command', op: 'status', params: {} }), ACCOUNT_CHECK_MS);
   } catch (error) {
     console.warn('Photo Cleaner: a Google Photos tab did not answer the account check', error);
     return { answer: { account: null, problem: 'The Google Photos tab is not responding; reload it.', photosTabOpen: true, tabId }, answered: false };
   }
-  if (!result.ok) return { answer: { account: null, problem: accountProblem(result.error), photosTabOpen: true, tabId }, answered: true };
-  const data = result.data as { accountFingerprint: string; accountEmail?: string };
-  return { answer: { account: { fingerprint: data.accountFingerprint, email: data.accountEmail ?? null }, problem: null, photosTabOpen: true, tabId }, answered: true };
+  const status = readStatus(result);
+  if ('failure' in status) return { answer: { account: null, problem: accountProblem(status.failure), photosTabOpen: true, tabId }, answered: true };
+  return { answer: { account: status, problem: null, photosTabOpen: true, tabId }, answered: true };
 }
 
 /**
@@ -129,7 +181,11 @@ async function wake(tab: chrome.tabs.Tab): Promise<void> {
   if (!tab.discarded || tab.id === undefined) return;
   const tabId = tab.id;
   const loaded = new Promise<void>((resolve) => {
-    const timer = setTimeout(done, RELOAD_TIMEOUT_MS);
+    const timer = setTimeout(() => {
+      // Asked all the same: a tab still loading then does not answer, and says so.
+      console.warn(`Photo Cleaner: a sleeping Google Photos tab did not finish reloading within ${RELOAD_TIMEOUT_MS} ms`);
+      done();
+    }, RELOAD_TIMEOUT_MS);
     function done() {
       clearTimeout(timer);
       chrome.tabs.onUpdated.removeListener(listener);
@@ -149,14 +205,13 @@ async function statusOf(tab: chrome.tabs.Tab): Promise<{ fingerprint: string } |
   if (tab.id === undefined) return null;
   try {
     await wake(tab);
-    const status = await sendToTab<OpResult>(tab.id, { kind: 'pc-command', op: 'status', params: {} });
-    if (!status.ok) {
+    const status = readStatus(await sendToTab(tab.id, { kind: 'pc-command', op: 'status', params: {} }));
+    if ('failure' in status) {
       tabAccounts.delete(tab.id);
-      return { failure: status.error };
+      return status;
     }
-    const fingerprint = (status.data as { accountFingerprint: string }).accountFingerprint;
-    tabAccounts.set(tab.id, fingerprint);
-    return { fingerprint };
+    tabAccounts.set(tab.id, status.fingerprint);
+    return { fingerprint: status.fingerprint };
   } catch (error) {
     console.warn('Photo Cleaner: a Google Photos tab did not answer', error);
     tabAccounts.delete(tab.id);
@@ -181,20 +236,38 @@ async function tabFor(account: string): Promise<{ tabId: number } | { failure: O
   return { failure: tabProblem(failures) };
 }
 
+/**
+ * [op] in a Photos tab signed in to [account]. Always answers a result: a tab that stopped answering is
+ * a passing failure (TRANSIENT). For a trash or restore that leaves it unknown whether Google got the
+ * request; the trash queue reads the trash back to find out, and never has it sent twice here.
+ */
 async function runOp(account: string, op: PageOp, params: Record<string, unknown>): Promise<OpResult> {
-  const found = await tabFor(account);
-  if ('failure' in found) return { ok: false, error: found.failure };
-  const { tabId } = found;
-  const result = await sendToTab<OpResult>(tabId, { kind: 'pc-command', op, params });
-  // A tab that went to sleep or lost its session mid-scan: one more try after waking it.
-  if (!result.ok && (result.error.kind === 'NO_PHOTOS_TAB' || result.error.kind === 'TRANSIENT')) {
-    const tab = await chrome.tabs.get(tabId).catch(() => null);
-    if (tab?.discarded) {
-      await wake(tab);
-      return sendToTab<OpResult>(tabId, { kind: 'pc-command', op, params });
+  const command: TabCommand = { kind: 'pc-command', op, params };
+  try {
+    const found = await tabFor(account);
+    if ('failure' in found) return { ok: false, error: found.failure };
+    const { tabId } = found;
+    const result = await sendToTab(tabId, command);
+    // A read in a tab that went to sleep mid-scan: one more try after waking it. Not a write: the page
+    // script may have sent it to Google before the tab stopped answering (TRANSIENT after its time limit).
+    if (!result.ok && isReadOp(op) && (result.error.kind === 'NO_PHOTOS_TAB' || result.error.kind === 'TRANSIENT')) {
+      let tab: chrome.tabs.Tab;
+      try {
+        tab = await chrome.tabs.get(tabId);
+      } catch (error) {
+        console.warn('Photo Cleaner: the Google Photos tab closed during a request', error);
+        return result;
+      }
+      if (tab.discarded) {
+        await wake(tab);
+        return await sendToTab(tabId, command);
+      }
     }
+    return result;
+  } catch (error) {
+    console.warn(`Photo Cleaner: a Google Photos tab stopped answering "${op}"`, error);
+    return { ok: false, error: { kind: 'TRANSIENT', message: 'The Google Photos tab stopped answering' } };
   }
-  return result;
 }
 
 // --- the background page (offscreen document) ---
@@ -291,9 +364,7 @@ async function eraseAll(): Promise<{ ok: true }> {
   if (await engineRunning()) await chrome.offscreen.closeDocument();
   tabAccounts.clear();
   await eraseAllData();
-  const channel = new BroadcastChannel(CHANGES_CHANNEL);
-  channel.postMessage({ kind: 'erased' });
-  channel.close();
+  announce('erased');
   console.info('Photo Cleaner: all saved data erased');
   return { ok: true };
 }
@@ -355,27 +426,28 @@ async function openReview(account: string | null, tab: ReviewTab | null): Promis
 async function handle(request: AppRequest, sender: chrome.runtime.MessageSender): Promise<unknown> {
   switch (request.kind) {
     case 'app-usage-event': {
-      const path = sender.url?.split('?')[0].split('#')[0];
-      const trusted = ['popup.html', 'panel.html', 'review.html', 'engine.html'].some((page) => path === chrome.runtime.getURL(page));
-      if (!trusted || !request.input || typeof request.input !== 'object') return false;
+      if (!sentFrom(sender, ['popup.html', 'panel.html', 'review.html', 'engine.html'])) return false;
       usageLaunches.record(request.input);
       await usage.settled();
       return true;
     }
     case 'app-usage-consent': {
-      const path = sender.url?.split('?')[0].split('#')[0];
-      if (!['popup.html', 'panel.html', 'review.html'].some((page) => path === chrome.runtime.getURL(page)) ||
-        (request.answer !== 'yes' && request.answer !== 'no')) return false;
+      if (!sentFrom(sender, ['popup.html', 'panel.html', 'review.html'])) return false;
       usageContext = null;
       usageLaunches.clear();
       usage.stop();
-      const firstKept = await usageStore.get().then((state) => state.kept[0]?.atMs ?? null, () => null);
-      const setupState = await store.all().then((jobs) => setupStateOf(jobs.map((j) => j.startedAtMs), firstKept), () => 'unknown' as const);
+      // Both only describe the setup in the consent event: one that can't be read makes it "unknown", not a failed answer.
+      const firstKept = await usageStore.get().then((state) => state.kept[0]?.atMs ?? null, (error: unknown) => {
+        console.warn('Photo Cleaner: could not read the usage events kept so far', error);
+        return null;
+      });
+      const setupState = await store.all().then((jobs) => setupStateOf(jobs.map((j) => j.startedAtMs), firstKept), (error: unknown) => {
+        console.warn('Photo Cleaner: could not read the saved scans for the usage answer', error);
+        return 'unknown' as const;
+      });
       const state = await usage.consent(request.answer, setupState);
       usageContext = state;
-      const channel = new BroadcastChannel(CHANGES_CHANNEL);
-      channel.postMessage({ kind: 'usage-changed' });
-      channel.close();
+      announce('usage-changed');
       if (state.answer === 'yes') void usage.record({ event: { name: 'usage_enabled', params: {} }, epoch: state.epoch, atMs: Date.now() });
       return { ok: true };
     }
@@ -427,7 +499,12 @@ async function handle(request: AppRequest, sender: chrome.runtime.MessageSender)
 }
 
 chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
-  if (sender.id !== chrome.runtime.id || !isAppRequest(message)) return false;
+  if (sender.id !== chrome.runtime.id) return false;
+  if (!isAppRequest(message)) {
+    // Not answered: the sender then hears that the extension did not answer.
+    if (isMalformedAppRequest(message)) console.error('Photo Cleaner: a request to the extension was not understood', (message as { kind: string }).kind);
+    return false;
+  }
   handle(message, sender).then(sendResponse, (error: unknown) => {
     console.error('Photo Cleaner: a request to the extension failed', message.kind, error);
     sendResponse({ error: plainMessage(error, 'Something went wrong inside the extension. Try again; if it keeps happening, reload the extension.') });
@@ -436,9 +513,12 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
 });
 
 // A scan that was running when the browser closed carries on when it starts again.
-chrome.runtime.onStartup.addListener(() => void wakeEngineIfWorkLeft());
+function carryOnSavedWork(): void {
+  wakeEngineIfWorkLeft().catch((error: unknown) => console.error('Photo Cleaner: could not start the saved work again', error));
+}
+chrome.runtime.onStartup.addListener(carryOnSavedWork);
 chrome.runtime.onInstalled.addListener(() => {
-  void wakeEngineIfWorkLeft();
+  carryOnSavedWork();
   chrome.contextMenus.create({
     id: STATS_MENU_ID,
     title: 'Stats for nerds',
@@ -446,10 +526,10 @@ chrome.runtime.onInstalled.addListener(() => {
     documentUrlPatterns: [`${chrome.runtime.getURL('review.html')}*`],
   });
   // Photos tabs opened before the install get the panel, and the page script once awake.
-  void photosTabs().then((tabs) => tabs.forEach((tab) => {
-    offerPanel(tab).catch((e) => console.warn('Could not offer the panel in a Photos tab', e));
-    if (tab.id !== undefined && !tab.discarded) injectInto(tab.id).catch((e) => console.warn('Could not inject into a Photos tab', e));
-  }));
+  photosTabs().then((tabs) => tabs.forEach((tab) => {
+    offerPanel(tab).catch((e: unknown) => console.warn('Photo Cleaner: could not offer the panel in a Photos tab', e));
+    if (tab.id !== undefined && !tab.discarded) injectInto(tab.id).catch((e: unknown) => console.warn('Photo Cleaner: could not put the page script into a Photos tab', e));
+  }), (error: unknown) => console.warn('Photo Cleaner: could not list the Google Photos tabs after an install', error));
 });
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId !== STATS_MENU_ID || tab?.id === undefined) return;

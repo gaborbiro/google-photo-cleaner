@@ -4,6 +4,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { FULL_READ_EVERY_MS } from '../../src/app/scan/quickRefresh';
+import { auditRefresh } from '../../src/app/scan/refreshAudit';
 import { ScanStats } from '../../src/app/shared/runStats';
 import { fakeAlbum, fakeItem, FakePhotos, newStore, NOW, scan } from './fakes';
 
@@ -106,5 +107,41 @@ describe('the quick-refresh check', () => {
     const { outcome } = await scan(photos, store, { stats, nowMs: NOW + WEEK });
     expect(outcome).toEqual({ kind: 'completed' });
     expect(stats.stats.refreshAudit).toEqual({ kind: 'failed', reason: 'Could not read … for …' });
+  });
+
+  it('an album Google refused to list was read for no pages, and is not compared', async () => {
+    const { second, outcome } = await twoReads((photos) => {
+      photos.inaccessibleAlbums.add('B');
+    });
+    expect(outcome).toEqual({ kind: 'completed' });
+    // As before (A 2 pages, B 1, D 1), without B's page.
+    expect(second).toMatchObject({ kind: 'compared', audit: { albums: { now: 3, compared: 2, pages: 3 } } });
+  });
+});
+
+describe('the quick-refresh check, given a full read that is missing a resume point it always has', () => {
+  /** The snapshot of one finished full read of [account]. */
+  async function fullRead() {
+    const store = newStore();
+    await scan(account(), store);
+    return store.snapshot((await store.latestRun('account-a'))!.id);
+  }
+
+  it('the whole check works on two complete reads', async () => {
+    expect(auditRefresh(await fullRead(), await fullRead()).library.pages).toBe(4);
+  });
+
+  it('fails without the library’s, saying so, rather than counting no pages', async () => {
+    const previous = await fullRead();
+    const current = await fullRead();
+    current.cursors = current.cursors.filter((c) => c.phase !== 'LIBRARY');
+    expect(() => auditRefresh(previous, current)).toThrow('A finished full read has no resume point for the library.');
+  });
+
+  it('fails without that of an album that was read, saying which', async () => {
+    const previous = await fullRead();
+    const current = await fullRead();
+    current.cursors = current.cursors.filter((c) => !(c.phase === 'ALBUM_MEMBERS' && c.scope === 'B'));
+    expect(() => auditRefresh(previous, current)).toThrow('Album B of a finished full read has no resume point.');
   });
 });

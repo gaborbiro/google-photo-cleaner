@@ -3,18 +3,13 @@
 // keys act on is scrolled into view, drawn or not. It scrolls with the frame around it (scrollFrames.tsx).
 
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { columnsFor, rowsFor, scrollToShow, visibleRows } from './gridRows';
+import { gridLayout, indicesBetween, itemsIn, pinnedHeightPx, rowOffsetPx, scrollToItem, topWithin, visibleRows } from './gridRows';
 import { frameOf, frameViewPx } from './scrollFrames';
-
-/** The space between tiles, as `.virtual-grid` in app.css lays them out (var(--space-4)). */
-export const GRID_GAP_PX = 16;
-/** The height of a tile's caption under its photo, as app.css draws it. */
-export const CAPTION_PX = 28;
 
 /** The pinned bars' height ([vars], set by usePinnedHeight), which a photo scrolled into view must clear. */
 function pinnedPx(vars: readonly string[]): number {
   const style = getComputedStyle(document.documentElement);
-  return vars.reduce((sum, name) => sum + (parseFloat(style.getPropertyValue(name)) || 0), 0);
+  return pinnedHeightPx(vars.map((name) => style.getPropertyValue(name)));
 }
 
 /** Pinned at the top of the grid's frame: the page's bar. */
@@ -40,9 +35,8 @@ export function VirtualGrid({ count, tilePx, focusIndex, focusPulse, active, ren
   const ref = gridRef ?? own;
   const [width, setWidth] = useState(0);
   const [rows, setRows] = useState({ first: 0, last: -1 });
-  const columns = columnsFor(width, tilePx, GRID_GAP_PX);
-  const rowPx = tilePx + CAPTION_PX + GRID_GAP_PX;
-  const rowCount = rowsFor(count, columns);
+  const grid = gridLayout(width, tilePx, count);
+  const { columns, rowPx, rows: rowCount } = grid;
 
   useEffect(() => {
     const el = ref.current;
@@ -67,7 +61,7 @@ export function VirtualGrid({ count, tilePx, focusIndex, focusPulse, active, ren
       const el = ref.current;
       if (!el) return;
       const box = frameOf(el);
-      const next = visibleRows(el.getBoundingClientRect().top - box.getBoundingClientRect().top, frameViewPx(box), rowPx, rowCount);
+      const next = visibleRows(topWithin(el.getBoundingClientRect().top, box.getBoundingClientRect().top), frameViewPx(box), rowPx, rowCount);
       setRows((was) => (was.first === next.first && was.last === next.last ? was : next));
     };
     const later = () => {
@@ -87,8 +81,7 @@ export function VirtualGrid({ count, tilePx, focusIndex, focusPulse, active, ren
     };
   }, [active, ref, rowPx, rowCount]);
 
-  const first = rows.first * columns;
-  const last = Math.min(count - 1, (rows.last + 1) * columns - 1);
+  const { first, last } = itemsIn(rows, grid);
   useEffect(() => {
     if (active) onRange(first, last);
   }, [active, first, last, onRange]);
@@ -100,18 +93,21 @@ export function VirtualGrid({ count, tilePx, focusIndex, focusPulse, active, ren
     if (pulseSeen.current === focusPulse) return;
     pulseSeen.current = focusPulse;
     const el = ref.current;
-    if (!active || !el || focusIndex === null || focusIndex >= count) return;
+    if (!active || !el || focusIndex === null) return;
     const frame = frameOf(el);
-    const rowTop = el.getBoundingClientRect().top - frame.getBoundingClientRect().top + Math.floor(focusIndex / columns) * rowPx;
-    const to = scrollToShow(rowTop, tilePx + CAPTION_PX, frame.scrollTop, frameViewPx(frame), pinnedPx(pinnedVars));
+    const to = scrollToItem(focusIndex, grid, {
+      gridTopPx: topWithin(el.getBoundingClientRect().top, frame.getBoundingClientRect().top),
+      scrollTopPx: frame.scrollTop,
+      viewPx: frameViewPx(frame),
+      pinnedPx: pinnedPx(pinnedVars),
+    });
     if (to !== null) frame.scrollTo({ top: to });
   }, [focusPulse]);
 
-  const indices = last < first ? [] : Array.from({ length: last - first + 1 }, (_, i) => first + i);
   return (
-    <div ref={ref} className="virtual-grid" style={{ height: Math.max(0, rowCount * rowPx - GRID_GAP_PX) }}>
-      <div className="virtual-grid-rows" style={{ top: rows.first * rowPx, gridTemplateColumns: `repeat(${columns}, var(--tile-px))` }}>
-        {indices.map((i) => renderTile(i))}
+    <div ref={ref} className="virtual-grid" style={{ height: grid.heightPx }}>
+      <div className="virtual-grid-rows" style={{ top: rowOffsetPx(rows.first, rowPx), gridTemplateColumns: `repeat(${columns}, var(--tile-px))` }}>
+        {indicesBetween(first, last).map((i) => renderTile(i))}
       </div>
     </div>
   );

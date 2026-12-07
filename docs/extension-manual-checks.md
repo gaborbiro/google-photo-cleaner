@@ -90,7 +90,10 @@ and copy the console (right-click the page → Inspect → Console).
    again, then step 2 carries on without redoing photos already analysed.
    With the photo list more than a day old, Duplicates still shows its groups with a banner: **F**
    and **S** work, **D** refuses until **Check for new photos** has run.
-8. Note the speed (photos per second) and how long the full library took.
+8. Note the speed (photos per second) and how long the full library took. Before a release, add a row to
+   [speed-log.md](speed-log.md) for your computer (photos/s over the last minute and the "Per photo (ms)"
+   line, at full speed, after 10 minutes or more). More than 10% slower than its last row: find out why
+   before releasing.
 9. Copy diagnostics (review tab, Settings, the card above the version): under **Recent runs** there is one
    entry for the library read (pages and time per listing) and one for the analysis (photos done,
    where the time went, detail, full speed, the graphics card). The times roughly match what you

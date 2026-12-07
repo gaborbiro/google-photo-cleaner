@@ -472,9 +472,13 @@ class AnalysisSession {
    */
   private prefetch(photo: LibraryPhoto): Promise<Previews | null> {
     const fetching = (async (): Promise<Previews | null> => {
-      const print = this.analysed.has(photo.mediaKey) ? null : await this.fetchImage(photo, PREVIEW_SIZE_PX);
+      // Both sizes at once: one after the other, a photo waited for two of Google's answers, and with a fast
+      // graphics card the previews fell behind (test/app/analysisSpeed.test.ts).
+      const [print, faces] = await Promise.all([
+        this.analysed.has(photo.mediaKey) ? null : this.fetchImage(photo, PREVIEW_SIZE_PX),
+        this.faced.has(photo.mediaKey) ? null : this.fetchImage(photo, FACE_INPUT),
+      ]);
       if (print === null && !this.analysed.has(photo.mediaKey)) return null;
-      const faces = this.faced.has(photo.mediaKey) ? null : await this.fetchImage(photo, FACE_INPUT);
       if (faces === null && !this.faced.has(photo.mediaKey)) return null;
       return { print, faces };
     })();

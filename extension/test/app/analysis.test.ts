@@ -282,13 +282,13 @@ describe('AI analysis', () => {
   it('after a laptop sleeps, expired preview links are read again once instead of pausing', async () => {
     const env = await setup(Array.from({ length: 60 }, (_, i) => fakeItem(i)));
     env.source.libraryPageSize = 100;
-    // The 25 previews after the speed check's (11 photos, each for its fingerprint and its faces) are refused (links
-    // expired while asleep); the page read again gives working ones.
+    // After the speed check's previews (11 photos, each for its fingerprint and its faces), the links expire (asleep):
+    // every preview is refused until the page is read again, which gives working ones.
     let previews = 0;
     let pages = 0;
     env.source.failure = (op) => {
       if (op === 'library') pages++;
-      return op === 'preview' && ++previews > 22 && previews <= 47 ? new SourceError('PREVIEW_UNAVAILABLE', 'HTTP 403 fetching preview', 403) : null;
+      return op === 'preview' && ++previews > 22 && pages < 3 ? new SourceError('PREVIEW_UNAVAILABLE', 'HTTP 403 fetching preview', 403) : null;
     };
     const clock = { now: 0 };
     const quiet = await analyse(env, new FakeEmbedder(clock, 100), clock);

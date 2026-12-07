@@ -9,6 +9,7 @@
     "package": "node build.mjs --usage --release && node scripts/package.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:cpu": "vitest run --config vitest.cpu.config.mjs",
     "full": "node scripts/full.mjs",
     "bench:faces": "node scripts/benchFaces.mjs"
   },

@@ -1,6 +1,6 @@
 // Everything that must pass before a change is done (`npm run full`), in the order that works:
 // 1. Gradle: build the shared Kotlin rules for the extension and run their tests, 2. the extension:
-//    typecheck, tests, build.
+//    typecheck, tests, what a photo costs the processor (test/cpu, on its own), build.
 // Stops at the first failure. The same command runs in CI (.github/workflows/build-and-package.yml).
 
 import { spawnSync } from 'node:child_process';
@@ -34,5 +34,6 @@ utimesSync(GENERATED, now, now);
 
 run('Extension: typecheck', 'npm', ['run', 'typecheck'], extension);
 run('Extension: tests', 'npm', ['test'], extension);
+run('Extension: what a photo costs the processor', 'npm', ['run', 'test:cpu'], extension);
 run('Extension: build', 'npm', ['run', 'build'], extension);
 console.log('\n✓ All checks passed');

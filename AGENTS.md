@@ -99,6 +99,11 @@ page's one thread, made it a third slower on a fast graphics card, and the one "
   fingerprint; `extension/test/app/analysis.test.ts` checks the two run side by side.
 - Every step of a photo's work is timed on its own and shows in the review tab's "Per photo (ms)" and in
   Copy diagnostics (`ai/speed.ts`, `shared/runStats.ts`): a new step adds its own entry.
+- Three checks, all needed: `extension/test/app/analysisSpeed.test.ts` runs the analysis in simulated time
+  with each step's real cost (a photo must take as long as its slowest step, not their sum: a new step gets
+  its cost there); `extension/test/cpu` measures what the processor-side steps really cost (`npm run
+  test:cpu`, in `npm run full`); `docs/speed-log.md` holds each release's real speed per computer, the only
+  check of the real AI model, which only a person with a graphics card can run.
 
 **The extension's database** (`extension/src/app/shared/db.ts`, version in `shared/constants.ts`):
 - Add stores in `upgrade()` only through `create(...)`, which only adds and is safe to run again.

@@ -22,7 +22,7 @@ Photo Cleaner sorts your library into kinds of photos that are rarely worth keep
 
 ![The Clutter tab listing categories such as My stuff and Documents and forms, with Meters and warning lights open to show its surest and least sure photos](docs/screenshots/clutter.png)
 
-![A category's review page with every trashable photo selected, and buttons to trash them or mark a photo as not belonging](docs/screenshots/clutter-category.png)
+![A category's review page: its photos in a grid, with buttons to trash photos or say one doesn't belong](docs/screenshots/clutter-category.png)
 
 ### Search in your own words
 
@@ -34,10 +34,21 @@ Search for descriptions such as "landscape photos", then refine the results with
 
 - **Find near-duplicates:** group bursts, retakes and similar shots, with recommendations based on resolution and quality.
 - **Clear clutter by category:** receipts, screenshots, meter readings, accidental shots and more, each reviewed from its least sure edge and restorable as a batch.
-- **Search and sweep:** find unwanted photos by description, refine the matches and review a selection before trashing it.
+- **Search and sweep:** find unwanted photos by description, refine the matches, mark the ones to go with Space and trash them together.
 - **Protect important photos:** favourites, photos in albums and archived photos are protected by default; each protection can be changed. Photos whose status is uncertain are never offered.
 - **Keep scans running in the background:** the toolbar popup, Google Photos panel and review tab share saved progress.
 - **Keep analysis local:** AI runs on the graphics card through WebGPU, with library data stored in the browser.
+
+## Stats for nerds
+
+In the review tab, right-click a photo and choose **Stats for nerds** to see what the AI stored for it:
+
+- the model, the number of dimensions and when the photo was analysed
+- the size of the preview that was analysed
+- its quality numbers: sharpness, brightness, and the share of very dark and very bright pixels
+- the full fingerprint (the embedding vector), ready to select and copy
+
+It reads only what is already saved on this computer, and nothing is sent anywhere. It works on photos in Duplicates and Search, their large view, and Search's "More like" and "Less like" examples; it doesn't open anything for photos on the Clutter tab yet. A photo without a saved fingerprint says so. Close it with ×, Esc or a click outside.
 
 ## Engineering highlights
 
@@ -97,7 +108,7 @@ Before a release, or after changing browser integrations, go through the [manual
 - Logs never contain tokens, photo keys, album titles or URLs.
 - Optional usage statistics go directly to Google Analytics only after you agree. They describe
   feature progress and fixed error categories, never photos, searches, albums or your Google account.
-  Reporting can be turned off in the popup, panel or review Scan page. Developer builds send nothing;
+  Reporting can be turned off in the popup, panel or the review tab's Settings. Developer builds send nothing;
   release configuration and reporting checks are in [usage events setup](docs/usage-events-setup.md).
 
 Read the [privacy policy](https://gaborbiro.github.io/google-photo-cleaner/privacy.html) for details. Contributors and coding agents should read [AGENTS.md](AGENTS.md) before making changes.

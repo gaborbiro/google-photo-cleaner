@@ -28,7 +28,7 @@ Beyond duplicates (kinds of clutter, failed shots, thinning events…): see
 |---|---|---|
 | Toolbar popup (click the extension icon) | The front door: says what to do next | No Photos tab → "Open Google Photos"; scanning → progress; groups ready → "Review 1,731 groups" (opens the review tab) |
 | Chrome's side panel beside photos.google.com | The control room for this Google account | Which account; the Scan card; "Open review" |
-| Review tab (own browser tab) | The workbench | Scan, Duplicates, Search & sweep, Settings (protection choices, usage question, diagnostics, erase) |
+| Review tab (own browser tab) | The workbench | Scan, Duplicates, Clutter, Search, Settings (protection choices, usage statistics, diagnostics, erase) |
 
 The work runs in a hidden background page (offscreen document), so closing the panel or a tab never
 stops a scan or a trash send; the three surfaces are windows onto the same saved state.
@@ -81,9 +81,17 @@ Scan button runs both in order.
 - Protection choices (favourites, albums, archive; all on by default; unknown status always kept),
   plain error messages with retries for hiccups, one shared "Google changed something" message
   with Copy diagnostics, the erase button (in Settings), and the Settings tab.
-- Published: Chrome Web Store (`store-v0.5.3`, 2026-10-29), privacy policy on GitHub Pages
-  (2026-10-30), branding-v1 icons, pricing decided (core free for good; optional paid extras maybe
+- Published: Chrome Web Store (first sent as `store-v0.5.3`, 2026-10-29; latest sent
+  `store-v0.6.14`, 2026-12-07), privacy policy on GitHub Pages (2026-10-30), branding-v1 icons,
+  pricing decided (core free for good; optional paid extras maybe
   later, via an outside payment service with a licence check).
+- Clutter tab (0.6.0, 2026-12-06; [categories-tab.md](categories-tab.md)): the library sorted into
+  categories, each with its own review page, "Doesn't belong", and Recently trashed with Restore.
+  Since then (2026-12-07): Google Photos' own screenshots are in the Screenshots tag; every page
+  opens with nothing selected, and Space marks photos for the trash.
+- Check for new photos (2026-12-07): within a week of the last full read it reads again only the
+  albums Google reports changed, and the analysis works from the scan's photo list instead of
+  reading the library a second time.
 
 ## Now: use it
 
@@ -114,8 +122,8 @@ packaged app: out of scope.
 
 - [ ] Decide how to show similarity in the review: the raw % is hard to read on its own (different
       meals score 86%)
-- [~] Kinds of clutter: developer page `dev-clutter.html`; for users, a Categories tab (designed 2026-12-04,
-      [categories-tab.md](categories-tab.md)). Next steps and later milestones in [cleanup-roadmap.md](cleanup-roadmap.md)
+- [x] Kinds of clutter: the Clutter tab ([categories-tab.md](categories-tab.md)), tuned on the developer
+      page `dev-clutter.html`. Next steps and later milestones in [cleanup-roadmap.md](cleanup-roadmap.md)
 - [ ] "Add to album…" for search results (a new album or an existing one). A write request, like
       trashing: one request at a time, every photo confirmed, failures shown; needs the user's
       explicit go-ahead as a new kind of write. Bonus: photos in an album are protected, so it is
@@ -208,6 +216,8 @@ Before each release: go through [extension-manual-checks.md](extension-manual-ch
   - [ ] Check that events kept before the answer land at their own times
   - [x] Update the store's data-use disclosure and listing with the analytics release
         ([chrome-web-store.md](chrome-web-store.md), Privacy practices; 2026-11-13, with 0.5.12)
+  - Failures already send a fixed category (Google changed something, rate limit, AI model,
+    storage…), and trash results say when a request failed or was uncertain. Still open, the detail:
   - [ ] Google changed something: where (scan: library / favourites / archive / album list /
         album contents; analysis: library / previews; account check; previews in review), kind,
         Google's request name, the fixed message (e.g. "Parser item count differs"), extension version
@@ -217,7 +227,7 @@ Before each release: go through [extension-manual-checks.md](extension-manual-ch
         errors (blocked upgrades, full disk)
   - [ ] The AI model failing to start (no WebGPU, no disk space), and speed check results (which
         computers are too slow)
-  - [ ] Trash requests that fail or don't take effect
+  - [x] Trash requests that fail or don't take effect
   - Never: photo keys, addresses, album titles, account or email, anything about the photos.
     A random install ID only. Reporting requires opt-in and can be turned off
 
@@ -237,9 +247,11 @@ Kept up to date as we go; reviewed in full before publishing more widely.
   (inside Chrome's profile folder, under scrambled folder names, e.g.
   `Default\Service Worker\CacheStorage\<hash>\` for the model). No server operated by us, no app
   account and no photo uploads. Optional usage events go directly to Google only after agreement.
-- Per photo: an embedding (768 numbers describing the content), quality measurements, when it was
-  taken, whether it's protected (favourite, in an album, archived), and the user's decisions.
-  Also album titles, the Google account, and the trash queue / undo history.
+- Per photo: an embedding (768 numbers describing the content), quality measurements, where faces
+  are (boxes and certainties, never who), when it was taken and uploaded, whether it's protected
+  (favourite, in an album, archived), whether Google Photos lists it as a screenshot, and the user's
+  decisions (including "Doesn't belong"). Also album titles, the Google account, and the trash queue
+  / undo history.
 - The AI model files (~0.3 GB).
 - No images (unless the optional thumbnail cache is ever added, see below).
 

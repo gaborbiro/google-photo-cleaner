@@ -116,7 +116,7 @@ changes it.
 **Summary** (from the manifest, max 132 characters):
 Clean up Google Photos: trash duplicates and clutter by category. Free, private on-device AI: your photos never leave your computer.
 
-**Description** (rewritten 2026-12-06 for the Clutter tab; paste it in with the next submission):
+**Description** (rewritten 2026-12-06 for the Clutter tab, keys updated 2026-12-07; paste it in with the next submission):
 
 > Photo Cleaner finds duplicates and clutter in large Google Photos libraries, and moves the photos you approve to Google Photos’ trash.
 >
@@ -137,12 +137,12 @@ Clean up Google Photos: trash duplicates and clutter by category. Free, private 
 >
 > Clutter
 > • Sorts your library into kinds of photos that are rarely worth keeping: receipts, screenshots, parking signs, barcodes, accidental shots and more. It also shows what else you have a lot of.
-> • Each category shows its best matches first and its least sure ones last, so you can check the edge before you trash. Untick a photo that doesn’t belong, and it stays out of that category.
-> • Trash a whole category in one go. Each batch can be restored from the Clutter tab while Google Photos keeps it in the trash.
+> • Each category shows its best matches first and its least sure ones last, so you can check the edge before you trash. Select a photo that doesn’t belong and press H, and it stays out of that category.
+> • Nothing is picked for you. Mark the photos to go with Space, or a whole category at once (A, then Space), and press D to trash them. Each batch can be restored from the Clutter tab while Google Photos keeps it in the trash.
 >
 > Search and sweep
 > • Describe what you want gone (“screenshots”, “receipts”, “blurry photos of the floor”) and Photo Cleaner finds matching photos across your analysed library.
-> • Refine with “more like these” and “less like these”, then trash the selection in one go.
+> • Refine with “more like these” and “less like these”, then mark photos with Space and press D to trash them in one go.
 >
 > Safe
 > • Favourites, archived photos and photos in albums are protected by default and never offered for the trash while their protection is enabled. Each protection can be switched off.
@@ -169,7 +169,7 @@ Clean up Google Photos: trash duplicates and clutter by category. Free, private 
 | Store icon, 128×128 | `icon-128.png` | |
 | Small promo tile, 440×280 | `store-thumbnail-440x280.png` | |
 | Screenshots, 1280×800 (1 to 5) | `extension/release/store-screenshot-1.png` (published 2026-10-18) | Not in git: `release/` is ignored, as it shows real photos. A Duplicates group (coffee and cake, no people), the browser bar cropped off, the account's email replaced with the contact address nomadworkz@gmail.com, sides filled with the page's background. To redo when the app is finished; more ideas: the Clutter tab's list or a category's page (it is in the name now), a Search with results, the panel in Google Photos during a scan, the popup. Screenshots go public: no people, no place names, no email |
-| Clutter screenshots, 1280×800 | `extension/release/store-screenshot-3-clutter.png`, `store-screenshot-4-clutter-category.png` (made 2026-12-06) | Not in git either. 3: the Clutter list from the tab row, "Meters and warning lights" open (Surest and Least sure rows); two captures joined and narrowed as a smaller window would show it. 4: that category's review page, eight columns, tab row to the second row of photos. Both start at the tab row, like 1 and 2, so the email is left out. Meter serials, barcodes and a chat message are blurred. Copies in git: `docs/screenshots/clutter.png`, `clutter-category.png` (shown in the README) |
+| Clutter screenshots, 1280×800 | `extension/release/store-screenshot-3-clutter.png`, `store-screenshot-4-clutter-category.png` (made 2026-12-06) | Not in git either. 3: the Clutter list from the tab row, "Meters and warning lights" open (Surest and Least sure rows); two captures joined and narrowed as a smaller window would show it. 4: that category's review page, eight columns, tab row to the second row of photos. Both start at the tab row, like 1 and 2, so the email is left out. Meter serials, barcodes and a chat message are blurred. Copies in git: `docs/screenshots/clutter.png`, `clutter-category.png` (shown in the README). **To retake**: 4 shows every photo pre-selected, which pages no longer do; both show buttons that have changed since |
 | Marquee, 1400×560 | (optional) | Only used if the store features the extension |
 
 **Additional fields:** Homepage URL: https://github.com/gaborbiro/google-photo-cleaner ·
@@ -239,8 +239,10 @@ in the roadmap).
 > graphics card (WebGPU). "Open in tab" opens the review tab: Duplicates, Clutter (photos sorted into
 > categories) and Search.
 >
-> Approved photos go to Google Photos' trash, where they stay for 30 days. Undo (Z) in Duplicates and
-> Search brings them back; in Clutter, each trashed batch has its own Restore (in "Recently trashed").
+> Approved photos go to Google Photos' trash, where they stay for 30 days. In Clutter and Search, select
+> photos, press Space to mark them, then D. Undo (Z) in Duplicates and Search brings them back; in
+> Clutter, each trashed batch has its own Restore, behind the history icon at the top right ("Recently
+> trashed").
 > Looking through the groups, the categories and the search results changes nothing in the library.
 >
 > The bundled Transformers.js library contains a fallback address on cdn.jsdelivr.net for ONNX Runtime.

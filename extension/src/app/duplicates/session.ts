@@ -10,8 +10,8 @@ import { IndexedDbPreferences } from '../shared/preferences';
 import { browserSizeMemory } from '../shared/photoSize';
 import { previewDataUrl } from '../shared/previews';
 import { GoogleTrash, type RunPageOp } from './googleTrash';
-import type { LoadedQueue, ReviewDeps } from './reviewModel';
-import { IndexedDbReviewStore } from './reviewStore';
+import type { LoadedQueue, ReviewDeps, TrashQueueProblems } from './reviewModel';
+import { IndexedDbReviewStore, type TrashJob } from './reviewStore';
 import { groupingSettings, reviewQueue, type AnalysedPhoto, type ReviewQueue } from './rules';
 import { processTrashQueue, readTrashQueueStatus, type TrashQueueDeps, type TrashQueueStatus } from './trash';
 
@@ -136,4 +136,19 @@ export function trashQueuePass(account: string, stores: DuplicatesStores = share
 /** The queue's saved counts and any scan reason it is waiting, without running it. */
 export function trashQueueStatus(account: string, stores: DuplicatesStores = sharedStores(), now: () => number = Date.now): Promise<TrashQueueStatus> {
   return readTrashQueueStatus(trashQueueDeps(account, stores, now));
+}
+
+/** What went wrong in [account]'s trash queue, from its saved jobs: a stop, failed sends, restores that keep failing. */
+export async function trashQueueProblems(account: string, stores: DuplicatesStores = sharedStores()): Promise<TrashQueueProblems> {
+  const latestError = (jobs: TrashJob[]) => jobs.reduce<TrashJob | null>((latest, job) => (latest === null || job.updatedAtMs >= latest.updatedAtMs ? job : latest), null)?.lastError ?? null;
+  const failed = await stores.review.jobs(account, ['FAILED']);
+  // A restore that failed stays requested, with its error, and is tried again.
+  const restoreFailing = (await stores.review.jobs(account, ['RESTORE_REQUESTED'])).filter((job) => job.lastError !== null && !job.stoppedReason);
+  return {
+    stopped: (await stores.review.stoppedTrashReason(account)) !== null,
+    failed: failed.length,
+    failedReason: latestError(failed),
+    restoreFailing: restoreFailing.length,
+    restoreReason: latestError(restoreFailing),
+  };
 }

@@ -5,6 +5,7 @@
 
 import { MODEL_DOWNLOAD_BYTES } from '../ai/model';
 import { SCAN_MAX_AGE_MS, type ReportView } from '../scan/report';
+import { diagnosticsText } from './diagnostics';
 import { feedbackView, type FeedbackView } from './feedback';
 import { count, n } from './format';
 import { googleProblemLine } from './googleProblems';
@@ -12,6 +13,8 @@ import { NOT_RESPONDING_TEXT, notResponding, type AnalysisJob, type Job, type Jo
 import type { AccountAnswer, ReviewTab } from './messages';
 import type { ReviewSummary } from '../duplicates/reviewStore';
 import type { ProtectionChoices } from './preferences';
+import type { ProblemEntry, RunEntry } from './problemLog';
+import type { UsageAnswer } from './usage';
 
 /**
  * How an account is named on screen: its email when a Photos tab is signed in to it right
@@ -361,11 +364,115 @@ export function copyReportText(report: ReportView, step: ScanStepView, version: 
   return [report.copyText, versionLine(version), ...step.supportLines].join('\n');
 }
 
+/** A step's protection report, shown once the step knows what is protected and the report is worked out. */
+export interface StepReportView {
+  report: ReportView;
+  /** "Detail 140", beside the scan times. */
+  detailText: string | null;
+  versionText: string;
+  supportLines: string[];
+  /** What Copy report copies. */
+  copyText: string;
+}
+
+export interface ScanCardStepView extends ScanStepView {
+  /** The step under way: marked as the current one for screen readers. */
+  current: boolean;
+  /** Offers Copy diagnostics (see [offersDiagnostics]). */
+  diagnosticsOffered: boolean;
+  /** Its protection report (summary, warning, folded details); null while there is none to show. */
+  report: StepReportView | null;
+}
+
+export interface ScanCardView extends Omit<ScanView, 'steps'> {
+  steps: [ScanCardStepView, ScanCardStepView];
+  /** The title's button; not shown when a step's warning carries the same action. */
+  actionShown: boolean;
+  /** Highlighted, except for Pause. */
+  actionPrimary: boolean;
+}
+
+/** The Scan card, as drawn in the popup, the panel and the review tab, with the protection report of [version]. */
+export function scanCardView(scan: ScanJob | null, analysis: AnalysisJob | null, report: ReportView | null | undefined, nowMs: number, surface: ScanSurface, version: string): ScanCardView {
+  const view = scanView(scan, analysis, nowMs, surface);
+  const card = (step: ScanStepView): ScanCardStepView => ({
+    ...step,
+    current: step.state === 'running',
+    diagnosticsOffered: offersDiagnostics(step, report),
+    report: step.protectionKnown && report
+      ? { report, detailText: step.detailText, versionText: versionLine(version), supportLines: step.supportLines, copyText: copyReportText(report, step, version) }
+      : null,
+  });
+  return {
+    ...view,
+    steps: [card(view.steps[0]), card(view.steps[1])],
+    actionShown: !view.steps.some((step) => step.noticeAction !== null),
+    actionPrimary: view.action !== 'pause',
+  };
+}
+
+/** A copy button's text: its own label, then "Copied" once it has copied. */
+export function copyButtonText(copied: boolean, label: string): string {
+  return copied ? 'Copied' : label;
+}
+
+/**
+ * What Copy diagnostics copies, once the problem log and the usage statistics answer have loaded
+ * (null until then, when the button can't be pressed yet).
+ */
+export function diagnosticsCopyText(input: {
+  log: { problems: ProblemEntry[]; runs: RunEntry[] } | undefined;
+  usageAnswer: UsageAnswer | null | undefined;
+  usageConfig: unknown;
+  version: string;
+  nowMs: number;
+  scan: ScanJob | null;
+  analysis: AnalysisJob | null;
+  report: ReportView | null;
+}): string | null {
+  const { log, usageAnswer, usageConfig, version, nowMs, scan, analysis, report } = input;
+  if (log === undefined || usageAnswer === undefined) return null;
+  return diagnosticsText({ version, nowMs, scan, analysis, problems: log.problems, runs: log.runs, report, usageAnswer, usageConfigured: usageConfig !== null });
+}
+
+/** One of Settings' protection checkboxes: which choice, its words, and whether it is ticked. */
+export interface ProtectionBox {
+  key: keyof ProtectionChoices;
+  label: string;
+  checked: boolean;
+}
+
+const PROTECTION_BOX_LABELS: { key: keyof ProtectionChoices; label: string }[] = [
+  { key: 'favourites', label: 'favourites' },
+  { key: 'albums', label: 'in an album' },
+  { key: 'archived', label: 'archived' },
+];
+
+/** Settings' "Never trash photos that are" boxes. */
+export function protectionBoxes(choices: ProtectionChoices): ProtectionBox[] {
+  return PROTECTION_BOX_LABELS.map(({ key, label }) => ({ key, label, checked: choices[key] }));
+}
+
+/** [choices] with one box ticked or unticked. */
+export function withProtectionChoice(choices: ProtectionChoices, key: keyof ProtectionChoices, checked: boolean): ProtectionChoices {
+  return { ...choices, [key]: checked };
+}
+
 // --- the review tab's page ---
 
 /** The account the review tab shows: the one in its address (a link from another account's row), else the one signed in. */
 export function reviewAccount(requested: string | null, signedIn: { fingerprint: string } | null): string | null {
   return requested ?? signedIn?.fingerprint ?? null;
+}
+
+/** The review tab was opened again after an erase (its address says "erased"): it starts from nothing and says so. */
+export function erasedAddress(search: string): boolean {
+  return new URLSearchParams(search).has('erased');
+}
+
+/** The account the review tab's address asks for ("?account=…"); none after an erase, which leaves no account. */
+export function addressAccount(search: string): string | null {
+  return erasedAddress(search) ? null : new URLSearchParams(search).get('account');
 }
 
 export interface OtherAccountRow {
@@ -384,6 +491,10 @@ export interface ReviewPageView {
   feedback: FeedbackView;
   /** The tabs' labels. The Scan tab's carries its status: "Scan (done)". */
   tabLabels: Record<ReviewTab, string>;
+  /** The browser tab's title, with the Scan's progress: "42% · Scanning · Photo Cleaner" (see [documentTitle]). */
+  documentTitle: string;
+  /** While the Scan runs, the browser tab's icon turns, so it shows from any tab. */
+  tabIconSpinning: boolean;
   /**
    * Which photos are never trashed, on every work tab, since the choices themselves are in Settings:
    * "Never trashed: favourites and archived photos." Null with no account or while the choices load.
@@ -460,6 +571,8 @@ export function reviewPageView(input: {
     versionLabel: versionLabel(version, localBuild),
     feedback: feedbackView(version),
     tabLabels: { scan: shown ? scanTabTitle(shown) : 'Scan', duplicates: 'Duplicates', categories: 'Clutter', search: 'Search', settings: 'Settings' },
+    documentTitle: shown ? documentTitle(shown) : 'Photo Cleaner',
+    tabIconSpinning: shown?.tabStatus === 'scanning',
     protectionText: selected === null || choices === undefined ? null : protectionText(choices),
     otherAccounts: jobs
       .filter((j): j is ScanJob => j.kind === 'library-scan' && j.account !== selected)

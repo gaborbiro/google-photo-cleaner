@@ -1,11 +1,11 @@
 // The account's Scan: two visible steps, one action, and each step's own results and settings.
 
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import type { AppRequest } from '../shared/messages';
 import { scanButton, setAnalysisFullSpeed } from '../shared/actions';
 import { ALIVE_EVERY_MS, type AnalysisJob, type ScanJob } from '../shared/job';
-import { diagnosticsText } from '../shared/diagnostics';
-import { copyReportText, offersDiagnostics, scanView, versionLine, type ScanAction, type ScanSurface } from '../shared/jobView';
+import { EraseModel } from '../shared/eraseModel';
+import { copyButtonText, diagnosticsCopyText, protectionBoxes, scanCardView, withProtectionChoice, type ScanAction, type ScanSurface, type StepReportView } from '../shared/jobView';
 import type { ReportView } from '../scan/report';
 import type { ProtectionChoices } from '../shared/preferences';
 import { USAGE_CONFIG } from '../shared/usage';
@@ -14,22 +14,20 @@ import { extensionVersion, logFailure, openPhotos, send, setProtectionChoices, s
 
 /** One Scan in two stages: reading the photo list, then analysing the new photos. */
 export function ScanCard({ account, scan, analysis, report, surface }: { account: string; scan: ScanJob | null; analysis: AnalysisJob | null; report: ReportView | null | undefined; surface: ScanSurface }) {
-  const view = scanView(scan, analysis, useClock(ALIVE_EVERY_MS), surface);
+  const view = scanCardView(scan, analysis, report, useClock(ALIVE_EVERY_MS), surface, extensionVersion());
   const act = (action: ScanAction, target: typeof view.target, actionLabel: string) => {
     if (action === 'open-photos') void openPhotos();
     else void scanButton({ action, target }, store, send, account, Date.now()).catch(logFailure(actionLabel));
   };
-  const noticeHasAction = view.steps.some((step) => step.noticeAction !== null);
-  const version = extensionVersion();
   return (
     <section className="card scan-card" aria-live="polite">
       <div className="scan-title">
         <h2>{view.tone && <span className={`dot tone-${view.tone}`} aria-hidden="true" />}{view.title}</h2>
-        {!noticeHasAction && <button className={view.action === 'pause' ? '' : 'primary'} onClick={() => act(view.action, view.target, view.actionLabel)}>{view.actionLabel}</button>}
+        {view.actionShown && <button className={view.actionPrimary ? 'primary' : ''} onClick={() => act(view.action, view.target, view.actionLabel)}>{view.actionLabel}</button>}
       </div>
       <ol className="scan-steps" aria-label="Scan steps">
         {view.steps.map((step) => (
-          <li key={step.number} className={`scan-step is-${step.state}`} aria-current={step.state === 'running' ? 'step' : undefined}>
+          <li key={step.number} className={`scan-step is-${step.state}`} aria-current={step.current ? 'step' : undefined}>
             <div className="step-heading">
               <span className="step-number" aria-hidden="true">{step.number}</span>
               <h3>{step.title}</h3>
@@ -49,7 +47,7 @@ export function ScanCard({ account, scan, analysis, report, surface }: { account
                 </div>
               )}
               {step.problemLines.map((line) => <p key={line} className="mono muted support-line">{line}</p>)}
-              {offersDiagnostics(step, report) && <Diagnostics scan={scan} analysis={analysis} report={report ?? null} />}
+              {step.diagnosticsOffered && <Diagnostics scan={scan} analysis={analysis} report={report ?? null} />}
               {step.timesText && <p className="muted mono">{step.timesText}</p>}
               {step.fullSpeed !== null && (
                 <label className="setting">
@@ -58,9 +56,9 @@ export function ScanCard({ account, scan, analysis, report, surface }: { account
                 </label>
               )}
               {/* Protection warnings stay outside the folded report. */}
-              {step.protectionKnown && report && <p>{report.summary}</p>}
-              {step.protectionKnown && report?.warningText && <p className="warn">{report.warningText}</p>}
-              {step.protectionKnown && report && <ProtectionDetails report={report} detailText={step.detailText} versionText={versionLine(version)} supportLines={step.supportLines} copyText={copyReportText(report, step, version)} />}
+              {step.report && <p>{step.report.report.summary}</p>}
+              {step.report?.report.warningText && <p className="warn">{step.report.report.warningText}</p>}
+              {step.report && <ProtectionDetails details={step.report} />}
             </div>
           </li>
         ))}
@@ -70,7 +68,7 @@ export function ScanCard({ account, scan, analysis, report, surface }: { account
 }
 
 /** Folded away by default: when the scan ran and how many photos are protected, eligible or unknown. */
-function ProtectionDetails({ report, detailText, versionText, supportLines, copyText }: { report: ReportView; detailText: string | null; versionText: string; supportLines: string[]; copyText: string }) {
+function ProtectionDetails({ details: { report, detailText, versionText, supportLines, copyText } }: { details: StepReportView }) {
   const [copied, setCopied] = useState(false);
   const copy = () => void navigator.clipboard.writeText(copyText).then(() => setCopied(true), logFailure('copying the report'));
   return (
@@ -99,7 +97,7 @@ function ProtectionDetails({ report, detailText, versionText, supportLines, copy
             </table>
           ))}
         </div>
-        <div className="report-actions"><button className="small" onClick={copy} title="Counts only, no album names">{copied ? 'Copied' : 'Copy report'}</button></div>
+        <div className="report-actions"><button className="small" onClick={copy} title="Counts only, no album names">{copyButtonText(copied, 'Copy report')}</button></div>
       </div>
     </details>
   );
@@ -114,15 +112,13 @@ function Diagnostics({ scan, analysis, report }: { scan: ScanJob | null; analysi
   const usageAnswer = useUsageAnswer();
   const [copied, setCopied] = useState(false);
   const [unfolded, setUnfolded] = useState(false);
-  const text = log === undefined || usageAnswer === undefined ? null : diagnosticsText({
-    version: extensionVersion(), nowMs: Date.now(), scan, analysis, problems: log.problems, runs: log.runs, report, usageAnswer, usageConfigured: USAGE_CONFIG !== null,
-  });
+  const text = diagnosticsCopyText({ log, usageAnswer, usageConfig: USAGE_CONFIG, version: extensionVersion(), nowMs: Date.now(), scan, analysis, report });
   const copy = () => {
     if (text !== null) void navigator.clipboard.writeText(text).then(() => setCopied(true), logFailure('copying the diagnostics'));
   };
   return (
     <div className="diagnostics">
-      <button className="small" disabled={text === null} onClick={copy} title="For a problem report: no photos, album names or account details">{copied ? 'Copied' : 'Copy diagnostics'}</button>
+      <button className="small" disabled={text === null} onClick={copy} title="For a problem report: no photos, album names or account details">{copyButtonText(copied, 'Copy diagnostics')}</button>
       {text !== null && (
         <details onToggle={(e) => setUnfolded(e.currentTarget.open)}>
           <summary>What it copies</summary>
@@ -148,18 +144,15 @@ export function DiagnosticsCard({ scan, analysis, report }: { scan: ScanJob | nu
  * named on every work tab by [ProtectionLine]: it decides what Duplicates and Search may offer for the trash.
  */
 export function ProtectionCard({ account, choices }: { account: string; choices: ProtectionChoices }) {
-  const box = (key: keyof ProtectionChoices, label: string) => (
-    <label>
-      <input type="checkbox" checked={choices[key]} onChange={(e) => void setProtectionChoices(account, { ...choices, [key]: e.target.checked }).catch(logFailure('saving the protection choices'))} />{label}
-    </label>
-  );
   return (
     <section className="card protection-card">
       <h2>Never trash photos that are</h2>
       <div className="row protection-boxes">
-        {box('favourites', 'favourites')}
-        {box('albums', 'in an album')}
-        {box('archived', 'archived')}
+        {protectionBoxes(choices).map((box) => (
+          <label key={box.key}>
+            <input type="checkbox" checked={box.checked} onChange={(e) => void setProtectionChoices(account, withProtectionChoice(choices, box.key, e.target.checked)).catch(logFailure('saving the protection choices'))} />{box.label}
+          </label>
+        ))}
       </div>
       <p className="muted">
         Photos of unknown status, whose details the scan couldn't read, are always kept. Trashing a photo also removes it from every album it's in.
@@ -184,31 +177,23 @@ export function ProtectionLine({ text, openSettings }: { text: string | null; op
  * Photo Cleaner page reloads empty.
  */
 export function EraseCard() {
-  const [step, setStep] = useState<'button' | 'confirm' | 'erasing'>('button');
-  const [problem, setProblem] = useState<string | null>(null);
-  const erase = async () => {
-    setStep('erasing');
-    setProblem(null);
-    const answer = (await send({ kind: 'app-erase-all' } satisfies AppRequest)) as { ok?: true; error?: string } | undefined;
-    if (!answer?.ok) {
-      setProblem(answer?.error ?? 'The data could not be erased.');
-      setStep('confirm');
-    }
-  };
+  const [model] = useState(() => new EraseModel({ erase: () => send({ kind: 'app-erase-all' } satisfies AppRequest) }));
+  const view = useSyncExternalStore(model.subscribe, model.getView);
   return (
     <section className="card utility erase-card">
-      {step === 'button' ? (
-        <div><button onClick={() => setStep('confirm')}>Erase Photo Cleaner's data from this computer</button></div>
+      {view.step === 'button' ? (
+        <div><button onClick={() => model.ask()}>Erase Photo Cleaner's data from this computer</button></div>
       ) : (
         <>
           <p className="confirm-text">
             Removes the library scan, the AI fingerprints and your review progress (which groups you've already gone through), as uninstalling would.{' '}
             <strong>Your photos in Google Photos are not touched</strong>: photos you already trashed stay in Google Photos' trash (kept there for {TRASH_DAYS} days), and Photo Cleaner can no longer undo them.
           </p>
-          {problem && <div className="warn">{problem}</div>}
+          {view.problemText && <div className="warn" role="alert">{view.problemText}</div>}
+          {view.doneText && <div role="status">{view.doneText}</div>}
           <div className="row erase-buttons">
-            <button className="danger" disabled={step === 'erasing'} onClick={() => void erase()}>{step === 'erasing' ? 'Erasing…' : 'Confirm to erase'}</button>
-            <button disabled={step === 'erasing'} onClick={() => setStep('button')}>Cancel</button>
+            <button className="danger" disabled={view.busy} onClick={() => void model.confirm()}>{view.confirmLabel}</button>
+            <button disabled={view.busy} onClick={() => model.cancel()}>Cancel</button>
           </div>
         </>
       )}

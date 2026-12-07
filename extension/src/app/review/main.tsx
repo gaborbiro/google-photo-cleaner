@@ -5,10 +5,11 @@
 // what applies to all of them: the protection choices, usage statistics, diagnostics, the version
 // and erasing.
 
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
-import { documentTitle, reviewAccount, reviewPageView, scanView } from '../shared/jobView';
-import { isShowEmbeddingStats, REVIEW_TABS, WORK_TABS, requestedReviewTab, type ReviewTab } from '../shared/messages';
+import { addressAccount, erasedAddress, reviewAccount, reviewPageView } from '../shared/jobView';
+import { isShowEmbeddingStats, WORK_TABS, type ReviewTab } from '../shared/messages';
+import { browserTabMemory, ReviewTabs } from '../shared/reviewTabs';
 import { LOCAL_BUILD } from '../shared/version';
 import { extensionVersion, openPhotos, useAccount, useAllJobs, useAnalysisJob, useProtectionChoices, useReport, useScanJob, useSpinningTabIcon, useStartOverWhenErased } from '../ui/hooks';
 import { ProtectionLine, ScanCard, StorageProblem } from '../ui/JobCard';
@@ -30,35 +31,13 @@ import { EmbeddingStats, embeddingStatsDeps } from './embeddingStats';
 import { EmbeddingStatsDialog } from './EmbeddingStatsDialog';
 
 type Tab = ReviewTab;
-const TABS = REVIEW_TABS;
-const TAB_KEY = 'photo-cleaner.review-tab';
-
-/** The tab last open in this browser; Scan the first time (or when storage is unavailable). */
-function rememberedTab(): Tab {
-  try {
-    const saved = localStorage.getItem(TAB_KEY);
-    return TABS.find((t) => t === saved) ?? 'scan';
-  } catch (error) {
-    console.warn('Photo Cleaner: could not read which tab was open last', error);
-    return 'scan';
-  }
-}
-
-function remember(tab: Tab): void {
-  try {
-    localStorage.setItem(TAB_KEY, tab);
-  } catch (error) {
-    // Only a convenience: the tab simply isn't remembered.
-    console.warn('Photo Cleaner: could not remember the open tab', error);
-  }
-}
 
 /** After an erase: the page starts again from nothing and says what happened. */
 function afterErase(): void {
   location.replace(`${location.pathname}?erased=1`);
 }
 
-const ERASED = new URLSearchParams(location.search).has('erased');
+const ERASED = erasedAddress(location.search);
 
 /** The Settings tab's gear (Tabler's "settings" icon, MIT). */
 function GearIcon() {
@@ -75,46 +54,37 @@ function Review() {
   const { answer } = useAccount();
   const jobs = useAllJobs();
   const signedIn = answer?.account ?? null;
-  const selected = reviewAccount(ERASED ? null : new URLSearchParams(location.search).get('account'), signedIn);
+  const selected = reviewAccount(addressAccount(location.search), signedIn);
   const job = useScanJob(selected);
   const choices = useProtectionChoices(selected);
   const report = useReport(selected, job, choices);
   const analysis = useAnalysisJob(selected);
   const page = reviewPageView({ selected, signedIn, jobs, scan: job, analysis, choices, nowMs: Date.now(), version: extensionVersion(), localBuild: LOCAL_BUILD });
-  const [tab, setTab] = useState<Tab>(() => requestedReviewTab(location.hash) ?? rememberedTab());
+  // Which tab is open and which were opened (each stays alive while hidden), as the model keeps them.
+  const tabModel = useMemo(() => new ReviewTabs(browserTabMemory(), location.hash), []);
+  const { tab, opened } = useSyncExternalStore(tabModel.subscribe, tabModel.getView);
+  const open = (next: Tab) => tabModel.open(next);
   useUsageSurface(tab, 'review');
-  // A tab, once opened, stays alive while hidden: its groups, selections and place are kept.
-  const [opened, setOpened] = useState<ReadonlySet<Tab>>(() => new Set([tab]));
   // Each tab scrolls in a frame of its own, kept as left; the page scrolls only to hide the header (scrollFrames.tsx).
   const header = useRef<HTMLElement>(null);
   useOneScroll(header);
-  const open = (next: Tab) => {
-    if (next === tab) return;
-    setTab(next);
-    setOpened((o) => new Set(o).add(next));
-    remember(next);
-  };
   // The popup and the panel ask for a tab in the address ("#duplicates"), as this page opens or while it
-  // is open. The request is then taken out of the address, so asking for the same tab again works.
+  // is open. The request is then taken out of the address, so asking for the same tab again works. Listened
+  // to once: the open tab is read from the model, not from this render.
   useEffect(() => {
     const follow = () => {
-      const asked = requestedReviewTab(location.hash);
-      if (asked === null) return;
-      history.replaceState(null, '', `${location.pathname}${location.search}`);
-      remember(asked);
-      open(asked);
+      if (tabModel.followAddress(location.hash)) history.replaceState(null, '', `${location.pathname}${location.search}`);
     };
     follow();
     window.addEventListener('hashchange', follow);
     return () => window.removeEventListener('hashchange', follow);
-  });
+  }, [tabModel]);
   // The Scan tab shows its status: "Scan (done)"; the browser tab its progress.
-  const scan = selected !== null && job !== undefined && analysis !== undefined ? scanView(job, analysis, Date.now(), 'tab') : null;
-  const pageTitle = scan ? documentTitle(scan) : 'Photo Cleaner';
+  const { documentTitle } = page;
   useEffect(() => {
-    document.title = pageTitle;
-  }, [pageTitle]);
-  useSpinningTabIcon(scan?.tabStatus === 'scanning');
+    document.title = documentTitle;
+  }, [documentTitle]);
+  useSpinningTabIcon(page.tabIconSpinning);
   const { refreshKey } = page;
   // The workbenches, once per account; both show decisions handled by the background trash queue.
   const duplicates = useMemo(() => (selected === null ? null : new DuplicatesReview(reviewDeps(selected))), [selected]);
@@ -222,7 +192,7 @@ function Review() {
       </nav>
       {opened.has('settings') && (
         <Settings
-          account={selected} choices={choices} scan={selected === null ? null : job} analysis={selected === null ? null : analysis} report={report}
+          account={selected} choices={choices} scan={job} analysis={analysis} report={report}
           feedback={page.feedback} versionLabel={page.versionLabel} active={tab === 'settings'}
         />
       )}

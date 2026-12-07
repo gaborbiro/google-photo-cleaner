@@ -2,7 +2,7 @@
 // viewer) lives here, and view() works out every text and colour the screen shows.
 
 import { count, n } from '../shared/format';
-import { previewProblem, previewProblemText } from '../shared/googleProblems';
+import { INCOMPATIBLE_TEXT, previewProblem, previewProblemText } from '../shared/googleProblems';
 import { PhotoSize, type SizeMemory, type SizeStep } from '../shared/photoSize';
 import { ViewRotations } from '../shared/viewRotation';
 import { markStateOf, type MarkState } from '../shared/gridSelection';
@@ -121,6 +121,11 @@ export interface DuplicatesView {
   problemText: string | null;
   queueText: string | null;
   queueWaitingText: string | null;
+  /**
+   * What went wrong in the trash queue: it stopped (Google answered in a way Photo Cleaner can't use), photos
+   * could not be moved to the trash or back, or the queue could not be read. Empty when all is well.
+   */
+  queueProblemLines: string[];
   /** How large the photos are shown, and whether − and + can change it. */
   tilePx: number;
   canShrink: boolean;
@@ -136,6 +141,37 @@ const BLOCKED_TEXT: Record<NonNullable<LoadedQueue['blocked']>, string> = {
 };
 const SCAN_OUT_OF_DATE_TEXT = 'The library scan is more than a day old. You can review the groups, but to trash photos, check for new photos on the Scan tab first: it re-reads the list of your photos (about 2–3 minutes) and only looks at new ones.';
 const SCAN_OUT_OF_DATE_APPROVE = 'Nothing was moved to the trash: the library scan is more than a day old. Check for new photos on the Scan tab, then try again.';
+
+/** What the trash queue's saved jobs say went wrong (read by trashQueueProblems in session.ts). */
+export interface TrashQueueProblems {
+  /** Google answered in a way Photo Cleaner can't use, and the queue stopped (see StopTrashQueue). */
+  stopped: boolean;
+  /** Photos that could not be moved to the trash, and the latest one's reason. */
+  failed: number;
+  failedReason: string | null;
+  /** Photos whose restore (after an undo) failed and is being tried again, and the latest one's reason. */
+  restoreFailing: number;
+  restoreReason: string | null;
+}
+
+export const NO_QUEUE_PROBLEMS: TrashQueueProblems = { stopped: false, failed: 0, failedReason: null, restoreFailing: 0, restoreReason: null };
+
+export const QUEUE_STOPPED_TEXT = `Photos waiting for the trash were not moved. ${INCOMPATIBLE_TEXT}`;
+export const QUEUE_UNREADABLE_TEXT = "The trash queue could not be read, so what it is doing isn't shown. Reload this tab to try again.";
+
+/** "(Google Photos accepted the request, but the photo is not in its trash)", without a doubled full stop. */
+const reasonOf = (reason: string | null) => (reason === null ? '' : ` (${reason.replace(/\.$/, '')})`);
+
+function queueProblemLines(problems: TrashQueueProblems, unreadable: boolean): string[] {
+  return [
+    ...(unreadable ? [QUEUE_UNREADABLE_TEXT] : []),
+    ...(problems.stopped ? [QUEUE_STOPPED_TEXT] : []),
+    ...(problems.failed > 0 ? [`${count(problems.failed, 'photo', 'photos')} could not be moved to the trash${reasonOf(problems.failedReason)}.`] : []),
+    ...(problems.restoreFailing > 0
+      ? [`${count(problems.restoreFailing, 'photo', 'photos')} could not be restored from the trash yet; trying again${reasonOf(problems.restoreReason)}.`]
+      : []),
+  ];
+}
 
 const PROTECTION_WORDS = { FAVOURITE: 'favourite', IN_ALBUM: 'in an album', ARCHIVED: 'archived' } as const;
 const PROTECTION_PHRASES = { FAVOURITE: 'a favourite', IN_ALBUM: 'in an album', ARCHIVED: 'archived' } as const;
@@ -198,6 +234,8 @@ export class DuplicatesReview {
   private notice: Notice | null = null;
   private sequence = 0;
   private queue: TrashQueueStatus | null = null;
+  private queueProblems: TrashQueueProblems = NO_QUEUE_PROBLEMS;
+  private queueUnreadable = false;
   private readonly selections = new Map<string, Set<string>>();
   /** Each photo's preview, with the size it was fetched at (a larger photo size fetches a sharper one). */
   private readonly previews = new Map<string, { url: string; px: number }>();
@@ -329,8 +367,17 @@ export class DuplicatesReview {
     this.deps.groupsLeft(this.pending.length).catch((error: unknown) => console.warn('Photo Cleaner: could not save how many groups are left', error));
   }
 
-  setQueueStatus(status: TrashQueueStatus): void {
+  /** The trash queue's saved state, read again whenever it changes (useTrashQueueStatus), and what went wrong in it. */
+  setQueueStatus(status: TrashQueueStatus, problems: TrashQueueProblems = NO_QUEUE_PROBLEMS): void {
     this.queue = status;
+    this.queueProblems = problems;
+    this.queueUnreadable = false;
+    this.publish();
+  }
+
+  /** The trash queue's state could not be read: its last known counts stay, and the screen says so. */
+  queueStatusFailed(): void {
+    this.queueUnreadable = true;
     this.publish();
   }
 
@@ -754,7 +801,9 @@ export class DuplicatesReview {
       emptyText: loaded && this.blocked === null && group === null ? 'No groups left to review.' : null,
       problemText: this.problem,
       queueText: this.queueText(),
-      queueWaitingText: this.queue?.waitingReason ?? null,
+      // A stopped queue says why among its problems, in the shared words for Google's changed answers.
+      queueWaitingText: this.queueProblems.stopped ? null : this.queue?.waitingReason ?? null,
+      queueProblemLines: queueProblemLines(this.queueProblems, this.queueUnreadable),
       tilePx: this.size.current.tilePx,
       canShrink: this.size.canShrink,
       canGrow: this.size.canGrow,

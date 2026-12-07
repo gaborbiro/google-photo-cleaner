@@ -8,7 +8,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as usage from '../../src/app/shared/usageClient';
 import { modelKey } from '../../src/app/ai/model';
 import { FACE_MODEL } from '../../src/app/ai/faces';
-import { duplicateMoments, duplicatesStores, refreshReviewSummary, reviewDeps, trashQueueDeps, trashQueuePass } from '../../src/app/duplicates/session';
+import { duplicateMoments, duplicatesStores, refreshReviewSummary, reviewDeps, trashQueueDeps, trashQueuePass, trashQueueProblems } from '../../src/app/duplicates/session';
+import { INCOMPATIBLE_TEXT } from '../../src/app/shared/googleProblems';
 import { processTrashQueue } from '../../src/app/duplicates/trash';
 import { searchDeps, searchStores } from '../../src/app/search/session';
 import type { PlaceInfo } from '../../src/app/categories/categoriesModel';
@@ -311,5 +312,31 @@ describe("Google Photos' trash", () => {
     expect(await queuePass()).toMatchObject({ counts: { RESTORED: 2 } });
     expect(google.trash.size).toBe(0);
     expect(google.changes()).toEqual([`moveToTrash: ${fakeDedupKey(3)},${fakeDedupKey(4)}`, `restoreFromTrash: ${fakeDedupKey(3)},${fakeDedupKey(4)}`]);
+  });
+
+  it('what went wrong, for the review tab: a photo not trashed, a restore that keeps failing, then a stop', async () => {
+    const { search, review, queuePass, google, duplicates } = await library();
+    const problems = () => trashQueueProblems('account-a', duplicates);
+    expect(await problems()).toEqual({ stopped: false, failed: 0, failedReason: null, restoreFailing: 0, restoreReason: null });
+
+    await search.sweep(['lib-3']);
+    google.fail = { error: { kind: 'PREVIEW_UNAVAILABLE', message: 'odd' }, workDone: false };
+    await queuePass();
+    expect(await problems()).toEqual({
+      stopped: false, failed: 1, failedReason: 'Google Photos accepted the request, but the photo is not in its trash', restoreFailing: 0, restoreReason: null,
+    });
+
+    await search.sweep(['lib-4']);
+    await queuePass();
+    await review.undo();
+    google.fail = { error: { kind: 'PREVIEW_UNAVAILABLE', message: 'odd' }, workDone: false };
+    await queuePass();
+    expect(await problems()).toMatchObject({ failed: 1, restoreFailing: 1, restoreReason: 'Google Photos accepted the request, but the photo is still in its trash' });
+
+    // Google answers in a way Photo Cleaner can't use: the queue stops, and that is what the restore waits on now.
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    google.fail = { error: { kind: 'PROTOCOL', message: 'unexpected shape' }, workDone: false };
+    expect(await queuePass()).toMatchObject({ waitingReason: INCOMPATIBLE_TEXT });
+    expect(await problems()).toMatchObject({ stopped: true, failed: 1, restoreFailing: 0 });
   });
 });

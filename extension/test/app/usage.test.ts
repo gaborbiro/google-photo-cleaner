@@ -240,6 +240,8 @@ describe('privacy vocabulary and view', () => {
     expect(checkedUsage({ name: 'category_reviewed', params: { ...reviewed, set_aside: '3' } })).toBeNull();
     expect(checkedUsage({ name: 'trash_approved', params: { source: 'categories' } })).not.toBeNull();
     expect(checkedUsage({ name: 'surface_view', params: { surface: 'categories' } })).not.toBeNull();
+    expect(checkedUsage({ name: 'categories_ready', params: { state: 'usable' } })).not.toBeNull();
+    expect(checkedUsage({ name: 'categories_ready', params: { state: 'many' } })).toBeNull();
   });
 
   it('counts a setup as new when reporting began before it, so a later yes still tells new from existing', () => {

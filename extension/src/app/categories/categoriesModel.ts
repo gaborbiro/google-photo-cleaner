@@ -514,7 +514,31 @@ export class CategoriesModel {
   private publish(): void {
     this.version++;
     this.current = this.view();
+    this.reportUsageReady();
     for (const l of this.listeners) l();
+  }
+
+  private usageActive = false;
+  private usageReady: 'usable' | 'empty' | 'blocked' | null = null;
+  /** The Clutter tab is shown ([active]) or hidden: while shown, [reportUsageReady] says what it offers, as Duplicates does. */
+  setUsageActive(active: boolean): void {
+    this.usageActive = active;
+    if (!active) this.usageReady = null;
+    else this.reportUsageReady();
+  }
+
+  /**
+   * Once per showing of the tab, and again when it changes: whether it suggests something to clean (a "Probably
+   * clutter" category with photos), nothing, or can't sort the photos yet (no finished scan). Nothing while it is
+   * still reading or sorting.
+   */
+  private reportUsageReady(): void {
+    const library = this.library;
+    if (!this.usageActive || library === null || this.loadingText !== null) return;
+    const state = library.blocked ? 'blocked' : this.sortedFor === null ? null : this.listed('clutter').some((g) => g.shown > 0) ? 'usable' : 'empty';
+    if (state === null || state === this.usageReady) return;
+    this.usageReady = state;
+    emitUsage({ name: 'categories_ready', params: { state } });
   }
 
   private say(text: string, tone: Tone): void {

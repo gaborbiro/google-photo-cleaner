@@ -41,6 +41,7 @@ class FakeCategories {
   choices: Choice[] = [];
   batches: Batch[] = [];
   scanOutOfDate = false;
+  blocked: CategoriesLibrary['blocked'] = null;
   /** Photos made protected since the page opened: left out of a trashing. */
   protectedNow = new Set<string>();
   failChoices = false;
@@ -80,7 +81,7 @@ class FakeCategories {
 
   library(): CategoriesLibrary {
     const photos = new Map([...this.photos].map(([k, p]) => [k, { ...p, approved: this.approved.has(k) }]));
-    return { blocked: null, scanOutOfDate: this.scanOutOfDate, photos, photosInLibrary: photos.size + 6, protection: ALL_PROTECTED };
+    return { blocked: this.blocked, scanOutOfDate: this.scanOutOfDate, photos, photosInLibrary: photos.size + 6, protection: ALL_PROTECTED };
   }
 
   deps(): CategoriesDeps {
@@ -227,6 +228,48 @@ describe('the list', () => {
     model.closePage('people');
     expect(view().pageTabs).toEqual([]);
     expect(events).toContainEqual({ name: 'category_reviewed', params: { category: 'people', verdict: 'keep', size_bucket: '20_99', set_aside: 'none', set_aside_place: 'none', trashed: 'none', least_sure_question: 'not_asked' } });
+  });
+});
+
+describe('what the shown tab offers (categories_ready)', () => {
+  const ready = () => events.filter((e) => (e as { name: string }).name === 'categories_ready');
+
+  it('says once per showing whether there is clutter to clean, never while the tab is hidden', async () => {
+    const { model } = await opened();
+    expect(ready()).toEqual([]); // sorted, but not shown
+    model.setUsageActive(true);
+    expect(ready()).toEqual([{ name: 'categories_ready', params: { state: 'usable' } }]);
+    model.listMove(1); // more drawing while shown says nothing new
+    expect(ready()).toHaveLength(1);
+    model.setUsageActive(false);
+    model.setUsageActive(true);
+    expect(ready()).toHaveLength(2);
+  });
+
+  it('shown while still reading, it waits for the sorted list', async () => {
+    const fake = new FakeCategories();
+    const model = new CategoriesModel(fake.deps());
+    model.setUsageActive(true);
+    model.start();
+    expect(ready()).toEqual([]);
+    await settle();
+    expect(ready()).toEqual([{ name: 'categories_ready', params: { state: 'usable' } }]);
+  });
+
+  it('empty when no "Probably clutter" category has photos, however many others do', async () => {
+    const { model } = await opened(SPECS.filter((s) => s.category !== 'receipts' && s.category !== 'parking'));
+    model.setUsageActive(true);
+    expect(ready()).toEqual([{ name: 'categories_ready', params: { state: 'empty' } }]);
+  });
+
+  it('blocked when the photos cannot be sorted yet', async () => {
+    const fake = new FakeCategories();
+    fake.blocked = 'NOT_SCANNED';
+    const model = new CategoriesModel(fake.deps());
+    model.start();
+    await settle();
+    model.setUsageActive(true);
+    expect(ready()).toEqual([{ name: 'categories_ready', params: { state: 'blocked' } }]);
   });
 });
 

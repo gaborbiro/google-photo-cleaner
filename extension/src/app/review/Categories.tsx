@@ -300,6 +300,7 @@ export function Categories({ model, active, tabsSlot, openTab, protectionText, o
   useEffect(() => {
     if (active) model.start();
   }, [active, model]);
+  useEffect(() => { model.setUsageActive(active); return () => model.setUsageActive(false); }, [model, active]);
 
   // Each open category's tab scrolls in a frame of its own and comes back as far down as it was left; a page
   // opened for the first time, at its top (scrollFrames.tsx). Its frame is drawn anew each time, so its place is kept here.

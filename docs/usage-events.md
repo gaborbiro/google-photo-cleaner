@@ -3,7 +3,9 @@
 Status: code implemented 2026-10-26 in 0.4.49; since 0.4.73 the question waits until the first
 scan has finished, and events are kept on the computer until the answer. Live collection verified
 and the privacy policy published (2026-10-30). Still to do: check that events kept before the
-answer land at their own times, and update the store's data-use disclosure. Ordinary builds send
+answer land at their own times, and update the store's data-use disclosure. Once a release has sent
+`categories_ready` (GA lists an event only after receiving it), add it, with `state` = usable, as a third
+OR to the "Something to clean" step of the "New install to cleaned photos" funnel. Ordinary builds send
 nothing. See [setup and release checks](usage-events-setup.md).
 This develops the 2026-10-24 draft. The design below records the proposed reporting contract; the
 exact implemented event names/fields are allowlisted in `extension/src/app/shared/usage.ts`.
@@ -105,12 +107,13 @@ fixed milestone labels or coarse ranges; only protocol identity/session/timestam
 | `analysis_progress` | New work reaches first photo, 25%, 50%, 75%; fixed `milestone`. Never one event per photo. |
 | `analysis_finished` | Completed outcome; `work_kind`, `duration_bucket`, `result` = complete/with_skips/no_work. Completion does not claim every photo succeeded. |
 | `duplicates_ready` | Active view builds its queue; `state` = usable/empty/blocked, fixed `blocked_reason`. |
+| `categories_ready` | The Clutter tab, shown, has sorted the photos (once per showing, and again when it changes); `state` = usable (a "Probably clutter" category has photos)/empty/blocked (no finished scan). With `duplicates_ready` and `search_results`, the "something to clean" step. |
 | `review_progress` | Saved actions in this local review visit reach 1/10/50; `milestone`, `decision` = approve/keep/later. |
 | `search_submitted` / `search_results` | Accepted search action/latest result; `search_kind` = text/like/examples; result `state` = usable/empty/blocked and `duration_bucket`. No query text or example identifiers. |
 | `search_selected` | First nonempty selection for this accepted search. No per-photo events. |
 | `trash_confirmation` | Search's and the Categories tab's confirmation opens/is cancelled; `action` = shown/cancelled. No new confirmation added to Duplicates for analytics. |
-| `trash_approved` | Approval transaction actually queues photos; `source` = duplicates/search/categories. A sweep or category recheck that queues nothing is a blocked outcome instead. |
-| `trash_result` | Newly committed outcome; `source`, `result` = confirmed/failed/uncertain/blocked/cancelled/restored. Aggregate by decision/outcome, not photo or queue poll. |
+| `trash_approved` | Approval transaction actually queues photos; `source` = duplicates/search/categories. A sweep or category recheck that queues nothing is a blocked outcome instead. One per decision, not per photo: a Duplicates decision is one group (a few photos), a Search sweep or a Clutter trashing a whole batch, so event counts are not comparable across sources; compare users. |
+| `trash_result` | Newly committed outcome; `source`, `result` = confirmed/failed/uncertain/blocked/cancelled/restored. Aggregate by decision/outcome, not photo or queue poll. A funnel step for trashed photos filters `result` (shown in GA as Outcome) on `confirmed`, not `complete` (that is `analysis_finished`'s). |
 | `job_paused` / `job_resumed` | Saved transition; `job_stage`, fixed `reason`, `actor` = user/automatic. Separately label bounded rate-limit/gentle-mode waiting transitions. |
 | `feature_blocked` / `feature_failed` | Cannot proceed; fixed `feature`, `stage`, `reason`, optionally a fixed Google operation enum. Never raw errors or stacks. |
 | `undo_used` | Undo (or a Categories batch's Restore) successfully saved; original decision's `source`. Restoration is a separate outcome. |

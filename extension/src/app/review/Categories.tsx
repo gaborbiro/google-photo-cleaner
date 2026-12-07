@@ -37,17 +37,18 @@ function LockIcon() {
   );
 }
 
-function PreviewRow({ label, tiles, foldId, model }: { label: string; tiles: PreviewTile[]; foldId: string; model: CategoriesModel }) {
+/** A glimpse of the category only: the photos can't be clicked; Review is where they are seen and chosen. */
+function PreviewRow({ label, tiles }: { label: string; tiles: PreviewTile[] }) {
   return (
     <div className="fold-preview">
       <span className="muted small">{label}</span>
       <div className="fold-photos">
         {tiles.map((t) => (
-          <button key={t.mediaKey} tabIndex={-1} className={`fold-photo${t.setAside ? ' set-aside' : ''}${t.status !== 'trashable' ? ' protected' : ''}`} title={t.title} onClick={() => model.openPreview(foldId, t.mediaKey)}>
+          <div key={t.mediaKey} className={`fold-photo${t.setAside ? ' set-aside' : ''}${t.status !== 'trashable' ? ' protected' : ''}`} title={t.title}>
             {t.imageUrl ? <img src={t.imageUrl} alt="" draggable={false} /> : <span className="muted small">{t.error ?? '…'}</span>}
             {t.status === 'protected' && <LockIcon />}
             {t.note && <span className="tile-note">{t.note}</span>}
-          </button>
+          </div>
         ))}
       </div>
     </div>
@@ -103,8 +104,8 @@ function Fold({ fold, model, onReview }: { fold: FoldView; model: CategoriesMode
         <div className="fold-body">
           <p className="muted small">{fold.about}</p>
           {fold.folds.map((f) => <Fold key={f.id} fold={f} model={model} onReview={onReview} />)}
-          {fold.previews.map((row) => <PreviewRow key={row.label} label={row.label} tiles={row.tiles} foldId={fold.id} model={model} />)}
-          {fold.canReview && <button tabIndex={-1} className="primary" onClick={() => onReview(fold.id)}><kbd>R</kbd> · Review</button>}
+          {fold.previews.map((row) => <PreviewRow key={row.label} label={row.label} tiles={row.tiles} />)}
+          {fold.canReview && <button tabIndex={-1} className="primary" onClick={() => onReview(fold.id)}>Review</button>}
           <TrashedFromHere history={fold.history} model={model} />
         </div>
       )}
@@ -323,7 +324,6 @@ export function Categories({ model, active, tabsSlot, openTab, protectionText, o
     viewerKey: searchViewerKey,
     onGrid: {
       up: () => model.listMove(-1), down: () => model.listMove(1), open: () => model.listOpen(), close: () => model.listClose(),
-      review: () => model.listReview(),
     },
     onViewer: viewer,
   });

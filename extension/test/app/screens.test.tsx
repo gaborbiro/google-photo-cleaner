@@ -1227,7 +1227,7 @@ async function categoriesShown() {
 }
 
 describe('the Categories tab', () => {
-  it('the list: arrows and Enter open "A few more" and a category, with its surest photos; R opens its review page, Esc comes back', async () => {
+  it('the list: arrows and Enter open "A few more" and a category, with its surest photos; Review opens its review page, Esc comes back', async () => {
     const root = await categoriesShown();
     expect(root.querySelector('.categories:not([hidden]) .protection-line')?.textContent).toBe('Never trashed: favourites, photos in an album and archived photos. Change');
     press('Enter'); // the first fold: the clutter's "A few more"
@@ -1239,8 +1239,13 @@ describe('the Categories tab', () => {
     await vi.waitFor(() => expect(fold(root, 'Receipts')!.querySelectorAll('.fold-photo')).toHaveLength(3));
     await vi.waitFor(() => expect(fold(root, 'Receipts')!.querySelectorAll('.fold-photo img')).toHaveLength(3));
     expect(fold(root, 'Receipts')!.querySelectorAll('.fold-photo.protected')).toHaveLength(1); // the favourite
-    press('r');
+    // The preview is only a glimpse: its photos are no buttons, and a click opens nothing (Review is for that).
+    expect(fold(root, 'Receipts')!.querySelectorAll('.fold-photo button, button.fold-photo')).toHaveLength(0);
+    fold(root, 'Receipts')!.querySelector<HTMLElement>('.fold-photo')!.click();
+    press('r'); // no key opens Review: several folds can be open at once
+    await click(fold(root, 'Receipts')!, 'Review');
     await shows(root, 'Esc · All categories', '3 photos · 2 selected · 1 protected');
+    expect(root.querySelector('.viewer')).toBeNull();
     await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(3));
     expect(pageTabs(root)).toEqual(['Receipts ×']);
     press('Escape');
@@ -1255,9 +1260,10 @@ describe('the Categories tab', () => {
     await vi.waitFor(() => expect(fold(root, 'Receipts')).toBeDefined());
     press('ArrowDown');
     await vi.waitFor(() => expect(fold(root, 'Receipts')!.classList.contains('focused')).toBe(true));
-    press('r');
+    press('ArrowRight');
+    await click(fold(root, 'Receipts')!, 'Review');
     await shows(root, 'Esc · All categories');
-    const bar = () => root.querySelector<HTMLElement>('.categories:not([hidden]) .category-bar')!;
+    const bar =() => root.querySelector<HTMLElement>('.categories:not([hidden]) .category-bar')!;
     const order = () => bar().querySelector('.segmented[aria-label="Order"]');
     const likeBox = () => bar().querySelector<HTMLInputElement>('#category-like');
     expect(order()).not.toBeNull();
@@ -1305,7 +1311,7 @@ describe('the Categories tab', () => {
     expect(root.querySelector<HTMLElement>('.page-tabs')!.hidden).toBe(true);
     await click(root, '▸A few more');
     await click(root, '▸Receipts');
-    await click(root, 'R · Review');
+    await click(root, 'Review');
     await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(3));
     expect(tabsPlayed()).toEqual(['Receipts×']);
     expect(pagesPlayed()).toBe(1);
@@ -1319,7 +1325,7 @@ describe('the Categories tab', () => {
     expect(pageTabs(root)).toEqual(['Receipts ×']);
     folds(root).filter((f) => f.querySelector(':scope > .fold-head strong')?.textContent === 'A few more')[1]!.querySelector<HTMLElement>('.fold-head')!.click();
     await click(root, '▸People');
-    await click(fold(root, 'People')!, 'R · Review');
+    await click(fold(root, 'People')!, 'Review');
     await vi.waitFor(() => expect(pageTabs(root)).toEqual(['Receipts ×', 'People ×']));
     await shows(root, '2 photos · 0 selected');
     await click(root.querySelector<HTMLElement>('.page-tabs')!, 'Receipts');
@@ -1379,7 +1385,7 @@ describe('the Categories tab', () => {
       const pageTabs = () => root.querySelector<HTMLElement>('.page-tabs')!;
       await click(root, '▸A few more');
       await click(root, '▸Receipts');
-      await click(root, 'R · Review');
+      await click(root, 'Review');
       await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(3));
       expect(shown().scrollTop).toBe(0); // a page opened for the first time: at its top
       scrollTo(900);
@@ -1413,7 +1419,7 @@ describe('the Categories tab', () => {
     const root = await categoriesShown();
     await click(root, '▸A few more');
     await click(root, '▸Receipts');
-    await click(root, 'R · Review');
+    await click(root, 'Review');
     await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(3));
     const tiles = categoryTiles(root);
     expect(tiles.map((t) => t.className)).toEqual(['category-tile protected current', 'category-tile selected', 'category-tile selected']);
@@ -1460,7 +1466,7 @@ describe('the Categories tab', () => {
     const root = await categoriesShown();
     await click(root, '▸A few more');
     await click(root, '▸Receipts');
-    await click(root, 'R · Review');
+    await click(root, 'Review');
     await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(3));
     press('d');
     press('Enter');
@@ -1490,7 +1496,7 @@ describe('the Categories tab', () => {
     // The second section's "A few more".
     folds(root).filter((f) => f.querySelector(':scope > .fold-head strong')?.textContent === 'A few more')[1]!.querySelector<HTMLElement>('.fold-head')!.click();
     await click(root, '▸People');
-    await click(root, 'R · Review');
+    await click(root, 'Review');
     await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(2));
     await shows(root, 'Most people keep photos like these. Nothing is selected: click the ones to trash.', '2 photos · 0 selected');
     press(' ');

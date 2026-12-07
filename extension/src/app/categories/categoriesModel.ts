@@ -386,12 +386,11 @@ interface Page {
   opening: number;
 }
 
+/** The large view of a review page's photos (a fold's preview doesn't open it: Review is where photos are looked at). */
 interface Viewer {
   keys: string[];
   index: number;
-  /** The fold's preview, or the review page. */
-  where: 'preview' | 'review';
-  /** The category or tag it was opened from. */
+  /** The category or tag whose page it was opened from. */
   place: string;
 }
 
@@ -673,12 +672,6 @@ export class CategoriesModel {
     }
   }
 
-  /** R: the focused fold's review page. */
-  listReview(): void {
-    const id = this.foldOrder()[this.listFocus];
-    if (id && !id.startsWith('few:')) this.openReview(id);
-  }
-
   /** A click on a fold's heading opens or closes it, and focuses it. */
   toggleFold(id: string): void {
     const at = this.foldOrder().indexOf(id);
@@ -736,16 +729,6 @@ export class CategoriesModel {
 
   private previewKeys(id: string): string[] {
     return this.preview(id).flatMap((r) => r.entries.map((e) => e.mediaKey));
-  }
-
-  /** A click on a fold's preview photo: it opens large, and the arrows step through the preview. */
-  openPreview(id: string, mediaKey: string): void {
-    const keys = this.previewKeys(id);
-    const index = keys.indexOf(mediaKey);
-    if (index < 0) return;
-    this.viewer = { keys, index, where: 'preview', place: id };
-    this.loadLarge();
-    this.publish();
   }
 
   // --- a review page ---
@@ -1032,7 +1015,7 @@ export class CategoriesModel {
     if (!page || !entry) return;
     page.focus = index;
     page.confirming = null;
-    this.toggleAt(page, entry.mediaKey, 'review');
+    this.toggleAt(page, entry.mediaKey);
   }
 
   /** Space: as a click on the outlined photo. */
@@ -1043,13 +1026,13 @@ export class CategoriesModel {
     this.tileClicked(page.focus);
   }
 
-  private toggleAt(page: Page, key: string, where: 'review' | 'preview'): void {
+  private toggleAt(page: Page, key: string): void {
     if (!this.trashable(key)) {
       this.explainProtected(key);
       return this.publish();
     }
     this.protectedNote = null;
-    if (page.preselected || this.isSetAside(page.info.id, key)) return this.flipSetAside(page.info.id, key, where);
+    if (page.preselected || this.isSetAside(page.info.id, key)) return this.flipSetAside(page.info.id, key);
     if (page.selected.has(key)) page.selected.delete(key);
     else page.selected.add(key);
     this.publish();
@@ -1072,7 +1055,7 @@ export class CategoriesModel {
     const page = this.page;
     if (!page || !this.hasPhotos(page)) return;
     page.confirming = null;
-    this.flipSetAside(page.info.id, page.order[page.focus]!.mediaKey, 'review');
+    this.flipSetAside(page.info.id, page.order[page.focus]!.mediaKey);
   }
 
   private hasPhotos(page: Page): boolean {
@@ -1093,13 +1076,13 @@ export class CategoriesModel {
   }
 
   /** Sets [key] aside in [place], or puts it back: remembered (the choices store), and shown at once. */
-  private flipSetAside(place: string, key: string, where: 'review' | 'preview'): void {
+  private flipSetAside(place: string, key: string): void {
     const aside = this.setAside.get(place) ?? new Set<string>();
     this.setAside.set(place, aside);
     const kind = aside.has(key) ? 'putBack' : 'setAside';
     if (kind === 'setAside') aside.add(key);
     else aside.delete(key);
-    // Its page, if open (set aside from a fold's preview while the page waits in its tab, too).
+    // Its page, if open.
     const page = this.pages.find((p) => p.info.id === place);
     if (page) {
       if (kind === 'setAside') {
@@ -1110,7 +1093,7 @@ export class CategoriesModel {
       if (page.confirming) page.confirming = this.confirmView(page);
     }
     this.publish();
-    const choice: NewChoice = { mediaKey: key, kind, atMs: this.deps.now(), context: { place, list: this.deps.listVersion, where } };
+    const choice: NewChoice = { mediaKey: key, kind, atMs: this.deps.now(), context: { place, list: this.deps.listVersion, where: 'review' } };
     this.deps.recordChoices([choice]).catch((error: unknown) => {
       console.error('Photo Cleaner: a choice could not be saved', error);
       if (kind === 'setAside') aside.delete(key);
@@ -1327,7 +1310,7 @@ export class CategoriesModel {
     const page = this.page;
     if (!page || index < 0 || index >= page.order.length) return;
     page.focus = index;
-    this.viewer = { keys: page.order.map((e) => e.mediaKey), index, where: 'review', place: page.info.id };
+    this.viewer = { keys: page.order.map((e) => e.mediaKey), index, place: page.info.id };
     this.loadLarge();
     this.publish();
   }
@@ -1342,7 +1325,7 @@ export class CategoriesModel {
   viewerClose(): void {
     const viewer = this.viewer;
     if (!viewer) return;
-    if (viewer.where === 'review' && this.page) {
+    if (this.page) {
       const at = this.page.order.findIndex((e) => e.mediaKey === viewer.keys[viewer.index]);
       if (at >= 0) this.page.focus = at;
       this.focusPulse++;
@@ -1351,20 +1334,18 @@ export class CategoriesModel {
     this.publish();
   }
 
-  /** Space in the viewer: as a click on the photo (on a page); in a fold's preview, sets it aside. */
+  /** Space in the viewer: as a click on the photo. */
   viewerToggle(): void {
     const viewer = this.viewer;
-    if (!viewer) return;
-    const key = viewer.keys[viewer.index]!;
-    if (viewer.where === 'review' && this.page) return this.toggleAt(this.page, key, 'review');
-    this.flipSetAside(viewer.place, key, 'preview');
+    if (!viewer || !this.page) return;
+    this.toggleAt(this.page, viewer.keys[viewer.index]!);
   }
 
   /** H in the viewer: sets the photo aside, or puts it back. */
   viewerSetAside(): void {
     const viewer = this.viewer;
     if (!viewer) return;
-    this.flipSetAside(viewer.place, viewer.keys[viewer.index]!, viewer.where);
+    this.flipSetAside(viewer.place, viewer.keys[viewer.index]!);
   }
 
   viewerRotate(delta: 1 | -1): void {
@@ -1610,7 +1591,7 @@ export class CategoriesModel {
     const place = this.places.get(key);
     const membership = place ? [place.category, ...place.tags].find((m) => m.id === viewer.place) : undefined;
     const setAside = this.isSetAside(viewer.place, key);
-    const page = viewer.where === 'review' ? this.page : null;
+    const page = this.page;
     const selected = page ? this.isSelected(page, key) : false;
     const selectionText = photo.status !== 'trashable' || photo.approved ? this.tileTitle(photo, false, false)
       : setAside ? 'Doesn’t belong: not offered here'
@@ -1623,7 +1604,7 @@ export class CategoriesModel {
       detailText: membership ? `Closest match: “${membership.closest}”` : null,
       infoText: `${viewer.index + 1} of ${n(viewer.keys.length)} · ${photoDay(photo.takenAtMs)}`,
       selectionText,
-      toggleText: viewer.where === 'review' && page && !page.preselected && !setAside ? 'Toggle selection' : setAside ? 'Bring back' : DOESNT_BELONG,
+      toggleText: page && !page.preselected && !setAside ? 'Toggle selection' : setAside ? 'Bring back' : DOESNT_BELONG,
       tone: selected ? 'negative' : 'neutral',
       link: `https://photos.google.com/photo/${key}`,
       ...this.rotations.of(key),

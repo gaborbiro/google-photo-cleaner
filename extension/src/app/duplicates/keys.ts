@@ -120,11 +120,14 @@ export function searchKey(press: KeyPress): KeyResult<SearchAction> {
   return { kind: 'act', action };
 }
 
-export type CategoryListAction = 'up' | 'down' | 'open' | 'close' | 'review';
+export type CategoryListAction = 'up' | 'down' | 'open' | 'close';
 
-const CATEGORY_LIST_KEYS: Record<string, CategoryListAction> = { ArrowUp: 'up', ArrowDown: 'down', Enter: 'open', ArrowRight: 'open', ArrowLeft: 'close', r: 'review' };
+const CATEGORY_LIST_KEYS: Record<string, CategoryListAction> = { ArrowUp: 'up', ArrowDown: 'down', Enter: 'open', ArrowRight: 'open', ArrowLeft: 'close' };
 
-/** The Categories list: arrows move between folds, Enter or → opens one, ← closes it, R opens its Review. Held arrows slide. */
+/**
+ * The Categories list: arrows move between folds, Enter or → opens one, ← closes it. Held arrows slide. No key opens
+ * Review: several folds can be open at once, and a key would act on only one of them.
+ */
 export function categoryListKey(press: KeyPress): KeyResult<CategoryListAction> {
   if (!usable(press)) return { kind: 'ignore' };
   const action = CATEGORY_LIST_KEYS[press.key.length === 1 ? press.key.toLowerCase() : press.key];

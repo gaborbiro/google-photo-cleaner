@@ -242,7 +242,8 @@ table.counts tr.count-total td { font-weight: 600; }
 table.counts tr.count-detail th { padding-left: var(--space-4); }
 table.counts tr.count-detail td { color: var(--pc-muted); }
 /* The developer calibration page: its own spacing (the review tab's comes from its tab sections). */
-body.review main.calibration { gap: var(--space-5); }
+/* The developer pages scroll as a whole, unlike the review tab (main.review): room under their last card. */
+body.review main.calibration { gap: var(--space-5); padding-bottom: 40px; }
 .calibration header { display: flex; flex-direction: column; gap: var(--space-2); }
 /* As much room under the account line as over it, from the title. */
 .calibration header .account { margin: var(--space-2) 0; }
@@ -469,7 +470,7 @@ button.settings-tab-button { margin-left: auto; display: inline-flex; align-item
 .fold-photos { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .fold-photo {
   position: relative; width: 96px; height: 96px; min-height: 96px; padding: 0; border: 0; border-radius: 5px;
-  background: var(--pc-mat); display: flex; align-items: center; justify-content: center; overflow: hidden; cursor: pointer;
+  background: var(--pc-mat); display: flex; align-items: center; justify-content: center; overflow: hidden;
 }
 .fold-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .fold-photo.protected img { filter: grayscale(1); opacity: 0.6; }

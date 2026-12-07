@@ -116,10 +116,12 @@ describe('Duplicates keys', () => {
 });
 
 describe('Categories keys', () => {
-  it('the list: ↑ ↓ between folds, Enter or → opens one, ← closes it, R reviews it', () => {
-    expect(['ArrowUp', 'ArrowDown', 'Enter', 'ArrowRight', 'ArrowLeft', 'r', 'R'].map((k) => categoryListKey(press(k)))).toEqual(
-      ['up', 'down', 'open', 'open', 'close', 'review', 'review'].map((action) => ({ kind: 'act', action })),
+  it('the list: ↑ ↓ between folds, Enter or → opens one, ← closes it; no key reviews (several folds can be open)', () => {
+    expect(['ArrowUp', 'ArrowDown', 'Enter', 'ArrowRight', 'ArrowLeft'].map((k) => categoryListKey(press(k)))).toEqual(
+      ['up', 'down', 'open', 'open', 'close'].map((action) => ({ kind: 'act', action })),
     );
+    expect(categoryListKey(press('r'))).toEqual({ kind: 'ignore' });
+    expect(categoryListKey(press('R'))).toEqual({ kind: 'ignore' });
     expect(categoryListKey(press('d'))).toEqual({ kind: 'ignore' });
     expect(categoryListKey(press('ArrowDown', { repeat: true }))).toEqual({ kind: 'swallow' }); // held arrows slide at our pace
     expect(categoryListKey(press('r', { ctrlKey: true }))).toEqual({ kind: 'ignore' }); // reloading the page

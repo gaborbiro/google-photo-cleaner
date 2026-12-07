@@ -197,10 +197,6 @@ describe('the list', () => {
 
     model.listMove(-1);
     expect(hard().previews[0]!.tiles.map((t) => t.mediaKey)).toEqual(sample);
-    model.openPreview(HARD_TO_SAY, sample[3]!);
-    model.viewerStep(1);
-    expect(view().viewer!.mediaKey).toBe(sample[4]);
-    model.viewerClose();
 
     model.toggleFold(HARD_TO_SAY);
     expect(hard().previews).toEqual([]);
@@ -208,12 +204,10 @@ describe('the list', () => {
     expect(hard().previews[0]!.tiles.map((t) => t.mediaKey)).not.toEqual(sample);
   });
 
-  it('R opens the focused fold for review in a tab of its own; Esc comes back to it, the page staying open', async () => {
+  it('Review opens a fold in a tab of its own; Esc comes back to it, the page staying open', async () => {
     const { model, view } = await opened();
     expect(view().pageTabs).toEqual([]);
-    model.listMove(1);
-    model.listMove(1); // People
-    model.listReview();
+    model.openReview('people');
     expect(view().page).toMatchObject({ id: 'people', title: 'People', count: 25 });
     expect(view().pageTabs).toEqual([{ id: 'people', text: 'People', selected: true, opening: 1 }]);
     model.back();

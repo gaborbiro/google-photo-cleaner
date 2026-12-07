@@ -185,12 +185,13 @@ From here on, approving moves photos to Google Photos' trash: use photos you don
    photos**. Once the faces are in, compare People (and a few other categories) with the developer page on the
    same library and the shipped settings: a category's photos plus its protected or unknown on the page make the tab's count, less any set aside or already in the trash queue.
 2. **↑ ↓** move between folds (held, they slide), **Enter** / **→** open one, **←** closes it. An open fold shows its
-   surest photos and its least sure; clicking one opens it large. **R** opens the review page in a tab in the
+   surest photos and its least sure; clicking one does nothing (no pointer cursor), and **R** does nothing either. Its
+   **Review** button opens the review page in a tab in the
    main tab row, after **Clutter ›**: a pill per page open, staying there on every main tab; a click on one from Duplicates or Search opens Clutter on that page, and **Clutter** itself shows the list. Open two categories, select or set aside on one, switch: each
    comes back as left. Each tab, here and in the main tabs, scrolls in its own frame (its scrollbar at the window's
    edge): scroll one page to the bottom, open another, come back: still at the bottom, whatever the header did.
    Scrolling down over the photos hides the header first, then the photos move; scrolling up brings the photos to
-   their top first, then the header, each as one smooth scroll with no stop in between (mouse wheel and touchpad). **R** opens a new tab at its top (the tab drops in with a purple glow, the page
+   their top first, then the header, each as one smooth scroll with no stop in between (mouse wheel and touchpad). **Review** opens a new tab at its top (the tab drops in with a purple glow, the page
    slides in). Check that a photo outlined at the left edge isn't cut off, the bars stay pinned at the top of the
    frame, and arrow keys bring the outlined photo into view in the frame. The open tabs slide out
    from behind **Clutter** with the first category, and fold back into it when the last one closes. The

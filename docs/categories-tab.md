@@ -83,9 +83,10 @@ protected screenshot shows locked, as any photo. Only analysed photos are sorted
 - **Trashed from here**: each batch trashed from this category ("920 photos · 3 Dec · Restore, until 1 Feb"),
   tied to the category's id.
 
-Nothing can be selected on the list page. Clicking a preview photo opens it large in Search's viewer (arrows
-step through the preview); there **H** sets it aside. Keys on the list page: arrows move between folds, Enter or
-→ opens one, ← closes it, R opens Review.
+Nothing can be selected on the list page. The preview photos are only a glimpse: clicking one does nothing, and
+the fold's **Review** button is where its photos are looked at and chosen. Keys on the list page: arrows move
+between folds, Enter or → opens one, ← closes it. No key opens Review: several folds can be open at once, and a
+key would act on only one of them.
 
 ### Before the analysis is done
 

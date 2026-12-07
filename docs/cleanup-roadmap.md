@@ -17,7 +17,7 @@ Duplicates only find copies. Most of an old library's clutter is something else:
 
 The AI model already describes every photo (its fingerprint), and the scan already knows dates,
 quality, favourites and albums. Each milestone below turns some of that into suggestions the user
-reviews in the screens they already know: Search & sweep, or Duplicates.
+reviews: the Clutter tab, Search, or Duplicates.
 
 ### What the AI model can and can't do
 
@@ -36,8 +36,9 @@ itself. That would need a second, generative model (see Later).
 - **Safety first, as everywhere** (`AGENTS.md`): a suggestion only proposes; the user approves every
   photo. Everything goes through the protection rules and the trash queue, with the fresh check
   before acting.
-- Counts include only photos that may be trashed: never protected or unknown ones, and none already
-  in the trash queue. The number on a suggestion is exactly the number of photos it opens with.
+- Only photos that may be trashed can be marked or trashed: never protected or unknown ones, and
+  none already in the trash queue. The Clutter tab shows protected photos too, locked, and counts
+  them apart ("1,047 photos · 127 protected").
 - Kinds of photo people keep (people, children, celebrations, pets, holidays) are never suggested
   for the trash, only for thinning (milestone 3). What counts as clutter, photo by photo, and the
   measures a list is held to: [clutter-rules.md](clutter-rules.md).
@@ -51,8 +52,8 @@ itself. That would need a second, generative model (see Later).
 
 | # | Milestone | What the user gets | Where it shows | State |
 |---|---|---|---|---|
-| 1 | Kinds of clutter | "Receipts · 340", "Parking spots · 480" | The Categories tab ([categories-tab.md](categories-tab.md)) | `[~]` developer page built, tab designed |
-| 2 | Failed shots | "Accidental shots · 210" | Search: a suggestion like 1 | `[ ]` |
+| 1 | Kinds of clutter | "Receipts · 340", "Parking spots · 480" | The Clutter tab ([categories-tab.md](categories-tab.md)) | `[~]` tab shipped (0.6.0); tuning and extras open |
+| 2 | Failed shots | "Accidental shots · 210" | The Clutter tab, like 1 | `[ ]` (the AI's Accidental shots tag ships with 1) |
 | 3 | Thinning events | "Keep the best 2 of these 14" | Duplicates: "Similar shots" | `[ ]` |
 | 4 | Recurring subjects | "1,200 photos like these" | Search: suggestions, or a library map | `[ ]` |
 | 5 | Big videos | "Videos over 1 minute · 3.2 GB" | Search or its own list | `[ ]` to check first |
@@ -64,9 +65,11 @@ Order: 1 → 2 (small, reuses 1) → 3 → 4. 5 can slot in anywhere once checke
 
 ## 1. Kinds of clutter `[~]`
 
-A shipped list of kinds of clutter, counted in the user's library, offered as suggested searches.
+A shipped list of kinds of clutter, counted in the user's library, shown in the **Clutter** tab
+(shipped in 0.6.0, 2026-12-06; the code calls it Categories). How the tab works:
+[categories-tab.md](categories-tab.md). The rest of this section is the record of how it got there.
 
-### How it works (built)
+### How the first version worked (replaced by subject and setting, below)
 
 - `extension/src/app/search/clutter.ts`: the categories and the counting; tests in
   `extension/test/app/clutter.test.ts`.
@@ -265,11 +268,10 @@ A shipped list of kinds of clutter, counted in the user's library, offered as su
 
 ### Judge and tune (developer page)
 
-- [ ] Go through every suggestion at a few settings; check its weakest counted photos (where mistakes
-      show)
-- [ ] Check "Counterweights": people and holiday photos there, not in clutter; note clutter found there
-- [ ] Compare the lead over the next category with the lead over the other kind: are the photos it
-      adds real clutter? Keep the better one, and drop the switch
+- [x] Go through every suggestion at a few settings; check its weakest counted photos (where mistakes
+      show). Done with the list and settings shipped on 2026-12-05
+- [x] ~~Check "Counterweights"; compare the lead over the next category with the lead over the other
+      kind~~: both went with the single list (0.5.63)
 - [x] Several counterweights close behind one clutter category (People, Children and Celebrations all
       just under Products): it happens in most wrong photos (Products, Screenshots, Photos of screens,
       Accidental shots). Decided 2026-11-18: pool them, below
@@ -326,7 +328,7 @@ A shipped list of kinds of clutter, counted in the user's library, offered as su
       The edited list is kept in this browser (`clutterEdits.ts`); the panel lists the changes from the shipped
       list, with Copy changes (to make them permanent in `clutter.ts`) and Reset to the shipped list. A reworded
       description keeps its weight
-- [~] **Subject and setting** (decided 2026-11-20, built in 0.5.54; `clutterAxes.ts`, page mode "Subject and
+- [x] **Subject and setting** (decided 2026-11-20, built in 0.5.54; `clutterAxes.ts`, page mode "Subject and
       setting", next to "One list" until 0.5.63): one fingerprint mixes what a photo is of with where it is (a selfie in a
       supermarket matches People and Products). Each category is a subject or a setting, with a verdict
       (clutter, keep or neutral); each photo gets its best subject and best setting, each against its own
@@ -384,14 +386,13 @@ A shipped list of kinds of clutter, counted in the user's library, offered as su
       (the smallest leads, not repeating Best; most wrong photos so far had small leads, and pooling
       folds close counterweights into the lead), and, for the developer page only, **Lowest scores**
       (to compare with Riskiest until lead alone proves enough) and **Just missed**
-- [ ] Compare raw and evened-out scores: does evening out move photos like the supermarket selfie to
-      People without losing real clutter? Keep the better one, and drop the switch
-- [ ] Refine the list: reword or split noisy categories, drop useless ones (descriptions of places
-      first), add missing kinds and counterweights where needed
-- [ ] Choose the default minimum score and lead (the lowest setting where the weakest counted photos
-      are still right); per-category settings only if one setting can't serve all
-- [ ] If judging by eye isn't enough: a labelling mode to measure precision per category, as
-      `dev-calibration.html` does for duplicates
+- [x] Raw or evened-out scores: raw is what ships (the developer page keeps the switch)
+- [x] Refine the list: reworded, split and added categories, shipped on 2026-12-05. Retuning goes on
+      from what users and the developer page find
+- [x] Choose the default minimum score and lead, per category where one setting can't serve all
+      (`STARTING_AXIS_SETTINGS`)
+- [x] A labelling mode on the developer page, measuring precision and recall
+      ([clutter-rules.md](clutter-rules.md))
 - [ ] Try one other library
 - [ ] Note how long describing the categories and matching take on a big library
 
@@ -443,20 +444,23 @@ AI's Screenshots tag covers what Google doesn't call a screenshot.
 
 ### In the product
 
-Designed on 2026-12-03/04: a **Categories** tab, in place of the chips in Search planned before. The whole design
-is in [categories-tab.md](categories-tab.md). In short: every category, not only clutter ("Probably clutter"
-first, then "You also have a lot of these"), one category per photo, tags as chips and badges; a review page per
-category with every photo in a virtualised grid, clutter pre-selected, the least sure at the end; **set aside**
-as the one remembered choice, in a generic choices store; a Restore for every trashing, for 30 days.
+Designed on 2026-12-03/04 and shipped as the **Clutter** tab (code: Categories), in place of the chips in Search
+planned before. The whole design is in [categories-tab.md](categories-tab.md). In short: every category, not only
+clutter ("Probably clutter" first, then "You also have a lot of these"), one category per photo, tags as chips and
+badges; a review page per category with every photo in a virtualised grid, the least sure at the end, nothing
+selected when it opens; Space marks photos for the trash and D trashes the marked ones; H says a photo **Doesn't
+belong**, the one remembered choice; a Restore for every trashing, for 30 days.
 
-- [ ] The tab, as in [categories-tab.md](categories-tab.md) "Built in this order", step 1
+- [x] The tab, as in [categories-tab.md](categories-tab.md) "Built in this order", step 1 (0.6.0; Search still
+      draws its own grid)
 - [ ] Storage per fold (step 2)
-- [ ] Recently trashed, for the whole app (step 3)
+- [~] Recently trashed, for the whole app (step 3): built for the Clutter tab's own trashings; those from
+      Duplicates and Search aren't listed
 - [ ] Report this photo, and the lab's import (step 4)
 
 (Superseded by the design: chips in Search; a suggestion's 10 best and 10 riskiest with **Show all** between
-them, decided 2026-11-18. The review page shows every photo, best first, and the list page's fold shows the 10
-least sure.)
+them, decided 2026-11-18; and, until 2026-12-07, clutter opening with every photo selected. The review page shows
+every photo, best first, and the list page's fold shows the 10 least sure.)
 
 Done when: categories on two libraries I'd act on, in the Categories tab after every scan.
 
@@ -470,7 +474,8 @@ Pocket shots, black frames, heavy blur, floors and ceilings.
       milestone 1's "Accidental shots" category. The AI alone confuses moody or night photos; the
       numbers alone flag artistic blur. Together they should agree on real failures
 - [ ] Counterweights still win: a dark photo of people isn't a failed shot
-- [ ] In the product: one more suggestion chip, same mechanism as 1
+- [ ] In the product: with the Clutter tab's categories and tags, which replaced suggestion chips
+      (an AI-only **Accidental shots** tag is already there)
 
 ## 3. Thinning events `[ ]`
 
@@ -526,7 +531,8 @@ The one that would feel like the app knows you, and the riskiest for memories.
 - Could feed on quick keep/trash swipes through a suggestion, getting better as you go.
 - Needs enough decisions first, so only after milestones 1–4 have real users.
 - Ranking for review only, never "select all". *(Replaced on 2026-11-18 for milestone 1's suggestions:
-  their photos come all ticked, with the riskiest shown; see milestone 1.)*
+  their photos come all ticked, with the riskiest shown. Since 2026-12-07 nothing is selected or marked
+  when a page opens; see milestone 1.)*
 - Decided 2026-11-18, for milestone 1's suggestions:
   - It learns the weights that the developer page sets by hand (milestone 1), and the order of the suggestions.
   - Order: a suggestion the user trashes more from moves up (the share of shown photos trashed,
@@ -549,8 +555,9 @@ The one that would feel like the app knows you, and the riskiest for memories.
 ## How we learn
 
 Evidence comes from my own library, other test libraries and early testers. Optional usage reporting
-was implemented in 0.4.49, off until agreement and silent in ordinary developer builds. Live GA setup,
-report checks and disclosure publication remain before release; see `usage-events-setup.md`.
+was implemented in 0.4.49, off until agreement and silent in ordinary developer builds. Live
+collection was verified on 2026-10-30 and the store disclosure published on 2026-11-13; see
+`usage-events-setup.md`.
 
 ## Also open from the same conversation
 

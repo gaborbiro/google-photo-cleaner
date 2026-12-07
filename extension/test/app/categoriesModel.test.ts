@@ -45,6 +45,8 @@ class FakeCategories {
   protectedNow = new Set<string>();
   failChoices = false;
   sorts = 0;
+  /** How often the library was read. */
+  loads = 0;
   trashCalls: { place: string; keys: string[] }[] = [];
   /** Each batch's photos, so undoing it takes them out of the trash queue as the real store does. */
   batchKeys = new Map<number, string[]>();
@@ -85,7 +87,10 @@ class FakeCategories {
     return {
       places: PLACES,
       listVersion: 'list-1',
-      loadLibrary: async () => this.library(),
+      loadLibrary: async () => {
+        this.loads++;
+        return this.library();
+      },
       sort: async (photos) => {
         this.sorts++;
         const keys = new Set(photos.map((p) => p.mediaKey));
@@ -873,6 +878,83 @@ describe('Trashed from here', () => {
   });
 });
 
+describe('ready before the tab is opened (the user, 2026-12-07)', () => {
+  it('the review tab open on another tab works the categories out while the background page is free; opening Clutter then shows them', async () => {
+    const fake = new FakeCategories();
+    const model = new CategoriesModel(fake.deps());
+    model.backgroundIdle(true);
+    await settle();
+    expect(fake.sorts).toBe(1);
+    model.start();
+    await settle();
+    expect(model.getView().workingText).toBeNull();
+    expect(model.getView().sections[0]!.folds.map((f) => f.name)).toEqual(['Receipts', 'A few more']);
+    expect(fake.sorts).toBe(1);
+    expect(fake.loads).toBe(1);
+  });
+
+  it('waits while a scan or the analysis runs, and starts when it ends; no second start after that', async () => {
+    const fake = new FakeCategories();
+    const model = new CategoriesModel(fake.deps());
+    model.backgroundIdle(false);
+    model.libraryChanged(); // a scan finished, and the analysis is starting
+    await settle();
+    expect(fake.loads).toBe(0);
+    model.backgroundIdle(true);
+    await settle();
+    expect(fake.sorts).toBe(1);
+    model.backgroundIdle(false);
+    model.backgroundIdle(true);
+    await settle();
+    expect(fake.loads).toBe(1);
+  });
+
+  it('photos analysed while it waits are sorted once the analysis is done, not as each scan or batch finishes', async () => {
+    const fake = new FakeCategories();
+    const model = new CategoriesModel(fake.deps());
+    model.backgroundIdle(true);
+    await settle();
+    model.backgroundIdle(false);
+    fake.photos.delete('h-1');
+    model.libraryChanged();
+    model.libraryChanged();
+    await settle();
+    expect(fake.sorts).toBe(1);
+    model.backgroundIdle(true);
+    await settle();
+    expect(fake.sorts).toBe(2);
+    expect(fake.loads).toBe(2);
+  });
+
+  it('opening Clutter starts at once whatever runs, and from then on follows every change, as before', async () => {
+    const fake = new FakeCategories();
+    const model = new CategoriesModel(fake.deps());
+    model.backgroundIdle(false);
+    model.start();
+    await settle();
+    expect(fake.sorts).toBe(1);
+    fake.photos.delete('h-1');
+    model.libraryChanged();
+    await settle();
+    expect(fake.sorts).toBe(2);
+  });
+
+  it('a change held back while the analysis ran is read as soon as Clutter is opened', async () => {
+    const fake = new FakeCategories();
+    const model = new CategoriesModel(fake.deps());
+    model.backgroundIdle(true);
+    await settle();
+    model.backgroundIdle(false);
+    fake.photos.delete('h-1');
+    model.libraryChanged();
+    await settle();
+    model.start();
+    await settle();
+    expect(fake.sorts).toBe(2);
+    expect(fake.loads).toBe(2);
+  });
+});
+
 describe('other tabs', () => {
   it('a trashing elsewhere takes the photos off the list and an open page, without sorting again', async () => {
     const { model, view, fake } = await opened();
@@ -904,6 +986,25 @@ describe('other tabs', () => {
     model.libraryChanged();
     await settle();
     expect(fake.sorts).toBe(2);
+  });
+
+  it('a trashing elsewhere is read once the background page is free, after a start before the tab was opened', async () => {
+    const fake = new FakeCategories();
+    const model = new CategoriesModel(fake.deps());
+    model.backgroundIdle(true);
+    await settle();
+    model.backgroundIdle(false); // Check for new photos: a scan, then the analysis
+    fake.approved.add('k-1');
+    model.libraryChanged();
+    await settle();
+    expect(fake.loads).toBe(1);
+    model.backgroundIdle(true);
+    await settle();
+    expect(fake.loads).toBe(2);
+    model.start();
+    await settle();
+    expect(model.getView().sections[0]!.folds[1]!.countText).toBe('1 category · 2 photos');
+    expect(fake.loads).toBe(2);
   });
 
   it('a failure to work the categories out is said, and counted', async () => {

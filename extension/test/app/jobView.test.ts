@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { NO_ANALYSIS } from '../../src/app/ai/analysis';
 import { endJob, markAlive, NO_PROGRESS, NOT_RESPONDING_TEXT, pauseJob, reportProgress, setFullSpeed, startAnalysisJob, startScanJob } from '../../src/app/shared/job';
 import type { ReportView } from '../../src/app/scan/report';
-import { accountLabel, checkedText, copyReportText, documentTitle, launchButton, protectionText, reviewAccount, reviewPageView, scanTabTitle, scanView, surfaceView, versionLabel, versionLine } from '../../src/app/shared/jobView';
+import { accountLabel, ANALYSIS_FOLLOWS_SCAN_MS, backgroundBusy, checkedText, copyReportText, documentTitle, launchButton, protectionText, reviewAccount, reviewPageView, scanTabTitle, scanView, surfaceView, versionLabel, versionLine } from '../../src/app/shared/jobView';
 import { accountAnswer, markScanning, panelOptions, panelTab, photosTabOf, requestedReviewTab, reviewUrl } from '../../src/app/shared/messages';
 import { ALL_PROTECTED } from '../../src/app/shared/preferences';
 
@@ -361,6 +361,31 @@ describe('the review tab', () => {
     expect(reviewPageView({ ...input, scan: endJob(startScanJob('acc1', 0), 'completed', null, NOW + 5) }).refreshKey).not.toBe(key);
     expect(reviewPageView({ ...input, choices: undefined }).refreshKey).toBeNull(); // still loading
     expect(reviewPageView({ ...input, selected: null }).accountName).toBeNull();
+  });
+
+  it('is free for Clutter’s categories only while no scan or analysis runs or is about to start', () => {
+    const scanFinished = endJob(startScanJob('acc1', 0), 'completed', null, NOW);
+    const analysisDone = endJob(startAnalysisJob('acc1', NOW + 1, null, NO_ANALYSIS), 'completed', null, NOW + 2);
+    const input = { selected: 'acc1', signedIn: null, jobs: [], scan: scanFinished, analysis: analysisDone, choices: ALL_PROTECTED, nowMs: NOW + 3, version: '0.4.14', localBuild: false };
+    expect(reviewPageView(input).backgroundIdle).toBe(true);
+    // Running: a scan, or the analysis (the graphics card's work, which the sorting would hold up).
+    expect(reviewPageView({ ...input, scan: startScanJob('acc1', NOW) }).backgroundIdle).toBe(false);
+    expect(reviewPageView({ ...input, analysis: startAnalysisJob('acc1', NOW + 1, null, NO_ANALYSIS) }).backgroundIdle).toBe(false);
+    // Paused: waiting for the user or for Google Photos, so nothing runs.
+    expect(reviewPageView({ ...input, analysis: pauseJob(startAnalysisJob('acc1', NOW + 1, null, NO_ANALYSIS), NOW + 2) }).backgroundIdle).toBe(true);
+    // A scan that has just finished, its analysis not written as running yet: about to start.
+    const rescanned = endJob(startScanJob('acc1', NOW + 5), 'completed', null, NOW + 10);
+    expect(reviewPageView({ ...input, scan: rescanned, nowMs: NOW + 11 }).backgroundIdle).toBe(false);
+    expect(backgroundBusy(rescanned, analysisDone, NOW + 10 + ANALYSIS_FOLLOWS_SCAN_MS - 1)).toBe(true);
+    // ... unless it never came (the background page closed between the two): Clutter isn't held up for good.
+    expect(backgroundBusy(rescanned, analysisDone, NOW + 10 + ANALYSIS_FOLLOWS_SCAN_MS)).toBe(false);
+    // A scan that stopped starts no analysis; with no analysis ever, there is nothing to wait for.
+    expect(reviewPageView({ ...input, scan: endJob(startScanJob('acc1', NOW + 5), 'failed', null, NOW + 10), nowMs: NOW + 11 }).backgroundIdle).toBe(true);
+    expect(reviewPageView({ ...input, analysis: null }).backgroundIdle).toBe(true);
+    // Not before the jobs have loaded, nor with no account.
+    expect(reviewPageView({ ...input, scan: undefined }).backgroundIdle).toBe(false);
+    expect(reviewPageView({ ...input, analysis: undefined }).backgroundIdle).toBe(false);
+    expect(reviewPageView({ ...input, selected: null }).backgroundIdle).toBe(false);
   });
 });
 

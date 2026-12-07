@@ -253,6 +253,10 @@ One generic store for what users choose about photos, not a table per feature (o
 - The shipped list carries its descriptions' fingerprints, exported by the developer page with the list, so
   users never load the text model for categories. Matching every analysed photo against them takes seconds.
 - Results are saved and worked out again only when the analysis changes or an update ships a new list.
+- They are worked out as soon as the review tab is open, on whichever tab (2026-12-07: the user shouldn't have to
+  click Clutter to get them started), but only while no library scan or analysis runs or is about to start: the
+  sorting takes the processor for seconds, and Chrome runs the extension's pages, the background page included, in
+  one process. Opening Clutter itself starts them at once, whatever runs.
 - Shipped settings as in `STARTING_AXIS_SETTINGS` (trips, pooling, leads), the face vote on since 2026-12-05 (the
   user: ship what the developer page was tuned with). The analysis looks for faces in every photo with the
   developer page's face model and preview size (`ai/faceModel.ts`, 640 px), and keeps them (the `faces` store, boxes

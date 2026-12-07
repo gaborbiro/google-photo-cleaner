@@ -397,6 +397,25 @@ export interface ReviewPageView {
    * change. Null while the jobs and the choices are still loading.
    */
   refreshKey: string | null;
+  /**
+   * The background page is free for work nobody asked for yet (Clutter's categories, worked out before its tab is
+   * opened): the jobs have loaded, and no library scan or analysis is running or about to start ([backgroundBusy]).
+   */
+  backgroundIdle: boolean;
+}
+
+/** How long after a finished scan the analysis it starts may take to show as running. */
+export const ANALYSIS_FOLLOWS_SCAN_MS = 60_000;
+
+/**
+ * A library scan or the analysis is running, or a scan has just finished and the analysis it starts (engine/main.ts,
+ * "One Scan does both") is not running yet: the two are written one after the other, and a page can read between.
+ * A paused job is not busy: it waits for the user or for Google Photos.
+ */
+export function backgroundBusy(scan: ScanJob | null, analysis: AnalysisJob | null, nowMs: number): boolean {
+  if (scan?.status === 'running' || analysis?.status === 'running') return true;
+  const scanFinishedAtMs = scan?.status === 'finished' ? scan.finishedAtMs : null;
+  return scanFinishedAtMs !== null && analysis !== null && analysis.startedAtMs < scanFinishedAtMs && nowMs - scanFinishedAtMs < ANALYSIS_FOLLOWS_SCAN_MS;
 }
 
 /**
@@ -452,6 +471,7 @@ export function reviewPageView(input: {
       })),
     refreshKey: scan === undefined || analysis === undefined || choices === undefined ? null
       : `${scan?.finishedAtMs ?? '-'}:${analysis?.finishedAtMs ?? '-'}:${JSON.stringify(choices)}`,
+    backgroundIdle: selected !== null && scan !== undefined && analysis !== undefined && !backgroundBusy(scan, analysis, nowMs),
   };
 }
 

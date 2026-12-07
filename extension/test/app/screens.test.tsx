@@ -38,6 +38,8 @@ vi.mock('react-dom/client', async (original) => {
  * The Categories tab's list: a small one for the two-number photos of [scannedAndAnalysed], each description a
  * direction (photos 0–2 near Receipts, 3 near Food, 4 and 5 near People), with its fingerprints shipped.
  */
+/** How often the Categories tab read the shipped fingerprints: once per page, as it starts sorting. */
+const shippedReads = vi.hoisted(() => ({ count: 0 }));
 vi.mock('../../src/app/categories/shipped', async () => {
   const { kindOf, PLAIN_AXIS_SETTINGS } = await import('../../src/app/search/clutterAxes');
   const at = (degrees: number) => Float32Array.from([Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)]);
@@ -52,7 +54,10 @@ vi.mock('../../src/app/categories/shipped', async () => {
     SHIPPED: {
       list: { categories: parts.map(([id, label, axis, verdict, description]) => ({ id, label, kind: kindOf(verdict), axis, verdict, descriptions: [description] })), exceptions: [] },
       settings: PLAIN_AXIS_SETTINGS.raw,
-      fingerprints: async () => new Map(parts.map(([, , , , description, degrees]) => [description, at(degrees)])),
+      fingerprints: async () => {
+        shippedReads.count++;
+        return new Map(parts.map(([, , , , description, degrees]) => [description, at(degrees)]));
+      },
     },
   };
 });
@@ -215,6 +220,7 @@ beforeEach(() => {
   pretendExtension();
   pretendLayout();
   localStorage.clear();
+  shippedReads.count = 0;
   errors = vi.spyOn(console, 'error');
 });
 
@@ -1283,6 +1289,23 @@ async function categoriesShown() {
 }
 
 describe('the Categories tab', () => {
+  it('is worked out while another tab shows, so Clutter opens on its list; never while the analysis runs (the user, 2026-12-07)', async () => {
+    await scannedAndAnalysed(indexedDB);
+    const jobs = new IndexedDbJobStore(indexedDB);
+    // Check for new photos: the analysis of the new ones is running on the background page.
+    await jobs.update(jobId('analysis', 'account-a'), (previous) => startAnalysisJob('account-a', NOW, previous?.kind === 'analysis' ? previous : null, NO_ANALYSIS));
+    const root = await open('review', '?account=account-a#duplicates');
+    await vi.waitFor(() => expect(labels(root)).toHaveLength(3), { timeout: 3_000 });
+    expect(shippedReads.count).toBe(0);
+    expect(root.querySelector('.categories')).toBeNull(); // Clutter never opened
+
+    await jobs.update(jobId('analysis', 'account-a'), (job) => endJob(job!, 'completed', null, NOW));
+    await vi.waitFor(() => expect(shippedReads.count).toBe(1), { timeout: 3_000 });
+    await click(root, 'Clutter');
+    await shows(root, 'Probably clutter', 'A few more');
+    expect(shippedReads.count).toBe(1);
+  });
+
   it('the list: arrows and Enter open "A few more" and a category, with its surest photos; Review opens its review page, the Clutter tab comes back, Esc doesn’t', async () => {
     const root = await categoriesShown();
     expect(root.querySelector('.categories:not([hidden]) .list-head > .protection-line')?.textContent).toBe('Never trashed: favourites, photos in an album and archived photos. Change');

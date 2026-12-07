@@ -446,6 +446,12 @@ export class CategoriesModel {
   private batchList: Batch[] = [];
   private groups = new Map<string, Group>();
   private started = false;
+  /** The user opened the tab: from then on it follows every change at once, as it always did. */
+  private openedByUser = false;
+  /** No library scan or analysis runs, or is about to, in the background page ([backgroundIdle]). */
+  private idle = false;
+  /** A change came while the background page was busy and the tab had not been opened: read once it is idle. */
+  private heldBack = false;
   private loadingText: string | null = null;
   private failure: string | null = null;
   private reloadWanted = false;
@@ -522,20 +528,49 @@ export class CategoriesModel {
 
   // --- loading ---
 
-  /** The tab was opened: the library is read and its photos sorted into categories, once. */
+  /**
+   * The tab was opened: the library is read and its photos sorted into categories, once, whatever runs in the
+   * background page; a change held back meanwhile ([libraryChanged]) is read now.
+   */
   start(): void {
-    if (this.started) return;
-    this.started = true;
-    void this.reload();
+    this.openedByUser = true;
+    this.beginOrCatchUp();
+  }
+
+  /**
+   * The review tab is open, on whichever tab, and [idle] says whether the background page is free: no library scan or
+   * analysis running or about to start. While it is, the categories are worked out without waiting for a click on
+   * the tab, so they are ready when it is first opened (the user, 2026-12-07: "they shouldn't wait to have to click on
+   * clutter to get started"). Never while it is busy: sorting a large library takes the processor for many seconds,
+   * and Chrome runs the extension's pages, the background page with its analysis included, in one process.
+   */
+  backgroundIdle(idle: boolean): void {
+    this.idle = idle;
+    if (idle) this.beginOrCatchUp();
+  }
+
+  private beginOrCatchUp(): void {
+    if (!this.started) {
+      this.started = true;
+      void this.reload();
+    } else if (this.heldBack) {
+      this.heldBack = false;
+      void this.reload();
+    }
   }
 
   /**
    * The library, the analysis or the decisions changed (a scan, photos analysed, a trashing or restore in another
    * tab): read them again. The categories are worked out again only when the analysed photos changed; an open review
-   * page keeps its photos, without those trashed since.
+   * page keeps its photos, without those trashed since. Before the tab was ever opened, this waits while the background
+   * page is busy ([backgroundIdle]).
    */
   libraryChanged(): void {
     if (!this.started) return;
+    if (!this.openedByUser && !this.idle) {
+      this.heldBack = true;
+      return;
+    }
     void this.reload();
   }
 

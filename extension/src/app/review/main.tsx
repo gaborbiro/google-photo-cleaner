@@ -144,6 +144,12 @@ function Review() {
       categories?.libraryChanged();
     }
   }, [search, categories, refreshKey]);
+  // Clutter's categories are worked out without waiting for its tab, while the background page is free. After the
+  // effect above, so a first start that comes with a finished scan or analysis reads the library once, not twice.
+  const { backgroundIdle } = page;
+  useEffect(() => {
+    categories?.backgroundIdle(backgroundIdle);
+  }, [categories, backgroundIdle]);
   // All three record decisions in the same trash queue: what one decides, the others show.
   useEffect(() => {
     if (duplicates === null || search === null || categories === null) return;

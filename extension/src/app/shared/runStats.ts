@@ -26,10 +26,21 @@ export type RefreshAuditOutcome =
   | { kind: 'no earlier read' }
   | { kind: 'failed'; reason: string };
 
+/** Whether a library read was a full read or a quick refresh (scan/quickRefresh.ts), and what it carried over. */
+export interface ReadKind {
+  kind: 'full read' | 'quick refresh';
+  /** When the full read behind the album contents started: this read's own start for a full read. */
+  fullReadStartedAtMs: number;
+  /** Albums whose contents this read carried over instead of reading them again. */
+  albumsCarried: number;
+}
+
 export interface ScanRunStats {
   stage: 'library read';
   listings: Record<string, ListingStats>;
-  /** Set once the read finished (2026-12-07; absent in stats saved before). */
+  /** Set when the read began (2026-12-07; absent in stats saved before). */
+  read?: ReadKind;
+  /** Set once a full read finished (2026-12-07; absent in stats saved before, and after a quick refresh). */
   refreshAudit?: RefreshAuditOutcome;
 }
 
@@ -104,6 +115,15 @@ export class ScanStats {
 
   audited(outcome: RefreshAuditOutcome): void {
     this.stats.refreshAudit = outcome;
+  }
+
+  began(kind: ReadKind['kind'], fullReadStartedAtMs: number): void {
+    this.stats.read = { kind, fullReadStartedAtMs, albumsCarried: 0 };
+  }
+
+  albumCarried(): void {
+    if (this.stats.read === undefined) throw new Error('An album was carried over before the read began.');
+    this.stats.read.albumsCarried++;
   }
 }
 

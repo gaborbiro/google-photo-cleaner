@@ -179,6 +179,11 @@ describe('the recent runs in the diagnostics text', () => {
       '     Favourites: 1 added, 0 removed · Archive: 0 added, 0 removed',
     ].join('\n'));
     expect(text(run({ kind: 'no earlier read' }))).toContain('   Quick refresh check: no earlier full read to compare with');
+    const read = (r: NonNullable<Extract<RunEntry['stats'], { stage: 'library read' }>['read']>): RunEntry => ({ ...run({ kind: 'no earlier read' }), stats: { stage: 'library read', listings: {}, read: r } });
+    expect(text(read({ kind: 'full read', fullReadStartedAtMs: start, albumsCarried: 0 }))).toContain('completed · version 0.6.9\n   Full read\n   No requests yet');
+    expect(text(read({ kind: 'quick refresh', fullReadStartedAtMs: start - 3 * 86_400_000, albumsCarried: 80 })))
+      .toContain('\n   Quick refresh: 80 unchanged albums carried over, back to the full read of 4 Dec 2026, 09:00:00\n');
+    expect(text(read({ kind: 'quick refresh', fullReadStartedAtMs: start, albumsCarried: 1 }))).toContain('Quick refresh: 1 unchanged album carried over');
     expect(text(run({ kind: 'failed', reason: 'Out of memory' }))).toContain('   Quick refresh check failed: Out of memory');
   });
 

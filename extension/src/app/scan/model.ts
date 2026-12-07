@@ -15,6 +15,13 @@ export interface ScanRun {
   finishedAtMs: number | null;
   status: RunStatus;
   statusReason: string | null;
+  /**
+   * A quick refresh (quickRefresh.ts): the completed read it carries unchanged albums over from; null for a
+   * full read. Absent in runs from before quick refreshes, which were all full reads. The shared rules don't read it.
+   */
+  basisRunId?: number | null;
+  /** When the full read behind this run's album contents started: its own start for a full read; absent as above. */
+  fullReadStartedAtMs?: number;
 }
 
 /** Resume point of one phase; [scope] is the album key for album members, empty otherwise. */
@@ -26,6 +33,8 @@ export interface PhaseCursor {
   entriesSeen: number;
   duplicateEntries: number;
   completed: boolean;
+  /** An album's contents carried over from this earlier run by a quick refresh, not read (absent when read). */
+  carriedFrom?: number;
 }
 
 export interface InventoryItem {

@@ -1,8 +1,8 @@
-// A spike (2026-12-07): would a quick refresh have been safe? It changes nothing: a full library read
-// still happens. When one finishes, this compares it with the previous full read and works out what a
-// quick refresh would have done, which reads album contents again only for albums whose item count or
-// modified time changed, and the library only down to the first photo it already knew. The answer
-// shows in Copy diagnostics. Numbers only: no keys, titles or dates.
+// Would a quick refresh (quickRefresh.ts) have been safe? When a full library read finishes, this compares
+// it with the read before and works out what a quick refresh would have done: read album contents again
+// only for albums whose item count or modified time changed. It also measures a shortcut not taken yet:
+// reading the library only down to the first photo it already knew. The answer shows in Copy diagnostics.
+// Numbers only: no keys, titles or dates. It began as the spike that showed the rule held (2026-12-07).
 //
 // The one number that must stay 0 is `albums.missedByQuickRefresh`: albums a quick refresh would
 // have skipped although photos were added to them, photos that would then have been trashable

@@ -1,11 +1,14 @@
-// The quick-refresh check (scan/refreshAudit.ts), a spike: when a full library read finishes, what a quick
-// refresh would have skipped and missed, compared with the read before. It runs through the real scan.
+// The quick-refresh check (scan/refreshAudit.ts): when a full library read finishes, what a quick refresh would
+// have skipped and missed, compared with the read before. It runs through the real scan. A full read comes once
+// the last one is a week old (quick refreshes in between aren't checked), so the second read here is a week on.
 
 import { describe, expect, it } from 'vitest';
+import { FULL_READ_EVERY_MS } from '../../src/app/scan/quickRefresh';
 import { ScanStats } from '../../src/app/shared/runStats';
 import { fakeAlbum, fakeItem, FakePhotos, newStore, NOW, scan } from './fakes';
 
-const HOUR = 3_600_000;
+/** When the next full read comes. */
+const WEEK = FULL_READ_EVERY_MS;
 
 /** 10 photos, newest first; albums A = {2,3,4}, B = {4,5}, D = {8}. */
 function account(): FakePhotos {
@@ -22,7 +25,7 @@ async function twoReads(change: (photos: FakePhotos) => void) {
   await scan(photos, store, { stats: first });
   change(photos);
   const second = new ScanStats();
-  const { outcome } = await scan(photos, store, { stats: second, nowMs: NOW + HOUR });
+  const { outcome } = await scan(photos, store, { stats: second, nowMs: NOW + WEEK });
   return { first: first.stats.refreshAudit, second: second.stats.refreshAudit, outcome, store };
 }
 
@@ -50,7 +53,7 @@ describe('the quick-refresh check', () => {
     expect(second).toEqual({
       kind: 'compared',
       audit: {
-        sincePreviousMs: HOUR,
+        sincePreviousMs: WEEK,
         albums: {
           now: 4, added: 1, removed: 0, compared: 3, photosAdded: 2, onlyPhotosRemoved: 0, noModifiedTime: 0,
           addedButSameCount: 1, addedButSameModifiedTime: 2, wouldSkip: 1, missedByQuickRefresh: 1, photosMissed: 1, readForNothing: 1,
@@ -70,7 +73,7 @@ describe('the quick-refresh check', () => {
     const store = newStore();
     await scan(photos, store);
     const stats = new ScanStats();
-    await scan(photos, store, { stats, nowMs: NOW + HOUR });
+    await scan(photos, store, { stats, nowMs: NOW + WEEK });
     expect(stats.stats.refreshAudit).toMatchObject({ kind: 'compared', audit: { albums: { compared: 1, noModifiedTime: 1, wouldSkip: 0, readForNothing: 1, missedByQuickRefresh: 0 } } });
   });
 

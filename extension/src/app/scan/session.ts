@@ -9,6 +9,7 @@ import { durationBucket } from '../shared/usage';
 import type { AlbumStatus, ScanPhase, ScanRun } from './model';
 import { INCOMPATIBLE_TEXT, logGoogleProblem, refusedText, type GoogleProblem } from '../shared/googleProblems';
 import { ScanStats } from '../shared/runStats';
+import { canCarryAlbum, fullReadStartedAtMs, refreshBasis } from './quickRefresh';
 import { auditRefresh } from './refreshAudit';
 import { SCREENSHOTS_DOCUMENT_KIND, SourceError, waitingForPhotosText, waitsForPhotos, type PhotosSource } from './source';
 
@@ -142,7 +143,9 @@ class ScanSession {
 
     const latest = await store.latestRun(account);
     const unfinished = latest && (latest.status === 'RUNNING' || latest.status === 'PAUSED') ? latest : null;
-    this.run = unfinished ?? (await store.createRun(account, this.now()));
+    // A new read builds on the last completed one when its full read is recent: a quick refresh (quickRefresh.ts).
+    this.run = unfinished ?? (await store.createRun(account, this.now(), refreshBasis(await store.previousCompletedRun(account, null), this.now())));
+    this.stats.began(this.run.basisRunId == null ? 'full read' : 'quick refresh', fullReadStartedAtMs(this.run));
     await store.updateRunStatus(this.run.id, 'RUNNING', null, null);
     emitUsage({ name: 'scan_started', params: {} }, `scan:${this.run.id}:started`);
     if (unfinished) this.libraryReachedMs = await store.oldestTakenAtMs(this.run.id);
@@ -159,8 +162,8 @@ class ScanSession {
       this.phase = null;
       this.notice = null;
       await store.updateRunStatus(this.run.id, 'COMPLETED', null, this.now());
-      // Before the previous read is dropped: what a quick refresh would have done (spike, refreshAudit.ts).
-      await this.auditRefresh();
+      // After a full read, before the previous read is dropped: what a quick refresh would have missed (refreshAudit.ts).
+      if (this.run.basisRunId == null) await this.auditRefresh();
       await store.deleteOtherRuns(account, this.run.id);
       await this.emitProgress();
       emitUsage({ name: 'scan_finished', params: { duration_bucket: durationBucket(this.now() - this.run.startedAtMs) } }, `scan:${this.run.id}:finished`);
@@ -182,9 +185,9 @@ class ScanSession {
   }
 
   /**
-   * Compares this finished read with the previous one and keeps the outcome in the run's numbers. A
-   * spike that changes nothing: if it fails, the scan still completes, and the failure is logged and
-   * shows in Copy diagnostics.
+   * Compares this finished full read with the previous read and keeps the outcome in the run's numbers:
+   * the check that quick refreshes stay safe. It changes nothing: if it fails, the scan still completes,
+   * and the failure is logged and shows in Copy diagnostics.
    */
   private async auditRefresh(): Promise<void> {
     const { store, account } = this.deps;
@@ -272,9 +275,19 @@ class ScanSession {
 
   private async albumMembersPhase(): Promise<void> {
     this.phase = 'ALBUM_MEMBERS';
-    for (const status of await this.deps.store.albums(this.run.id)) {
+    const store = this.deps.store;
+    const basisRunId = this.run.basisRunId ?? null;
+    // In a quick refresh: the albums as the read built on had them, to carry over those that didn't change.
+    const then = new Map(basisRunId === null ? [] : (await store.albums(basisRunId)).map((s) => [s.album.albumKey, s]));
+    for (const status of await store.albums(this.run.id)) {
       if (status.membersComplete && status.failureReason === null) continue;
-      if (status.failureReason !== null) await this.deps.store.resetPhase(this.run.id, 'ALBUM_MEMBERS', status.album.albumKey);
+      if (basisRunId !== null && status.failureReason === null && canCarryAlbum(then.get(status.album.albumKey), status.album)) {
+        await store.carryAlbum(this.run.id, basisRunId, status.album.albumKey);
+        this.stats.albumCarried();
+        await this.emitProgress();
+        continue;
+      }
+      if (status.failureReason !== null) await store.resetPhase(this.run.id, 'ALBUM_MEMBERS', status.album.albumKey);
       await this.readAlbum(status);
     }
   }

@@ -90,6 +90,12 @@ and copy the console (right-click the page → Inspect → Console).
    again, then step 2 carries on without redoing photos already analysed.
    With the photo list more than a day old, Duplicates still shows its groups with a banner: **F**
    and **S** work, **D** refuses until **Check for new photos** has run.
+   Within a week of the last full read, **Check for new photos** is a quick refresh: it reads album
+   contents again only for albums that changed. Add a photo to one album, and in another swap a photo
+   for a different one (the count stays the same), then press it: Copy diagnostics shows
+   "Quick refresh: N unchanged albums carried over" for that run, and with album protection on, both
+   new photos are protected. Once the last full read is a week old (set the clock ahead), the run says
+   "Full read" and is followed by a "Quick refresh check" whose **MISSED** is 0.
 8. Note the speed (photos per second) and how long the full library took. Before a release, add a row to
    [speed-log.md](speed-log.md) for your computer (photos/s over the last minute and the "Per photo (ms)"
    line, at full speed, after 10 minutes or more). More than 10% slower than its last row: find out why

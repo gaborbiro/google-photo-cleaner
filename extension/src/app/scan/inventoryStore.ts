@@ -14,6 +14,7 @@ import type {
   ScanPhase,
   ScanRun,
 } from './model';
+import type { RefreshBasis } from './quickRefresh';
 
 export type PageEntries =
   | { phase: 'LIBRARY'; entries: InventoryItem[] }
@@ -55,8 +56,8 @@ export class IndexedDbInventoryStore {
     return runs.reduce<ScanRun | null>((latest, run) => (latest === null || run.id > latest.id ? run : latest), null);
   }
 
-  /** The newest completed run of [account] other than [runId]: the full read before it, kept until [runId] completes. */
-  async previousCompletedRun(account: string, runId: number): Promise<ScanRun | null> {
+  /** The newest completed run of [account] other than [runId] (if given): the read before it, kept until [runId] completes. */
+  async previousCompletedRun(account: string, runId: number | null): Promise<ScanRun | null> {
     const tx = await this.tx([STORES.runs], 'readonly');
     const runs = await request(tx.objectStore(STORES.runs).index('account').getAll(account) as IDBRequest<ScanRun[]>);
     return runs
@@ -64,9 +65,14 @@ export class IndexedDbInventoryStore {
       .reduce<ScanRun | null>((latest, run) => (latest === null || run.id > latest.id ? run : latest), null);
   }
 
-  async createRun(account: string, startedAtMs: number): Promise<ScanRun> {
+  /** A new run; with [basis], a quick refresh that may carry unchanged albums over from that read (quickRefresh.ts). */
+  async createRun(account: string, startedAtMs: number, basis: RefreshBasis | null = null): Promise<ScanRun> {
     const tx = await this.tx([STORES.runs], 'readwrite');
-    const draft = { accountFingerprint: account, startedAtMs, finishedAtMs: null, status: 'RUNNING' as RunStatus, statusReason: null };
+    const draft = {
+      accountFingerprint: account, startedAtMs, finishedAtMs: null, status: 'RUNNING' as RunStatus, statusReason: null,
+      basisRunId: basis?.runId ?? null,
+      fullReadStartedAtMs: basis?.fullReadStartedAtMs ?? startedAtMs,
+    };
     const id = Number(await request(tx.objectStore(STORES.runs).add(draft)));
     await committed(tx);
     return { id, ...draft };
@@ -170,6 +176,30 @@ export class IndexedDbInventoryStore {
     // A failure that can't be recorded must not vanish: it is what keeps the scan from counting as complete.
     if (!album) throw new Error(`Album ${albumKey} is not in scan run ${runId}`);
     albums.put({ ...album, failureReason: reason });
+    await committed(tx);
+  }
+
+  /**
+   * Carries one album's contents over from run [fromRunId] into [runId], instead of reading them: its
+   * entries, and a completed resume point that says where they came from. Whatever [runId] had read of
+   * the album before is replaced. One transaction: it happens completely or not at all.
+   */
+  async carryAlbum(runId: number, fromRunId: number, albumKey: string): Promise<void> {
+    const tx = await this.tx([STORES.albumMembers, STORES.cursors], 'readwrite');
+    const members = tx.objectStore(STORES.albumMembers);
+    const cursors = tx.objectStore(STORES.cursors);
+    const from = await request(cursors.get([fromRunId, 'ALBUM_MEMBERS', albumKey]) as IDBRequest<CursorRow | undefined>);
+    if (!from?.completed) {
+      tx.abort();
+      throw new Error(`Album ${albumKey} was not read completely in scan run ${fromRunId}`);
+    }
+    const rows = await request(members.getAll(prefixRange(fromRunId, albumKey)) as IDBRequest<(EntryRef & { runId: number; albumKey: string })[]>);
+    members.delete(prefixRange(runId, albumKey));
+    for (const row of rows) members.put({ ...row, runId });
+    cursors.put({
+      runId, phase: 'ALBUM_MEMBERS', scope: albumKey, nextPageToken: null, pagesDone: 0,
+      entriesSeen: from.entriesSeen, duplicateEntries: from.duplicateEntries, completed: true, carriedFrom: fromRunId,
+    } satisfies CursorRow);
     await committed(tx);
   }
 

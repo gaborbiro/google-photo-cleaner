@@ -6,7 +6,7 @@ import type { ReportView } from '../scan/report';
 import { n } from './format';
 import type { AnalysisJob, ScanJob } from './job';
 import { MAX_PROBLEMS, MAX_RUNS, PROBLEM_MAX_AGE_MS, type ProblemEntry, type RunEntry } from './problemLog';
-import type { AnalysisRunStats, ListingStats, RefreshAuditOutcome, ScanRunStats } from './runStats';
+import type { AnalysisRunStats, ListingStats, ReadKind, RefreshAuditOutcome, ScanRunStats } from './runStats';
 import type { UsageAnswer } from './usage';
 
 export interface DiagnosticsInput {
@@ -111,9 +111,17 @@ function listingLine(label: string, l: ListingStats): string {
 function scanRunLines(s: ScanRunStats): string[] {
   const listings = Object.entries(s.listings);
   return [
+    ...(s.read === undefined ? [] : [readKindLine(s.read)]),
     ...(listings.length === 0 ? ['   No requests yet'] : listings.map(([label, l]) => listingLine(label, l))),
     ...(s.refreshAudit === undefined ? [] : refreshAuditLines(s.refreshAudit)),
   ];
+}
+
+/** A full read, or a quick refresh and what it carried over (scan/quickRefresh.ts). */
+function readKindLine(r: ReadKind): string {
+  return r.kind === 'full read'
+    ? '   Full read'
+    : `   Quick refresh: ${n(r.albumsCarried)} unchanged ${r.albumsCarried === 1 ? 'album' : 'albums'} carried over, back to the full read of ${when(r.fullReadStartedAtMs)}`;
 }
 
 /** The quick-refresh check (scan/refreshAudit.ts): what a quick refresh would have skipped, and missed. */

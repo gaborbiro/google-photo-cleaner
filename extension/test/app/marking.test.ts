@@ -59,10 +59,4 @@ describe('a click on blank space clears the selection', () => {
       expect(clickClearsSelection(at(keeps))).toBe(false);
     }
   });
-
-  it("on Search a click on the question's text clears it still", () => {
-    expect(clickClearsSelection(at('.confirm'), false)).toBe(true);
-    expect(clickClearsSelection(at('button', '.confirm'), false)).toBe(false);
-    expect(clickClearsSelection(at('.search-tile-image'), false)).toBe(false);
-  });
 });

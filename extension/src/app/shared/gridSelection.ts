@@ -109,16 +109,10 @@ export interface Clicked {
 
 /** What a click may land on and still keep the selection: a photo, anything that acts, a field, and the question in the bar. */
 const KEEPS_SELECTION = '.search-tile-image, button, a, input, select, textarea, .confirm';
-/** Search's results until it is decided whether a click on its question's text keeps the selection too. */
-const KEEPS_SELECTION_SEARCH = '.search-tile-image, button, a, input, select, textarea';
 
-/**
- * Whether a click on [target] is on blank space of the page, which clears the selection, as in a file manager.
- * [questionKeeps]: a click on the question in the bar keeps it (a Clutter page); Search's question goes with the
- * selection today.
- */
-export function clickClearsSelection(target: Clicked, questionKeeps = true): boolean {
-  return !target.closest(questionKeeps ? KEEPS_SELECTION : KEEPS_SELECTION_SEARCH);
+/** Whether a click on [target] is on blank space of the page, which clears the selection, as in a file manager. */
+export function clickClearsSelection(target: Clicked): boolean {
+  return !target.closest(KEEPS_SELECTION);
 }
 
 /** A click on blank space: nothing selected. */

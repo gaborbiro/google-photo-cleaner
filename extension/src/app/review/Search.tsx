@@ -102,7 +102,7 @@ export function Search({ model, stats, active, protectionText, openScan, openSet
 
   return (
     <ScrollFrame className="search" active={active} style={tileSizeStyle(view.tilePx)} onClick={(e) => {
-      if (clickClearsSelection(e.target as Element, false)) model.clearSelection();
+      if (clickClearsSelection(e.target as Element)) model.clearSelection();
     }}>
       <section className="collapsing search-head">
         <label htmlFor="search-query">Describe the photos</label>

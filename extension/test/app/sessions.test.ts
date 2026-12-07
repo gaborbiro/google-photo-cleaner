@@ -424,7 +424,7 @@ describe("Google Photos' trash", () => {
     google.fail = { error: { kind: 'PREVIEW_UNAVAILABLE', message: 'odd' }, workDone: false };
     await queuePass();
     expect(await problems()).toEqual({
-      stopped: false, failed: 1, failedReason: 'Google Photos accepted the request, but the photo is not in its trash', restoreFailing: 0, restoreReason: null,
+      stopped: false, failed: 1, failedReason: "odd; the photo is not in Google Photos' trash", restoreFailing: 0, restoreReason: null,
     });
 
     await search.sweep(['lib-4']);
@@ -432,7 +432,7 @@ describe("Google Photos' trash", () => {
     await review.undo();
     google.fail = { error: { kind: 'PREVIEW_UNAVAILABLE', message: 'odd' }, workDone: false };
     await queuePass();
-    expect(await problems()).toMatchObject({ failed: 1, restoreFailing: 1, restoreReason: 'Google Photos accepted the request, but the photo is still in its trash' });
+    expect(await problems()).toMatchObject({ failed: 1, restoreFailing: 1, restoreReason: "odd; the photo is still in Google Photos' trash" });
 
     // Google answers in a way Photo Cleaner can't use: the queue stops, and that is what the restore waits on now.
     vi.spyOn(console, 'warn').mockImplementation(() => {});

@@ -5,6 +5,8 @@
 import { IndexedDbAnalysisStore } from '../ai/analysisStore';
 import { FACE_MODEL } from '../ai/faces';
 import { IndexedDbReviewStore } from '../duplicates/reviewStore';
+import { loadLatestScan } from '../duplicates/latestScan';
+import { queueForTrash } from '../duplicates/queueForTrash';
 import { wakeTrashQueue } from '../duplicates/session';
 import { IndexedDbInventoryStore } from '../scan/inventoryStore';
 import { classify } from '../scan/report';
@@ -12,7 +14,6 @@ import { ALL_PROTECTED, IndexedDbPreferences } from '../shared/preferences';
 import { n } from '../shared/format';
 import { browserSizeMemory } from '../shared/photoSize';
 import { previewDataUrl } from '../shared/previews';
-import { SCAN_OUT_OF_DATE_SWEEP } from '../search/searchModel';
 import type { AxisList } from '../search/clutterAxes';
 import { ABOUT } from './about';
 import type { Batch, CategoriesDeps, CategoriesLibrary, CategoriesPhoto, CategoryTrashResult, PlaceInfo, ProtectionReason } from './categoriesModel';
@@ -72,27 +73,18 @@ export function listVersion(shipped: Pick<ShippedList, 'list' | 'settings'>): st
   return (a >>> 0).toString(16).padStart(8, '0') + (b >>> 0).toString(16).padStart(8, '0');
 }
 
-async function loadLibrary({ inventory, analysis, review, preferences }: CategoriesStores, account: string, nowMs: number): Promise<CategoriesLibrary> {
-  const protection = await preferences.protection(account);
-  const empty = (blocked: CategoriesLibrary['blocked']): CategoriesLibrary => ({ blocked, scanOutOfDate: false, photos: new Map(), photosInLibrary: 0, protection });
-  const run = await inventory.latestRun(account);
-  if (!run) return empty('NOT_SCANNED');
-  const snapshot = await inventory.snapshot(run.id);
-  const current = classify(snapshot, nowMs, protection);
-  const coverage = current.report.coverage;
-  if (!coverage.isComplete) return empty('SCAN_UNFINISHED');
-  // As in Search: an old scan is shown as it was when it finished; only trashing waits for a fresh one.
-  if (coverage.isStale && coverage.finishedAtMs === null) throw new Error('A finished library scan has no finish time.');
-  const at = coverage.isStale ? coverage.finishedAtMs! : nowMs;
-  const classification = coverage.isStale ? classify(snapshot, at, protection) : current;
-  // With every protection on: what would protect the photos a switched-off protection lets through.
-  const allOn = classify(snapshot, at, ALL_PROTECTED);
+async function loadLibrary(stores: CategoriesStores, account: string, nowMs: number): Promise<CategoriesLibrary> {
+  const latest = await loadLatestScan(stores, account, nowMs);
+  if (latest.blocked) return { blocked: latest.blocked, scanOutOfDate: false, photos: new Map(), photosInLibrary: 0, protection: latest.protection };
+  const { analysis } = stores;
+  const { snapshot, classification } = latest;
+  // With every protection on, at the same time: what would protect the photos a switched-off protection lets through.
+  const allOn = classify(snapshot, latest.classifiedAtMs, ALL_PROTECTED);
   const settings = await analysis.settings(account);
   const analysed = new Map((settings ? await analysis.embeddings(settings.modelKey, account) : []).map((e) => [e.mediaKey, e]));
   const facesOf = new Map((await analysis.faces(FACE_MODEL, account)).map((f) => [f.mediaKey, f.faces]));
   const classified = new Map(classification.items.map((i) => [i.mediaKey, i]));
   const wouldProtect = new Map(allOn.items.map((i) => [i.mediaKey, i.protectionReasons as ProtectionReason[]]));
-  const approved = new Set((await review.activeDecisions(account)).filter((d) => d.kind === 'APPROVED').flatMap((d) => d.items.map((i) => i.mediaKey)));
   const googleScreenshots = new Set(snapshot.googleScreenshotMediaKeys);
   const photos = new Map<string, CategoriesPhoto>();
   let photosInLibrary = 0;
@@ -116,11 +108,11 @@ async function loadLibrary({ inventory, analysis, review, preferences }: Categor
       status,
       protectedBy: status === 'protected' ? (c!.protectionReasons as ProtectionReason[]) : [],
       unprotected: status === 'trashable' ? reasonsWithAllOn(wouldProtect, item.mediaKey) : [],
-      approved: approved.has(item.mediaKey),
+      approved: latest.approved.has(item.mediaKey),
       googleScreenshot: googleScreenshots.has(item.mediaKey),
     });
   }
-  return { blocked: null, scanOutOfDate: coverage.isStale, photos, photosInLibrary, protection };
+  return { blocked: null, scanOutOfDate: latest.scanOutOfDate, photos, photosInLibrary, protection: latest.protection };
 }
 
 /**
@@ -135,29 +127,21 @@ export function reasonsWithAllOn(wouldProtect: ReadonlyMap<string, ProtectionRea
 
 /**
  * Moves the photos to the trash queue as one batch of [place], after checking each again against a fresh
- * classification, as Search's sweep does: one protected, gone or queued elsewhere since is left out, never trashed.
+ * classification (duplicates/queueForTrash.ts), as Search's sweep does: one protected, gone or queued elsewhere since is left out, never trashed.
  * Nothing goes while the scan can't be trusted. The batch's photos are recorded as trashed from [place], with its name.
  */
 async function trash(stores: CategoriesStores, account: string, place: PlaceInfo, mediaKeys: string[], list: string, nowMs: number, wake: () => void): Promise<CategoryTrashResult> {
-  if (mediaKeys.length === 0) throw new Error('Nothing is selected for the trash.');
-  const library = await loadLibrary(stores, account, nowMs);
-  if (library.blocked) throw new Error('The library scan is no longer usable; check for new photos on the Scan tab first.');
-  if (library.scanOutOfDate) throw new Error(SCAN_OUT_OF_DATE_SWEEP);
-  const stillTrashable = (k: string) => {
-    const p = library.photos.get(k);
-    return p !== undefined && p.status === 'trashable' && !p.approved;
-  };
-  const queued = mediaKeys.filter(stillTrashable);
-  const leftOut = mediaKeys.filter((k) => !stillTrashable(k));
-  if (queued.length === 0) return { queued, leftOut, decisionId: null };
-  const items = [...queued].sort().map((k) => ({ mediaKey: k, dedupKey: library.photos.get(k)!.dedupKey }));
-  const decisionId = await stores.review.recordDecision(account, `${BATCH_PREFIX}${place.id}:${nowMs}`, 'APPROVED', items, queued, nowMs);
-  wake();
+  const result = await queueForTrash(stores, account, mediaKeys, `${BATCH_PREFIX}${place.id}:${nowMs}`, nowMs, wake, UNUSABLE_SCAN);
+  const { queued, decisionId } = result;
+  if (decisionId === null) return result;
   const trashed: NewChoice[] = queued.map((mediaKey) => ({ mediaKey, kind: 'trashed', atMs: nowMs, context: { place: place.id, list, label: place.label, decisionId } }));
   // The batch is queued whatever happens here; without these records it shows under the category's name of today.
   await stores.choices.record(account, trashed).catch((error: unknown) => console.error('Photo Cleaner: a trashing could not be recorded with its category', error));
-  return { queued, leftOut, decisionId };
+  return result;
 }
+
+/** The tab's refusal while the latest scan can't be used. */
+const UNUSABLE_SCAN = 'The library scan is no longer usable; check for new photos on the Scan tab first.';
 
 async function batches(stores: CategoriesStores, account: string, places: PlaceInfo[]): Promise<Batch[]> {
   const [found, choices] = await Promise.all([stores.review.batches(account, BATCH_PREFIX), stores.choices.all(account)]);

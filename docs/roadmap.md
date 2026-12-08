@@ -160,6 +160,10 @@ and guess (see AGENTS.md).
 - [ ] Storage line, visible: "AI files: 290 MB · only needed while scanning; downloaded again next
       time · [Free up space]"
 - [ ] "Forget this account's library": deletes that account's fingerprints, findings and decisions
+- [ ] "Erase the AI data, keep my choices": once the cleaning is done, removes the fingerprints, face
+      boxes and preview addresses (the sensitive part, see Data privacy) but keeps the decisions and
+      protections, so nothing kept is offered again after a new scan. Chosen instead of encryption
+      (2026-12-08)
 - [ ] Warn before uninstalling: Chrome gives extensions no "are you sure?" moment, so say it up
       front, next to the storage line and the erase button: everything (the scan, the analysis, your
       decisions) lives only in this browser, and uninstalling deletes it; a fresh start means
@@ -278,7 +282,9 @@ Kept up to date as we go; reviewed in full before publishing more widely.
   decisions (including "Doesn't belong"). Also album titles, the Google account, and the trash queue
   / undo history.
 - The AI model files (~0.3 GB).
-- No images (unless the optional thumbnail cache is ever added, see below).
+- Each photo's preview address (`thumbUrl`), which stops working after a few hours.
+- No images. A thumbnail cache was decided against (2026-12-08): reviewing is fast enough without
+  it, and it wouldn't help slow connections, since filling it costs the same download.
 
 ### Already in our favour
 
@@ -286,29 +292,42 @@ Kept up to date as we go; reviewed in full before publishing more widely.
 - Other extensions and websites can't read our storage; it belongs to the extension alone.
 - Uninstalling the extension makes Chrome delete all of it.
 
-### Concerns to resolve (decide in the data privacy review)
+### Concerns, decided in the data privacy review (2026-12-08)
 
-- [ ] Embeddings are sensitive although they're "just numbers": they describe what's in each photo,
-      can be searched ("passport", "nude", "bank statement") by anyone with access to the computer
-      and Chrome profile, and research shows they can be partly reversed into a rough description
-      or image. Ideas for later: encrypt the stored data, make it less searchable
-- [ ] Metadata together says a lot about someone's life: when photos were taken, album titles,
-      favourites, the account, the decision history. Same ideas: encryption, storing less
-- [ ] Photo links: the inventory stores each photo's thumbnail address (`thumbUrl`). If
-      such addresses open without being signed in, storing them is like storing a key to the photo.
-      Check; if they do, don't store them, or only briefly
-- [ ] Optional thumbnail cache (for instant reviewing, ~30 KB each, ~500 MB for my library): real
-      images, possibly intimate, in a folder the user can't easily find. If ever added: off unless
+The threat that matters is an offline copy of the Chrome profile (malware that copies files, an
+unencrypted backup, a laptop without disk encryption). Someone at the unlocked computer doesn't need
+our data: the signed-in Google Photos tab shows and searches the photos themselves.
+
+- [x] Embeddings are sensitive although they're "just numbers": they describe what's in each photo,
+      can be searched ("passport", "nude", "bank statement") with the public model by anyone holding
+      a copy of the profile, and research shows they can be partly reversed into a rough description
+      or image. **Accepted and disclosed; no encryption.** The key would have to live somewhere:
+      in the profile it is copied with the data; a password costs every user a prompt and, when
+      forgotten, their decisions; Windows' and macOS's own protection (which guards Chrome's
+      passwords and cookies) isn't open to extensions; a secret fetched from Google would be another
+      undocumented request that can break, losing all the data. Instead: the policy says the data is
+      protected only by the computer's sign-in and disk encryption, and "Erase the AI data, keep my
+      choices" (Data controls) removes the sensitive part once cleaning is done
+- [x] Metadata together says a lot about someone's life: when photos were taken, album titles,
+      favourites, the decision history (the account is a scrambled code). Same threat and the same
+      decision: accepted and disclosed
+- [x] Photo links: the inventory stores each photo's preview address (`thumbUrl`). They stop working
+      after a few hours (a computer that slept overnight was refused, 2026-11-27). **Disclosed**: the
+      policy says anyone who gets one in time may be able to open that preview. Whether they open
+      without being signed in is being checked in an incognito window; if they don't, soften the
+      policy's sentence
+- [x] Optional thumbnail cache: decided against (see above). If it is ever reconsidered: off unless
       the user turns it on, deleted after review, covered by the erase button
-- [ ] Model download from Hugging Face shows them the user's IP address and that they use the app.
-      Hosting the model on our own site avoids that (cost: hosting ~0.3 GB per new user)
-- [ ] The realistic threat is someone else using the same computer, or malware on it; Chrome's
-      storage isn't encrypted beyond the disk's own encryption (e.g. BitLocker)
-- [ ] Keep all storage inside the extension's own pages. Lesson from the spike (2026-10-14):
+- [x] Model download from Hugging Face shows them the user's IP address and that they use the app.
+      **Accepted and disclosed** (the policy says so). Hosting it ourselves (one copy, e.g. a GitHub
+      release) only moves who sees the address, to GitHub, and may need a new manifest permission,
+      which means a store review and a new prompt for users
+- [x] Keep all storage inside the extension's own pages. Lesson from the spike (2026-10-14):
       uninstalling both extensions removed all their data, but 1.1 GB of model files cached by the
       earlier test *web page* (localhost:8123) stayed, because it belonged to a website, not the
-      extension. Anything the product stores through a normal web page (e.g. our website) survives
-      uninstalling and breaks the "deleted on uninstall" promise
+      extension. Checked 2026-12-08: the scripts in photos.google.com save nothing there (no
+      localStorage, IndexedDB, caches or cookies), and the model is cached by the extension's pages.
+      **Check again** if our website ever runs the model or a demo itself
 
 ### Rules we follow
 

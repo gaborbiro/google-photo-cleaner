@@ -22,7 +22,7 @@
 <main>
   <header><img src="icon-128.png" alt=""><strong>Photo Cleaner</strong></header>
   <h1>Privacy policy</h1>
-  <p class="updated">Last updated 6 December 2026</p>
+  <p class="updated">Last updated 8 December 2026</p>
 
   <p>Photo Cleaner is a browser extension that finds duplicate and unwanted photos in your Google Photos
   library and moves the ones you choose to Google Photos' trash. It works entirely on your computer.
@@ -38,9 +38,13 @@
   <h2>What it keeps, and where</h2>
   <p>Your library data is kept in your browser's private storage for the extension, on your computer:</p>
   <ul>
-    <li>for each photo: Google's identifier for it, when it was taken, whether it is protected (favourite,
-      in an album, archived), and numbers the AI works out from it (a "fingerprint" of what the photo
-      shows, and quality measurements);</li>
+    <li>for each photo: Google's identifier for it, when it was taken and uploaded (an edited copy
+      uploaded later is usually the one to keep), its size, whether it is protected (favourite, in an
+      album, archived), whether Google Photos lists it as a screenshot, and numbers the AI works out
+      from it (a "fingerprint" of what the photo shows, and quality measurements);</li>
+    <li>for each photo, the web address Google Photos gives for its preview, used to show it to you
+      while you review. Google makes these addresses stop working after a few hours. Until then,
+      anyone who got hold of one may be able to open that preview;</li>
     <li>for each photo, where any faces are in it: a box and five points (eyes, nose and corners of the
       mouth), found by a small face-finding model packed into the extension. They are used only to tell
       photos of people from other photos. Photo Cleaner never recognises who anyone is, and never
@@ -58,7 +62,11 @@
       graphics card your browser offers. It holds no photos, album names or account details. "Copy
       diagnostics" puts it on your clipboard for a problem report; it is never sent anywhere.</li>
   </ul>
-  <p>No photos or previews are saved. Other websites and extensions cannot read this storage.</p>
+  <p>No photos or previews are saved. Other websites and extensions cannot read this storage.
+  Photo Cleaner does not add its own encryption to it: like the rest of your browser's data, it is
+  protected by your computer's sign-in and, where it is turned on, your disk's encryption. Someone
+  who can open your computer's files could read it, so if you share a computer, use your own
+  sign-in on it, or erase Photo Cleaner's data when you have finished (see below).</p>
 
   <h2>What leaves your computer</h2>
   <ul>

@@ -20,6 +20,7 @@ import { chooseDetail, FALLBACK_DETAIL, modelKey, PREFERRED_DETAIL, PREVIEW_SIZE
 import { measureQuality, type RgbaImage } from './quality';
 import { SpeedMeter, type PhotoTiming } from './speed';
 import { FACE_INPUT, FACE_MODEL, type Face } from './faces';
+import { PreviewFailures } from './previewFailures';
 
 export interface Embedder {
   /** Downloads (first time) and prepares the model; [onProgress] gets 0–1. */
@@ -303,8 +304,8 @@ class AnalysisSession {
     await this.emit(true);
     const images: { photo: LibraryPhoto; image: RgbaImage }[] = [];
     const keys = [...this.photos.keys()];
-    let failedInARow = 0;
-    let readAgain = false;
+    const failures = new PreviewFailures(MAX_FAILED_IN_A_ROW);
+    let stopped = false;
     for (let i = 0; i < keys.length && images.length < SPEED_CHECK_PHOTOS + 1; i++) {
       await this.stopIfAsked();
       const photo = this.photos.get(keys[i]!)!;
@@ -312,21 +313,20 @@ class AnalysisSession {
       const image = await this.fetchImage(photo);
       if (image) {
         images.push({ photo, image });
-        failedInARow = 0;
-        readAgain = false;
+        failures.succeeded();
         continue;
       }
-      // Previews failing one after another have stopped working altogether: don't try the whole library. Unless
-      // their links expired (a run resumed long after its scan): then the library is read again once, for fresh ones.
-      if (++failedInARow < MAX_FAILED_IN_A_ROW) continue;
-      if (readAgain) break;
-      const from = i - failedInARow + 1;
-      await this.readAgain(new Set(keys.slice(from, from + failedInARow + SPEED_CHECK_PHOTOS + 1)));
-      readAgain = true;
-      failedInARow = 0;
-      i = from - 1;
+      // Previews that stopped working altogether: don't try the whole library (previewFailures.ts).
+      const next = failures.failed(i);
+      if (next.kind === 'go on') continue;
+      if (next.kind === 'stopped') {
+        stopped = true;
+        break;
+      }
+      await this.readAgain(new Set(keys.slice(next.from, next.from + next.failed + SPEED_CHECK_PHOTOS + 1)));
+      i = next.from - 1;
     }
-    if (images.length === 0 && failedInARow >= MAX_FAILED_IN_A_ROW) throw new Pause(PREVIEWS_STOPPED_TEXT);
+    if (images.length === 0 && stopped) throw new Pause(PREVIEWS_STOPPED_TEXT);
     if (images.length === 0) throw new Pause('Not enough photo previews could be fetched for the speed check. Resume to try again.');
     // The first photo also prepares the graphics card, so it is not timed unless it is the only sample.
     const fingerprints: { photo: LibraryPhoto; image: RgbaImage; vector: Float32Array }[] = [];
@@ -360,11 +360,9 @@ class AnalysisSession {
     const todo = [...this.photos.keys()].filter((k) => !this.done.has(k));
     let lastPhotoMs = 0;
     let lastEnd: number | null = null;
-    let failedInARow = 0;
-    // Preview links expire: links read before a laptop slept for hours are refused afterwards (2026-11-27), and so are
-    // a scan's when the analysis resumes long after it. A run of failures reads the library again once, for fresh
-    // links, before deciding previews stopped.
-    let readAgain = false;
+    // Preview links expire: a run of failures reads the library again once, for fresh links, before deciding
+    // previews stopped (previewFailures.ts).
+    const failures = new PreviewFailures(MAX_FAILED_IN_A_ROW);
     // Previews download a few photos ahead while the graphics card works on the current one.
     const ahead = this.deps.prefetch ?? 4;
     const fetches: Promise<Previews | null>[] = [];
@@ -389,24 +387,21 @@ class AnalysisSession {
       if (images === null) {
         this.stats.previewFailed();
         this.progress = { ...this.progress, failed: this.progress.failed + 1 };
-        if (++failedInARow >= MAX_FAILED_IN_A_ROW) {
-          // Failing again with fresh links is no matter of expired links: previews stopped.
-          if (readAgain) throw new Pause(PREVIEWS_STOPPED_TEXT);
+        const next = failures.failed(i);
+        // Failing again with fresh links is no matter of expired links: previews stopped.
+        if (next.kind === 'stopped') throw new Pause(PREVIEWS_STOPPED_TEXT);
+        if (next.kind === 'read again') {
           // Not failed after all, unless they fail again with fresh links: every photo left gets one, and the
           // failed ones are tried again.
-          this.progress = { ...this.progress, failed: this.progress.failed - failedInARow };
-          const from = i - failedInARow + 1;
-          await this.readAgain(new Set(todo.slice(from)));
-          readAgain = true;
-          failedInARow = 0;
-          for (let j = from; j < from + ahead; j++) fetchAhead(j);
-          i = from - 1;
+          this.progress = { ...this.progress, failed: this.progress.failed - next.failed };
+          await this.readAgain(new Set(todo.slice(next.from)));
+          for (let j = next.from; j < next.from + ahead; j++) fetchAhead(j);
+          i = next.from - 1;
         }
         lastEnd = this.now();
         continue;
       }
-      failedInARow = 0;
-      readAgain = false;
+      failures.succeeded();
       if (this.progress.waiting === WAITING_FOR_NETWORK_TEXT) this.progress = { ...this.progress, waiting: null };
       const aiStart = this.now();
       // Side by side: the fingerprint on the graphics card, the faces on another processor core (the face worker).

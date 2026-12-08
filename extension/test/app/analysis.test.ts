@@ -529,20 +529,29 @@ describe('AI analysis', () => {
     const env = await setup(Array.from({ length: 30 }, (_, i) => fakeItem(i)));
     const clock = { now: 0 };
     const started = { embed: new Set<number>(), faces: new Set<number>() };
-    const waitFor = async (other: Set<number>, index: number) => {
-      for (let i = 0; i < 100 && !other.has(index); i++) await new Promise((resolve) => setTimeout(resolve, 0));
-      if (!other.has(index)) throw new Error(`photo ${index}: not side by side`);
+    // Woken when either starts on a photo; one after the other, the first would wait for ever and the test time out.
+    const waiting = new Set<() => void>();
+    const begin = (side: Set<number>, index: number) => {
+      side.add(index);
+      const woken = [...waiting];
+      waiting.clear();
+      for (const wake of woken) wake();
     };
+    const waitFor = (other: Set<number>, index: number) =>
+      new Promise<void>((resolve) => {
+        const check = () => (other.has(index) ? resolve() : void waiting.add(check));
+        check();
+      });
     const embedder = new (class extends FakeEmbedder {
       override async embed(image: RgbaImage, detail: Detail) {
         const index = image.data[0]!;
-        started.embed.add(index);
+        begin(started.embed, index);
         // The speed check makes fingerprints only; the analysis proper looks for faces as well.
         if (this.calls.length >= 11) await waitFor(started.faces, index);
         return super.embed(image, detail);
       }
     })(clock, 100);
-    const faces: FaceFinder = { find: async (image) => { const index = image.data[0]!; started.faces.add(index); await waitFor(started.embed, index); return []; } };
+    const faces: FaceFinder = { find: async (image) => { const index = image.data[0]!; begin(started.faces, index); await waitFor(started.embed, index); return []; } };
     const { outcome } = await analyse(env, embedder, clock, { faces });
     expect(outcome).toEqual({ kind: 'completed' });
     expect(started.faces.size).toBe(30);

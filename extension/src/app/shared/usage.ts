@@ -47,7 +47,7 @@ const schema = {
   undo_used: { source: sources },
   /**
    * A category's or tag's review page was closed (its tab's ×; docs/categories-tab.md, "Feedback to the developer"): its size, how
-   * many were set aside on this visit and where they sat in the Best order (the top tenth, the least sure tenth, or
+   * many were kept on this visit (K; named set_aside from before Keep replaced Doesn't belong) and where they sat in the Best order (the top tenth, the least sure tenth, or
    * between), whether any were trashed, and how the "least sure" question was answered.
    */
   category_reviewed: {

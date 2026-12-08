@@ -202,6 +202,7 @@ export function searchIntroText(protection: ProtectionChoices | null): string {
     ...(protection.favourites ? ['favourites'] : []),
     ...(protection.albums ? ['photos in albums'] : []),
     ...(protection.archived ? ['archived photos'] : []),
+    'photos you kept',
   ];
   const never = [...kinds, 'photos of unknown status'];
   const listed = never.length === 1 ? never[0] : `${never.slice(0, -1).join(', ')} and ${never.at(-1)}`;

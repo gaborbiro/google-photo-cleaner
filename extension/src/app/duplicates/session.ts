@@ -9,6 +9,8 @@ import { runPageOp } from '../shared/pageOps';
 import { IndexedDbPreferences } from '../shared/preferences';
 import { browserSizeMemory } from '../shared/photoSize';
 import { previewDataUrl } from '../shared/previews';
+import { loadKept, type KeptBy } from '../shared/kept';
+import { IndexedDbChoicesStore } from '../categories/choices';
 import { GoogleTrash, type RunPageOp } from './googleTrash';
 import type { LoadedQueue, ReviewDeps, TrashQueueProblems } from './reviewModel';
 import { IndexedDbReviewStore, type TrashJob } from './reviewStore';
@@ -23,6 +25,8 @@ export interface DuplicatesStores {
   /** Google Photos' own trash. */
   trash: GoogleTrash;
   preferences: IndexedDbPreferences;
+  /** Keep and Stop keeping (shared/kept.ts), with Clutter's other choices. */
+  choices: IndexedDbChoicesStore;
 }
 
 export function duplicatesStores(factory: IDBFactory = indexedDB, run: RunPageOp = runPageOp): DuplicatesStores {
@@ -32,6 +36,7 @@ export function duplicatesStores(factory: IDBFactory = indexedDB, run: RunPageOp
     review: new IndexedDbReviewStore(factory),
     trash: new GoogleTrash(run),
     preferences: new IndexedDbPreferences(factory),
+    choices: new IndexedDbChoicesStore(factory),
   };
 }
 
@@ -45,7 +50,8 @@ export function wakeTrashQueue(): void {
   });
 }
 
-async function loadQueue({ inventory, analysis, review, preferences }: DuplicatesStores, account: string, nowMs: number, decided = true): Promise<LoadedQueue> {
+async function loadQueue(stores: DuplicatesStores, account: string, nowMs: number, decided = true): Promise<LoadedQueue> {
+  const { inventory, analysis, review, preferences } = stores;
   const run = await inventory.latestRun(account);
   const snapshot = run ? await inventory.snapshot(run.id) : null;
   const settings = await analysis.settings(account);
@@ -63,23 +69,24 @@ async function loadQueue({ inventory, analysis, review, preferences }: Duplicate
       height: facts?.height ?? null,
     };
   });
-  // [decided] false: as if nothing were decided, so every group is listed.
+  // [decided] false: as if nothing were decided or kept, so every group is listed.
   const decisions = !decided ? [] : (await review.activeDecisions(account)).map(({ id, groupId, kind, items, members, createdAtMs }) => ({ id, groupId, kind, items, members, createdAtMs }));
+  const kept: ReadonlyMap<string, KeptBy> = !decided ? new Map() : await loadKept(stores, account);
   const choices = await preferences.protection(account);
   const detail = settings?.detail ?? PREFERRED_DETAIL;
   // Where the words for "how close to the keeper" change, at the detail the threshold is for.
   const similarityBreaks = SIMILARITY_BREAKS[detail];
   const queueAt = (atMs: number): ReviewQueue =>
-    reviewQueue(snapshot, atMs, photos, embeddings.map((e) => e.vector), decisions, groupingSettings(detail), choices);
+    reviewQueue(snapshot, atMs, photos, embeddings.map((e) => e.vector), decisions, groupingSettings(detail), choices, kept);
   const queue = queueAt(nowMs);
-  if (queue.blocked !== 'SCAN_STALE') return { ...queue, blocked: queue.blocked, scanOutOfDate: false, similarityBreaks };
+  if (queue.blocked !== 'SCAN_STALE') return { ...queue, blocked: queue.blocked, scanOutOfDate: false, similarityBreaks, kept };
   // An old scan proves nothing now, so every photo would be unknown. It is grouped as it was when it
   // finished, and protected photos stay kept; only approving waits for a fresh scan (the trash queue checks again).
   const finishedAtMs = snapshot?.run.finishedAtMs ?? null;
   if (finishedAtMs === null) throw new Error('A finished library scan has no finish time.');
   const asScanned = queueAt(finishedAtMs);
   if (asScanned.blocked === 'SCAN_STALE') throw new Error('A library scan is out of date even when it finished.');
-  return { ...asScanned, blocked: asScanned.blocked, scanOutOfDate: true, similarityBreaks };
+  return { ...asScanned, blocked: asScanned.blocked, scanOutOfDate: true, similarityBreaks, kept };
 }
 
 export function reviewDeps(account: string, stores: DuplicatesStores = sharedStores(), now: () => number = Date.now, wake: () => void = wakeTrashQueue): ReviewDeps {
@@ -94,6 +101,7 @@ export function reviewDeps(account: string, stores: DuplicatesStores = sharedSto
       if (undone?.kind === 'APPROVED') wake();
       return undone;
     },
+    stopKeeping: (groupId, mediaKey) => stores.choices.record(account, [{ mediaKey, kind: 'unkeep', atMs: now(), context: { tab: 'duplicates', groupId } }]),
     preview: (thumbUrl, sizePx) => previewDataUrl(account, thumbUrl, sizePx),
     groupsLeft: async (count) => stores.review.saveSummary({ account, groupsToReview: count, atMs: now(), protection: await stores.preferences.protection(account) }),
     sizeMemory: browserSizeMemory('photo-cleaner.duplicates-photo-size'),
@@ -122,14 +130,14 @@ export async function refreshReviewSummary(account: string, stores: DuplicatesSt
 }
 
 /**
- * The latest library scan, classified with each account's current protection choices: worked out once
- * per scan and protection choices, not once per batch of the trash queue (scan/latestClassification.ts).
+ * The latest library scan, classified with each account's current protection choices and kept photos: worked out
+ * once per scan, protection choices and kept photos, not once per batch of the trash queue (scan/latestClassification.ts).
  */
 const latestClassifications = new WeakMap<DuplicatesStores, LatestClassification>();
 
 function latestClassification(stores: DuplicatesStores): LatestClassification {
   let latest = latestClassifications.get(stores);
-  if (!latest) latestClassifications.set(stores, (latest = new LatestClassification(stores.inventory, stores.preferences)));
+  if (!latest) latestClassifications.set(stores, (latest = new LatestClassification(stores.inventory, stores.preferences, (account) => loadKept(stores, account))));
   return latest;
 }
 

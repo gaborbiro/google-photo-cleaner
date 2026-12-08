@@ -3,11 +3,11 @@
 
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
-import { DOESNT_BELONG, type CategoriesModel, type FoldView, type PageTabView, type PreviewTile, type ReviewPageView, type SectionView } from '../categories/categoriesModel';
+import { KEEP, type CategoriesModel, type FoldView, type PageTabView, type PreviewTile, type ReviewPageView, type SectionView } from '../categories/categoriesModel';
 import type { HistoryView } from '../categories/history';
 import { categoryListKey, categoryReviewKey } from '../categories/keys';
 import { clickClearsSelection } from '../shared/gridSelection';
-import { viewerKeyWithHide } from '../shared/keys';
+import { viewerKeyWithKeep } from '../shared/keys';
 import { ProtectionLine } from '../ui/JobCard';
 import { ScrollFrame, type FramePlace } from '../ui/scrollFrames';
 import { VirtualGrid } from '../ui/VirtualGrid';
@@ -171,8 +171,8 @@ function ReviewPage({ page, model, stats, active, protectionText, openSettings, 
         <HistoryPanel history={page.history} model={model} />
         <div className="left-out">
           <ProtectionLine text={protectionText} openSettings={openSettings} />
-          {page.setAsideText && (
-            <p className="muted">{page.setAsideText} <button tabIndex={-1} className="link" onClick={() => model.showSetAside()}>Show</button></p>
+          {page.keptText && (
+            <p className="muted">{page.keptText} · <button tabIndex={-1} className="link" onClick={() => model.showKept()}>Show</button></p>
           )}
         </div>
       </section>
@@ -183,7 +183,7 @@ function ReviewPage({ page, model, stats, active, protectionText, openSettings, 
           <div className="buttons">
             <button tabIndex={-1} className="danger-outline" onClick={() => model.approve()}><kbd>D</kbd> · {page.trashButtonText}</button>
             <MarkBox state={page.markState} onToggle={() => model.markSelected()} />
-            <button tabIndex={-1} onClick={() => model.setAsideSelected()}><kbd>H</kbd> · {DOESNT_BELONG}</button>
+            <button tabIndex={-1} onClick={() => model.keepSelected()}><kbd>K</kbd> · {KEEP}</button>
             <button tabIndex={-1} onClick={() => model.selectAll()}><kbd>A</kbd> · Select all</button>
             <button tabIndex={-1} onClick={() => model.focusEdge('last')}><kbd>End</kbd> · Least sure</button>
           </div>
@@ -342,13 +342,13 @@ export function Categories({ model, stats, active, tabsSlot, openTab, protection
 
   const viewer = {
     close: () => model.viewerClose(), previous: () => model.viewerStep(-1), next: () => model.viewerStep(1), toggle: () => model.viewerToggle(),
-    rotate: () => model.viewerRotate(1), hide: () => model.viewerSetAside(),
+    rotate: () => model.viewerRotate(1), keep: () => model.viewerKeep(),
   };
   useWorkbenchKeys({
     active: active && page === null,
     viewerOpen: view.viewer !== null,
     gridKey: categoryListKey,
-    viewerKey: viewerKeyWithHide,
+    viewerKey: viewerKeyWithKeep,
     onGrid: {
       up: () => model.listMove(-1), down: () => model.listMove(1), open: () => model.listOpen(), close: () => model.listClose(),
     },
@@ -358,9 +358,9 @@ export function Categories({ model, stats, active, tabsSlot, openTab, protection
     active: active && page !== null,
     viewerOpen: view.viewer !== null,
     gridKey: categoryReviewKey,
-    viewerKey: viewerKeyWithHide,
+    viewerKey: viewerKeyWithKeep,
     onGrid: {
-      approve: () => model.approve(), mark: () => model.markSelected(), setAside: () => model.setAsideSelected(), selectAll: () => model.selectAll(),
+      approve: () => model.approve(), mark: () => model.markSelected(), keep: () => model.keepSelected(), selectAll: () => model.selectAll(),
       enter: () => model.enter(), escape: () => model.escape(), first: () => model.focusEdge('first'), last: () => model.focusEdge('last'),
       left: (h, s) => model.focusMove(-1, 0, h, s), right: (h, s) => model.focusMove(1, 0, h, s), up: (h, s) => model.focusMove(0, -1, h, s), down: (h, s) => model.focusMove(0, 1, h, s),
       smaller: () => model.resize(-1), larger: () => model.resize(1),
@@ -383,6 +383,7 @@ export function Categories({ model, stats, active, tabsSlot, openTab, protection
         <div className="banner tone-caution" role="status">
           <span>{view.protectedNote.text}</span>
           {view.protectedNote.settings && <button onClick={openSettings}>Open Settings</button>}
+          {view.protectedNote.stopKeeping && <button onClick={() => model.stopKeepingNoted()}>{view.protectedNote.stopKeeping}</button>}
           <button onClick={() => model.dismissProtectedNote()}>OK</button>
         </div>
       )}

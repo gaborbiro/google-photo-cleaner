@@ -46,7 +46,7 @@ class InventoryCountsTest {
             albumMembership = listOf(dedupKey("inAlbum"), dedupKey("favouriteInAlbum"), dedupKey("clipInAlbum")).associateWith { setOf("a1") },
         )
 
-        val counts = InventoryClassifier.classify(snapshot, NOW).report.counts.associateBy { it.mediaType }
+        val counts = InventoryClassifier.classify(snapshot, NOW, kept = emptySet()).report.counts.associateBy { it.mediaType }
 
         assertEquals(
             TypeCounts(

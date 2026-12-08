@@ -18,6 +18,7 @@ import { IndexedDbAnalysisStore } from '../../src/app/ai/analysisStore';
 import { modelKey } from '../../src/app/ai/model';
 import { FACE_MODEL } from '../../src/app/ai/faces';
 import { IndexedDbReviewStore } from '../../src/app/duplicates/reviewStore';
+import { IndexedDbChoicesStore } from '../../src/app/categories/choices';
 import { IndexedDbInventoryStore } from '../../src/app/scan/inventoryStore';
 import { endJob, jobId, NO_PROGRESS, reportProgress, startAnalysisJob, startScanJob } from '../../src/app/shared/job';
 import type { AccountAnswer } from '../../src/app/shared/messages';
@@ -548,15 +549,36 @@ describe('clicks and keys reach what they should', () => {
     expect(requests('app-wake-engine')).toHaveLength(2);
   });
 
-  it('Duplicates: F keeps all, the S · Skip button skips, the Z · Undo button undoes', async () => {
+  it('Duplicates: K and the K · Keep these button keep the group, the S · Skip button skips, the Z · Undo button undoes; F does nothing', async () => {
     const root = await duplicatesShown();
-    press('f');
+    press('f'); // was Keep all, until Keep became K in every tab (the user, 2026-12-08)
+    press('k');
+    await vi.waitFor(async () => expect(await decisions()).toMatchObject([{ kind: 'KEPT' }]));
+    await click(root, 'Z · Undo');
+    await vi.waitFor(async () => expect(await decisions()).toEqual([]));
+    await vi.waitFor(() => expect(dupTiles(root)).toHaveLength(3));
+    await click(root, 'K · Keep these');
     await vi.waitFor(async () => expect(await decisions()).toMatchObject([{ kind: 'KEPT' }]));
     await click(root, 'Z · Undo');
     await vi.waitFor(async () => expect(await decisions()).toEqual([]));
     await vi.waitFor(() => expect(dupTiles(root)).toHaveLength(3));
     await click(root, 'S · Skip');
     await vi.waitFor(async () => expect(await decisions()).toMatchObject([{ kind: 'DEFERRED' }]));
+  });
+
+  it('Duplicates: a photo kept in another tab is labelled, says why when clicked, and Stop keeping lets it be selected for the trash', async () => {
+    await scannedAndAnalysed(indexedDB);
+    await new IndexedDbChoicesStore(indexedDB).record('account-a', [{ mediaKey: 'lib-1', kind: 'keep', atMs: NOW, context: { tab: 'clutter', place: 'receipts', list: 'v1', where: 'review' } }]);
+    const root = await open('review', '?account=account-a');
+    await click(root, 'Duplicates');
+    await vi.waitFor(() => expect(labels(root)).toEqual(['KEEP · kept by you', 'TRASH', 'KEEP · protected (favourite)']), { timeout: 3_000 }); // the sharper of the two protected photos is the keeper
+    dupTiles(root)[0]!.querySelector<HTMLElement>('.tile-image')!.click();
+    await shows(root, 'You kept this photo, so it is never trashed.');
+    await click(root, 'Stop keeping');
+    // Free to be selected now, not selected for the trash by itself.
+    await vi.waitFor(() => expect(labels(root)).toEqual(['KEEP · protected (favourite)', 'KEEP (your choice)', 'TRASH']), { timeout: 3_000 });
+    expect(root.textContent).not.toContain('You kept this photo');
+    expect((await new IndexedDbChoicesStore(indexedDB).all('account-a')).map((c) => c.kind)).toEqual(['keep', 'unkeep']);
   });
 
   it('Search: click and Shift-click select; D asks, Esc cancels, Enter queues; typing in the field is left alone', async () => {
@@ -1581,8 +1603,8 @@ describe('the Categories tab', () => {
     expect(pagesPlayed()).toBe(1);
     expect(rowPlayed()).toBe(1);
     categoryTiles(root)[2]!.querySelector<HTMLElement>('.search-tile-image')!.click();
-    press('h'); // set aside on this page
-    await pageBarShows(root, '3 photos · 1 protected · 1 doesn’t belong', 0);
+    press('k'); // kept
+    await pageBarShows(root, '3 photos · 1 protected · 1 kept', 0);
     expect(selected()).toEqual(['Receipts×']);
     mainTab('Clutter'); // the list, the page staying open in its tab
     await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(0));
@@ -1594,7 +1616,7 @@ describe('the Categories tab', () => {
     await vi.waitFor(() => expect(pageTabs(root)).toEqual(['Receipts ×', 'People ×']));
     await pageBarShows(root, '2 photos', 0);
     await click(root.querySelector<HTMLElement>('.page-tabs')!, 'Receipts');
-    await pageBarShows(root, '3 photos · 1 protected · 1 doesn’t belong', 0); // as it was left
+    await pageBarShows(root, '3 photos · 1 protected · 1 kept', 0); // as it was left
     expect(tabsPlayed()).toEqual(['Receipts×', 'People×']);
     expect(pagesPlayed()).toBe(4); // Receipts, the list, People, Receipts again
     expect(rowPlayed()).toBe(1);
@@ -1613,7 +1635,7 @@ describe('the Categories tab', () => {
     expect(tabsPlayed()).toEqual(['Receipts×', 'People×']);
     expect(rowPlayed()).toBe(1);
     await click(row, 'Receipts');
-    await pageBarShows(root, '3 photos · 1 protected · 1 doesn’t belong', 0);
+    await pageBarShows(root, '3 photos · 1 protected · 1 kept', 0);
     root.querySelector<HTMLElement>('[aria-label="Close Receipts"]')!.click();
     await vi.waitFor(() => expect(pageTabs(root)).toEqual(['People ×']));
     await shows(root, 'Probably clutter'); // no tab before it: the list
@@ -1623,6 +1645,34 @@ describe('the Categories tab', () => {
     await vi.waitFor(() => expect(root.querySelector<HTMLElement>('.page-tabs')!.hidden).toBe(true));
     await shows(root, 'Probably clutter');
     played.mockRestore();
+  });
+
+  it('a clutter page opened again leaves out the photos kept before: "Kept: 1 · Show" brings them, first; Stop keeping on the note', async () => {
+    const root = await categoriesShown();
+    await click(root, '▸A few more');
+    await click(root, '▸Receipts');
+    await click(root, 'Review');
+    await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(3));
+    categoryTiles(root)[2]!.querySelector<HTMLElement>('.search-tile-image')!.click();
+    press('k');
+    await pageBarShows(root, '3 photos · 1 protected · 1 kept', 0);
+    const kept = categoryTiles(root)[2]!.querySelector('img')!.getAttribute('alt');
+    root.querySelector<HTMLElement>('[aria-label="Close Receipts"]')!.click();
+    await shows(root, 'Probably clutter');
+    await vi.waitFor(() => expect(fold(root, 'Receipts')!.querySelector('.fold-head')!.textContent).toContain('2 photos · 1 protected · 1 kept'));
+    await click(fold(root, 'Receipts')!, 'Review');
+    await pageBarShows(root, '2 photos · 1 protected', 0);
+    await shows(root, 'Kept: 1 · Show');
+    await click(root.querySelector<HTMLElement>('.categories:not([hidden]) .left-out')!, 'Show');
+    await pageBarShows(root, '3 photos · 1 protected · 1 kept', 0);
+    expect(root.textContent).not.toContain('Kept: 1');
+    expect(categoryTiles(root)[0]!.className).toBe('category-tile kept protected'); // first
+    expect(categoryTiles(root)[0]!.querySelector('img')!.getAttribute('alt')).toBe(kept);
+    categoryTiles(root)[0]!.querySelector<HTMLElement>('.search-tile-image')!.click();
+    await shows(root, 'You kept this photo, so it is never trashed. To trash it, press Stop keeping (or K).');
+    await click(root, 'Stop keeping');
+    await pageBarShows(root, '3 photos · 1 protected', 1);
+    expect(categoryTiles(root)[0]!.querySelector('.tile-note')).toBeNull();
   });
 
   it('every tab and every category page scrolls in a frame of its own, and comes back as far down as it was left', async () => {
@@ -1680,7 +1730,7 @@ describe('the Categories tab', () => {
     }
   });
 
-  it('a clutter page: nothing selected; a protected photo says why; H sets one aside; clicks and A select as in Search; D asks, Enter trashes; Undo; the other tabs follow', async () => {
+  it('a clutter page: nothing selected; a protected photo says why; K keeps one; clicks and A select as in Search; D asks, Enter trashes; Undo; the other tabs follow', async () => {
     const root = await categoriesShown();
     await click(root, '▸A few more');
     await click(root, '▸Receipts');
@@ -1693,15 +1743,15 @@ describe('the Categories tab', () => {
     image(0).click();
     await shows(root, 'This photo is protected because it’s a favourite. To trash it, turn off favourite protection in Settings.');
     await click(root, 'OK');
-    expect(categoryTiles(root)[0]!.className).toBe('category-tile selected protected'); // selected, for H; never trashed
+    expect(categoryTiles(root)[0]!.className).toBe('category-tile selected protected'); // selected, for K; never trashed
     image(2).click();
-    press('h');
-    await vi.waitFor(() => expect(categoryTiles(root)[2]!.className).toBe('category-tile set-aside'));
-    expect(categoryTiles(root)[2]!.querySelector('.tile-note')!.textContent).toBe('Doesn’t belong'); // a label, not dimmed like a protected photo
+    press('k');
+    await vi.waitFor(() => expect(categoryTiles(root)[2]!.className).toBe('category-tile kept protected')); // locked, as protected photos
+    expect(categoryTiles(root)[2]!.querySelector('.tile-note')!.textContent).toBe('Kept by you');
     expect(categoryTiles(root)[1]!.querySelector('.tile-note')).toBeNull();
-    await pageBarShows(root, '3 photos · 1 protected · 1 doesn’t belong', 0);
+    await pageBarShows(root, '3 photos · 1 protected · 1 kept', 0);
     image(2).click();
-    press('h'); // put back
+    press('k'); // no longer kept
     await pageBarShows(root, '3 photos · 1 protected', 1);
     // Selected only: the plain outline. Space marks it for the trash: framed in red with "Trash" on it (the user, 2026-12-07).
     expect(categoryTiles(root)[2]!.className).toBe('category-tile selected');

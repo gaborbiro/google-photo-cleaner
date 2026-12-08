@@ -20,8 +20,8 @@ import dev.photocleaner.repositories.review.domain.DecisionKind
 
 /** See [ProtectionJs.classifyInventoryJson]. */
 @JsExport
-fun classifyInventoryJson(snapshotJson: String, nowMs: Double, maxAgeMs: Double, choicesJson: String): String =
-    ProtectionJs.classifyInventoryJson(snapshotJson, nowMs, maxAgeMs, choicesJson)
+fun classifyInventoryJson(snapshotJson: String, nowMs: Double, maxAgeMs: Double, choicesJson: String, keptJson: String): String =
+    ProtectionJs.classifyInventoryJson(snapshotJson, nowMs, maxAgeMs, choicesJson, keptJson)
 
 /** The freshness limit of the shared rules, so the extension can't drift from it. */
 @JsExport
@@ -53,6 +53,7 @@ fun decisionItemsJson(membersJson: String, kind: String, selectedJson: String): 
  *   dedupKey}], members: [mediaKey], createdAtMs}`.
  * - [settingsJson]: `{threshold, windowMs, maxGroupSize, tokenBudget}`.
  * - [choicesJson]: the user's protection choices, `{favourites, albums, archived}`.
+ * - [keptJson]: the media keys of the photos the user kept, protected always.
  *
  * Returns the queue as JSON (see extension/src/app/duplicates/rules.ts). Malformed input throws.
  */
@@ -66,9 +67,13 @@ fun reviewQueueJson(
     decisionsJson: String,
     settingsJson: String,
     choicesJson: String,
+    keptJson: String,
 ): String {
     val chosen = JsJson.protectionChoices(JSON.parse(choicesJson))
-    val classification = snapshotJson?.let { InventoryClassifier.classify(JsJson.inventorySnapshot(JSON.parse(it)), JsJson.millis(nowMs, "nowMs"), JsJson.millis(maxAgeMs, "maxAgeMs"), chosen) }
+    val kept = JsJson.keptMediaKeys(JSON.parse(keptJson))
+    val classification = snapshotJson?.let {
+        InventoryClassifier.classify(JsJson.inventorySnapshot(JSON.parse(it)), JsJson.millis(nowMs, "nowMs"), JsJson.millis(maxAgeMs, "maxAgeMs"), chosen, kept)
+    }
     val photos = JsJson.list(JSON.parse(photosJson), "photos")
     require(photos.size == vectors.size) { "photos and vectors differ in length (${photos.size} vs ${vectors.size})" }
     val analyses = photos.withIndex().associate { (index, p) ->

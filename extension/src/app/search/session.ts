@@ -3,6 +3,7 @@
 
 import { IndexedDbAnalysisStore } from '../ai/analysisStore';
 import { IndexedDbReviewStore } from '../duplicates/reviewStore';
+import { IndexedDbChoicesStore } from '../categories/choices';
 import { loadLatestScan } from '../duplicates/latestScan';
 import { queueForTrash } from '../duplicates/queueForTrash';
 import { wakeTrashQueue } from '../duplicates/session';
@@ -18,6 +19,8 @@ export interface SearchStores {
   analysis: IndexedDbAnalysisStore;
   review: IndexedDbReviewStore;
   preferences: IndexedDbPreferences;
+  /** Read for the kept photos (shared/kept.ts), which Search never shows. */
+  choices: IndexedDbChoicesStore;
 }
 
 export function searchStores(factory: IDBFactory = indexedDB): SearchStores {
@@ -26,6 +29,7 @@ export function searchStores(factory: IDBFactory = indexedDB): SearchStores {
     analysis: new IndexedDbAnalysisStore(factory),
     review: new IndexedDbReviewStore(factory),
     preferences: new IndexedDbPreferences(factory),
+    choices: new IndexedDbChoicesStore(factory),
   };
 }
 

@@ -205,6 +205,7 @@ object DuplicateGrouper {
                 ProtectionReason.FAVOURITE -> "favourite"
                 ProtectionReason.IN_ALBUM -> "in an album"
                 ProtectionReason.ARCHIVED -> "archived"
+                ProtectionReason.KEPT_BY_YOU -> "kept by you"
             }
         }
     }

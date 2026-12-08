@@ -5,8 +5,17 @@
 import { CHANGES_CHANNEL } from '../shared/constants';
 import { committed, openDatabase, request, STORES } from '../shared/db';
 
-/** setAside: "don't offer this photo here"; putBack: offer it here again; trashed: trashed from a category or tag. */
-export type ChoiceKind = 'setAside' | 'putBack' | 'trashed';
+/**
+ * keep: "never offer this photo for the trash" (Keep, in any tab; shared/kept.ts reads it); unkeep: Stop keeping;
+ * trashed: trashed from a category or tag. setAside ("doesn't belong here") and putBack are no longer written (Doesn't
+ * belong became Keep, 2026-12-08): those already saved count as keeps (shared/kept.ts).
+ */
+export type ChoiceKind = 'setAside' | 'putBack' | 'trashed' | 'keep' | 'unkeep';
+
+/** Where a keep or a stop keeping was chosen: on a Clutter page (its category, as for a set-aside), or in a Duplicates group. */
+export type KeepContext =
+  | { tab: 'clutter'; place: string; list: string; where: 'review' | 'viewer' }
+  | { tab: 'duplicates'; groupId: string };
 
 /** Where a set-aside or put-back was chosen. */
 export interface PlaceContext {
@@ -31,6 +40,8 @@ export interface ChoiceContexts {
   setAside: PlaceContext;
   putBack: PlaceContext;
   trashed: TrashedContext;
+  keep: KeepContext;
+  unkeep: KeepContext;
 }
 
 /** One choice; [context] is typed by [kind]. */
@@ -47,7 +58,7 @@ export function trashedLabels(choices: readonly Choice[]): Map<number, string> {
 
 /**
  * The photos set aside now, by place: for each photo and place, its latest set-aside or put-back (by id, the order
- * they were made in) decides.
+ * they were made in) decides. Only the records saved before Keep (shared/kept.ts carries them over).
  */
 export function setAsideByPlace(choices: readonly Choice[]): Map<string, Set<string>> {
   const latest = new Map<string, Choice>();

@@ -23,6 +23,7 @@ import dev.photocleaner.repositories.inventory.domain.ScanPhase
  *
  * - Positive evidence protects on its own: favourite flag, favourites listing,
  *   any album entry with the same dedupKey, archived flag, or archive listing.
+ * - So does the user's own keep in Photo Cleaner ("Kept by you"), whatever else is known.
  * - Eligibility needs proof of the negative: a complete, fresh inventory and
  *   explicit `false` flags on the item, and a dedup key of the usual form ([DedupKeys]).
  * - Anything else is UNKNOWN, with every reason recorded.
@@ -88,13 +89,15 @@ internal object EligibilityRules {
 
     /**
      * Only the protections the user [chose] count. A photo whose only protection was turned off is
-     * then judged like any other: eligible if its flags were all read, otherwise unknown.
+     * then judged like any other: eligible if its flags were all read, otherwise unknown. A photo
+     * the user [kept] (by media key) is always protected.
      */
-    fun classify(item: InventoryItem, snapshot: InventorySnapshot, coverage: CoverageEvidence, chosen: ProtectionChoices): ClassifiedItem {
+    fun classify(item: InventoryItem, snapshot: InventorySnapshot, coverage: CoverageEvidence, chosen: ProtectionChoices, kept: Set<String>): ClassifiedItem {
         val protection = buildSet {
             if (item.isFavourite == true || item.dedupKey in snapshot.favouriteDedupKeys) add(ProtectionReason.FAVOURITE)
             if (snapshot.albumMembership[item.dedupKey].orEmpty().isNotEmpty()) add(ProtectionReason.IN_ALBUM)
             if (item.isArchived == true || item.dedupKey in snapshot.archivedDedupKeys) add(ProtectionReason.ARCHIVED)
+            if (item.mediaKey in kept) add(ProtectionReason.KEPT_BY_YOU)
         }.filter(chosen::covers).toSet()
         if (protection.isNotEmpty()) return ClassifiedItem(item, Eligibility.PROTECTED, protection, emptySet())
 

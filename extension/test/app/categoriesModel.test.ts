@@ -1,4 +1,4 @@
-// The Categories tab's model with a made-up library: the list and its folds, a review page (selection, set aside,
+// The Categories tab's model with a made-up library: the list and its folds, a review page (selection, Keep,
 // the confirm and its "least sure" question, Undo), "Trashed from here" with Restore, protected photos, and what it
 // tells the other tabs and the usage statistics.
 
@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as usage from '../../src/app/shared/usageClient';
 import { CategoriesModel, RECENTLY_TRASHED, trashedFromHereId, FEW, SAMPLE_SHOWN, type Batch, type CategoriesDeps, type CategoriesLibrary, type CategoriesPhoto, type PlaceInfo, type ProtectionReason } from '../../src/app/categories/categoriesModel';
 import type { Choice, NewChoice } from '../../src/app/categories/choices';
+import { keptPhotos } from '../../src/app/shared/kept';
 import { HARD_TO_SAY, type Place } from '../../src/app/categories/places';
 import { memorySizeMemory } from '../../src/app/shared/photoSize';
 import { SourceError } from '../../src/app/scan/source';
@@ -84,7 +85,7 @@ class FakeCategories {
 
   library(): CategoriesLibrary {
     const photos = new Map([...this.photos].map(([k, p]) => [k, { ...p, approved: this.approved.has(k) }]));
-    return { blocked: this.blocked, scanOutOfDate: this.scanOutOfDate, photos, photosInLibrary: photos.size + 6, protection: ALL_PROTECTED };
+    return { blocked: this.blocked, scanOutOfDate: this.scanOutOfDate, photos, photosInLibrary: photos.size + 6, protection: ALL_PROTECTED, kept: keptPhotos([], this.choices) };
   }
 
   deps(): CategoriesDeps {
@@ -100,7 +101,6 @@ class FakeCategories {
         const keys = new Set(photos.map((p) => p.mediaKey));
         return this.places.filter((p) => keys.has(p.mediaKey));
       },
-      choices: async () => [...this.choices],
       recordChoices: async (choices: NewChoice[]) => {
         if (this.failChoices) throw new Error('disk full');
         for (const c of choices) this.choices.push({ ...c, id: this.choices.length + 1, account: 'a' } as Choice);
@@ -371,11 +371,11 @@ describe('a clutter page', () => {
     expect(all[1]).toMatchObject({ status: 'protected' });
     expect(all[0]).toMatchObject({ status: 'trashable', badges: ['Screenshots'], link: 'https://photos.google.com/photo/r-0' });
     model.tileClicked(1);
-    expect(view().protectedNote).toEqual({ text: 'This photo is protected because it’s in an album. To trash it, turn off album protection in Settings.', settings: true });
+    expect(view().protectedNote).toEqual({ text: 'This photo is protected because it’s in an album. To trash it, turn off album protection in Settings.', settings: true, stopKeeping: null });
     expect(selected(model)).toEqual(['r-1']); // selected, so H can act on it; D never trashes it
     expect(model.tileAt(1)).toMatchObject({ selected: true, trash: false, note: null });
     model.markSelected(); // never marked for the trash
-    expect(view().notice!.text).toBe('None of the selected photos can be trashed: they are protected, or you said they don’t belong here.');
+    expect(view().notice!.text).toBe('None of the selected photos can be trashed: they are protected or kept.');
     expect(model.tileAt(1)).toMatchObject({ selected: true, trash: false, note: null });
     expect(view().page!.trashButtonText).toBe('Trash marked (0)');
     model.dismissProtectedNote();
@@ -411,36 +411,41 @@ describe('a clutter page', () => {
     expect(selected(model)).toEqual([]);
   });
 
-  it('H says the selected photo doesn’t belong (saved, not offered again here); H on it again puts it back', async () => {
+  it('K keeps the selected photo (saved, for every tab); K on it again stops keeping it', async () => {
     const { model, view, fake } = await opened();
+    let told = 0;
+    model.onDecisionsChanged(() => told++);
     model.openReview('receipts');
     model.tileClicked(3);
-    model.setAsideSelected();
-    expect(model.tileAt(3)).toMatchObject({ selected: false, setAside: true, title: 'Doesn’t belong: it won’t be offered here again (“Show” at the top of the page brings it back). Select it and press H to bring it back now' });
-    expect(view().page).toMatchObject({ barText: '30 photos · 1 protected · 1 doesn’t belong', trashButtonText: 'Trash marked (0)' });
+    model.keepSelected();
+    expect(model.tileAt(3)).toMatchObject({ selected: false, kept: true, note: 'Kept by you', title: 'Kept by you: never offered for the trash, in any tab. Select it and press K to stop keeping it.' });
+    expect(view().page).toMatchObject({ barText: '30 photos · 1 protected · 1 kept', trashButtonText: 'Trash marked (0)' });
     await settle();
-    expect(fake.choices).toMatchObject([{ mediaKey: 'r-3', kind: 'setAside', atMs: NOW, context: { place: 'receipts', list: 'list-1', where: 'review' } }]);
+    expect(fake.choices).toMatchObject([{ mediaKey: 'r-3', kind: 'keep', atMs: NOW, context: { tab: 'clutter', place: 'receipts', list: 'list-1', where: 'review' } }]);
+    expect(told).toBe(1); // the other tabs read the kept photos again
+    expect(model.tileAt(3).kept).toBe(true); // still kept, as read back with the library
     model.tileClicked(3);
-    model.setAsideSelected();
+    model.keepSelected();
     await settle();
-    expect(model.tileAt(3).setAside).toBe(false);
-    expect(fake.choices.map((c) => c.kind)).toEqual(['setAside', 'putBack']);
+    expect(model.tileAt(3)).toMatchObject({ kept: false, note: null });
+    expect(fake.choices.map((c) => c.kind)).toEqual(['keep', 'unkeep']);
+    expect(told).toBe(2);
   });
 
-  it('H on several photos asks first, as Search’s Hide, and saves them at once; protected ones can be set aside too', async () => {
+  it('K on several photos asks first, and keeps them at once; protected ones can be kept too', async () => {
     const { model, view, fake } = await opened();
     model.openReview('receipts');
-    model.setAsideSelected();
-    expect(view().notice!.text).toBe('Select the photos that don’t belong here first.');
+    model.keepSelected();
+    expect(view().notice!.text).toBe('Select the photos to keep first.');
     model.tileClicked(0);
     model.tileClicked(2, true); // r-0 to r-2; r-1 is protected
-    model.setAsideSelected();
+    model.keepSelected();
     expect(view().page!.confirm).toEqual({
-      kind: 'setAside',
-      title: 'Doesn’t belong?',
-      lines: ['Say 3 photos don’t belong in Receipts? They won’t be offered here again; “Show” at the top of the page brings them back. Nothing is trashed.'],
+      kind: 'keep',
+      title: 'Keep these photos?',
+      lines: ['Keep 3 photos? They won’t be offered for the trash again, in any tab. Nothing is trashed.'],
       leastSureUnseen: false,
-      buttonText: 'Doesn’t belong',
+      buttonText: 'Keep',
       className: 'confirm confirm-hide', // calm: nothing is trashed
       buttonClassName: 'primary',
     });
@@ -448,43 +453,85 @@ describe('a clutter page', () => {
     await settle();
     expect(view().page!.confirm).toBeNull();
     expect(fake.choices).toEqual([]);
-    model.setAsideSelected();
+    model.keepSelected();
     model.enter();
     await settle();
-    expect(tiles(model).slice(0, 3).map((t) => [t.setAside, t.selected])).toEqual([[true, false], [true, false], [true, false]]);
+    expect(tiles(model).slice(0, 3).map((t) => [t.kept, t.selected])).toEqual([[true, false], [true, false], [true, false]]);
     expect(fake.choices.map((c) => c.mediaKey)).toEqual(['r-0', 'r-1', 'r-2']);
-    expect(view().notice!.text).toBe('3 photos won’t be offered here again. Nothing was trashed.');
+    expect(view().notice!.text).toBe('3 photos kept: they won’t be offered for the trash again. Nothing was trashed.');
     expect(fake.trashCalls).toEqual([]);
     expect(events.filter((e) => (e as { name: string }).name === 'trash_confirmation')).toEqual([]);
+    // All kept: K stops keeping them, without asking.
+    model.tileClicked(0);
+    model.tileClicked(2, true);
+    model.keepSelected();
+    expect(view().page!.confirm).toBeNull();
+    await settle();
+    expect(view().notice!.text).toBe('3 photos are no longer kept.');
+    expect(tiles(model).slice(0, 3).map((t) => t.kept)).toEqual([false, false, false]);
   });
 
-  it('a set-aside that could not be saved is undone on the page, and says so', async () => {
+  it('a keep that could not be saved is undone on the page, and says so', async () => {
     const { model, view, fake } = await opened();
     vi.spyOn(console, 'error').mockImplementation(() => {});
     fake.failChoices = true;
     model.openReview('receipts');
     model.tileClicked(0);
-    model.setAsideSelected();
-    expect(model.tileAt(0).setAside).toBe(true);
+    model.keepSelected();
+    expect(model.tileAt(0).kept).toBe(true);
     await settle();
-    expect(model.tileAt(0).setAside).toBe(false);
+    expect(model.tileAt(0).kept).toBe(false);
     expect(view().notice!.text).toBe('That could not be saved, so nothing changed. Try again.');
   });
 
-  it('set aside here only: the photo still shows in its tag; on the list it is counted apart, and the page can show it again', async () => {
+  it('a keep counts everywhere: its tags too; on the list it is counted apart, and Show puts the kept photos first', async () => {
     const { model, view } = await opened();
     model.openReview('receipts');
-    model.tileClicked(0);
-    model.setAsideSelected(); // r-0
+    model.tileClicked(5);
+    model.keepSelected(); // r-5, a screenshot too
     await settle();
     model.closePage('receipts');
-    expect(view().clutter!.folds[0]!.countText).toBe('29 photos · 1 protected · 1 doesn’t belong');
-    expect(view().chips).toEqual([{ id: 'screenshots', text: 'Screenshots · 2' }]);
+    expect(view().clutter!.folds[0]!.countText).toBe('29 photos · 1 protected · 1 kept');
+    expect(view().chips).toEqual([{ id: 'screenshots', text: 'Screenshots · 1' }]);
     model.openReview('receipts');
-    expect(view().page).toMatchObject({ count: 29, setAsideText: 'Hidden: 1 photo you said doesn’t belong here.' });
-    model.showSetAside();
-    expect(view().page).toMatchObject({ count: 30, setAsideText: null, showingSetAside: true });
-    expect(model.tileAt(0)).toMatchObject({ mediaKey: 'r-0', setAside: true, selected: false });
+    expect(view().page).toMatchObject({ count: 29, keptText: 'Kept: 1' });
+    expect(tiles(model).map((t) => t.mediaKey)).not.toContain('r-5');
+    model.showKept();
+    expect(view().page).toMatchObject({ count: 30, keptText: null, showingKept: true });
+    expect(model.tileAt(0)).toMatchObject({ mediaKey: 'r-5', kept: true, selected: false });
+  });
+
+  it('a photo kept in another tab is left out here as it opens; clicking it says why, and Stop keeping lets it be trashed', async () => {
+    const fake = new FakeCategories();
+    fake.choices.push({ id: 1, account: 'a', mediaKey: 'r-4', kind: 'keep', atMs: NOW - DAY, context: { tab: 'duplicates', groupId: 'g' } } as Choice);
+    const model = new CategoriesModel(fake.deps());
+    model.start();
+    await settle();
+    model.openReview('receipts');
+    expect(model.getView().page).toMatchObject({ count: 29, keptText: 'Kept: 1' });
+    model.showKept();
+    expect(model.tileAt(0)).toMatchObject({ mediaKey: 'r-4', kept: true });
+    model.tileClicked(0);
+    expect(model.getView().protectedNote).toEqual({ text: 'You kept this photo, so it is never trashed. To trash it, press Stop keeping (or K).', settings: false, stopKeeping: 'Stop keeping' });
+    model.stopKeepingNoted();
+    await settle();
+    expect(model.getView().protectedNote).toBeNull();
+    expect(model.tileAt(0)).toMatchObject({ mediaKey: 'r-4', kept: false });
+    expect(fake.choices.at(-1)).toMatchObject({ mediaKey: 'r-4', kind: 'unkeep', context: { tab: 'clutter', place: 'receipts' } });
+    model.tileClicked(0);
+    model.markSelected();
+    expect(model.tileAt(0).trash).toBe(true);
+  });
+
+  it('a copy kept because the others of its moment were trashed says it is the last copy', async () => {
+    const fake = new FakeCategories();
+    const model = new CategoriesModel({ ...fake.deps(), loadLibrary: async () => ({ ...fake.library(), kept: new Map([['r-4', 'leftBehind' as const]]) }) });
+    model.start();
+    await settle();
+    model.openReview('receipts');
+    model.showKept();
+    model.tileClicked(0);
+    expect(model.getView().protectedNote!.text).toBe('You kept this photo, so it is never trashed. It’s the last copy left of this moment. To trash it, press Stop keeping (or K).');
   });
 
   it('D asks first: how many, for how long they can be restored, and that the least sure are not looked at yet', async () => {
@@ -542,10 +589,10 @@ describe('a clutter page', () => {
     model.markSelected();
     expect(view().page!.markState).toBe('all');
     expect(tiles(model).filter((t) => t.trash).map((t) => t.mediaKey)).toEqual(['r-0', 'r-2', 'r-3', 'r-4', 'r-8', 'r-9', 'r-10']);
-    // A photo said not to belong is unmarked: it is never trashed from here.
+    // A kept photo is unmarked: it is never trashed.
     model.tileClicked(0);
-    model.setAsideSelected();
-    expect(model.tileAt(0)).toMatchObject({ setAside: true, trash: false });
+    model.keepSelected();
+    expect(model.tileAt(0)).toMatchObject({ kept: true, trash: false });
     expect(view().page!.trashButtonText).toBe('Trash marked (6)');
     model.clearSelection();
     model.approve();
@@ -570,7 +617,7 @@ describe('a clutter page', () => {
     model.onDecisionsChanged(() => told++);
     model.openReview('receipts');
     model.tileClicked(3);
-    model.setAsideSelected(); // set aside: stays
+    model.keepSelected(); // kept: stays
     model.rangeShown(0, 29);
     model.selectAll();
     model.markSelected();
@@ -581,20 +628,20 @@ describe('a clutter page', () => {
     expect(fake.trashCalls[0]!.place).toBe('receipts');
     expect(fake.trashCalls[0]!.keys).toHaveLength(28);
     expect(fake.trashCalls[0]!.keys).not.toContain('r-1'); // protected
-    expect(fake.trashCalls[0]!.keys).not.toContain('r-3'); // set aside
-    expect(told).toBe(1);
+    expect(fake.trashCalls[0]!.keys).not.toContain('r-3'); // kept
+    expect(told).toBe(2); // the keep (a keep is news to the other tabs too), then the trashing
     expect(view().page).toMatchObject({ count: 2, trashed: { text: 'Moved 28 photos from Receipts to the trash. You can restore them from the Clutter list for 30 days.', canUndo: true } });
     expect(tiles(model).map((t) => t.mediaKey)).toEqual(['r-1', 'r-3']);
     model.undoTrash();
     await settle();
     expect(fake.batches[0]!.undone).toBe(true);
     expect(view().page!.trashed).toMatchObject({ canUndo: false, text: 'Undone: the photos are back here, and any already in Google Photos’ trash are being restored.' });
-    // They are back on the page, not selected (nothing is after a trashing); the one set aside stays, labelled.
+    // They are back on the page, not selected (nothing is after a trashing); the kept one stays, labelled.
     expect(view().page!.count).toBe(30);
     expect(selected(model)).toEqual([]);
-    expect(tiles(model).find((t) => t.mediaKey === 'r-3')).toMatchObject({ setAside: true, selected: false, note: 'Doesn’t belong' });
+    expect(tiles(model).find((t) => t.mediaKey === 'r-3')).toMatchObject({ kept: true, selected: false, note: 'Kept by you' });
     expect(tiles(model).find((t) => t.mediaKey === 'r-4')!.note).toBeNull();
-    expect(told).toBe(2);
+    expect(told).toBe(3);
   });
 
   it('Recently trashed, at the top of the list, holds every trashing still in Google’s trash; a category trashed empty leaves the list', async () => {
@@ -692,7 +739,7 @@ describe('a clutter page', () => {
     const { model } = await opened();
     model.openReview('receipts');
     model.focusEdge('last'); // selects r-29, the least sure
-    model.setAsideSelected();
+    model.keepSelected(); // set_aside counts the photos kept here (named before Keep replaced Doesn't belong)
     model.selectAll();
     model.markSelected();
     model.approve();
@@ -934,8 +981,8 @@ describe('order and moving around', () => {
     expect(view().page!.trashButtonText).toBe('Trash marked (1)');
     model.viewerToggle();
     expect(view().viewer!.selectionText).toBe('Not marked for the trash');
-    model.viewerSetAside(); // H: the photo shown doesn't belong
-    expect(view().viewer!.selectionText).toBe('Doesn’t belong: not offered here');
+    model.viewerKeep(); // K: the photo shown is kept
+    expect(view().viewer!.selectionText).toBe('Kept by you: not offered for the trash');
     model.viewerStep(1);
     expect(view().viewer!.mediaKey).toBe('r-1');
     model.viewerClose();

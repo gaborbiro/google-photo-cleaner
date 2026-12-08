@@ -1,0 +1,83 @@
+// The kept photos ("Kept by you", shared/kept.ts): worked out from Duplicates' decisions and the choices store, the
+// records saved before Keep existed included.
+
+import { describe, expect, it } from 'vitest';
+import { IDBFactory } from 'fake-indexeddb';
+import { keptPhotos, loadKept } from '../../src/app/shared/kept';
+import { IndexedDbChoicesStore, type Choice, type NewChoice } from '../../src/app/categories/choices';
+import { IndexedDbReviewStore } from '../../src/app/duplicates/reviewStore';
+import type { ActiveDecision } from '../../src/app/duplicates/rules';
+
+let nextId = 1;
+const choice = (c: NewChoice): Choice => ({ ...c, id: nextId++, account: 'a' }) as Choice;
+const place = (p: string) => ({ place: p, list: 'v1', where: 'review' as const });
+const clutter = { tab: 'clutter' as const, place: 'receipts', list: 'v1', where: 'review' as const };
+const decision = (d: Partial<ActiveDecision> & Pick<ActiveDecision, 'kind' | 'members' | 'createdAtMs'>): ActiveDecision => ({ id: nextId++, groupId: 'aaaaaaaaaaaaaaaaaaaaaaaa', items: [], ...d });
+
+describe('the kept photos', () => {
+  it('carries over Keep all in Duplicates: every photo of the group', () => {
+    expect(keptPhotos([decision({ kind: 'KEPT', members: ['x', 'y'], createdAtMs: 10 })], [])).toEqual(new Map([['x', 'duplicatesKeep'], ['y', 'duplicatesKeep']]));
+  });
+
+  it('carries over a Duplicates approval: the photos left behind, never the trashed ones', () => {
+    const approved = decision({ kind: 'APPROVED', members: ['keeper', 'b', 'c'], items: [{ mediaKey: 'b', dedupKey: 'db' }, { mediaKey: 'c', dedupKey: 'dc' }], createdAtMs: 10 });
+    expect(keptPhotos([approved], [])).toEqual(new Map([['keeper', 'leftBehind']]));
+  });
+
+  it('keeps nothing for a skip, or for a sweep or a Clutter trashing (every photo of those is trashed)', () => {
+    const skipped = decision({ kind: 'DEFERRED', members: ['x', 'y'], createdAtMs: 10 });
+    const sweep = decision({ kind: 'APPROVED', groupId: 'sweep:1', members: ['s'], items: [{ mediaKey: 's', dedupKey: 'ds' }], createdAtMs: 10 });
+    expect(keptPhotos([skipped, sweep], [])).toEqual(new Map());
+  });
+
+  it('carries over Doesn’t belong: a photo set aside in any category is kept, one put back is not', () => {
+    const choices = [
+      choice({ mediaKey: 'p', kind: 'setAside', atMs: 1, context: place('receipts') }),
+      choice({ mediaKey: 'q', kind: 'setAside', atMs: 2, context: place('receipts') }),
+      choice({ mediaKey: 'q', kind: 'putBack', atMs: 3, context: place('receipts') }),
+      // Set aside in two places, put back in one: still set aside in the other.
+      choice({ mediaKey: 'r', kind: 'setAside', atMs: 4, context: place('receipts') }),
+      choice({ mediaKey: 'r', kind: 'setAside', atMs: 5, context: place('screenshots') }),
+      choice({ mediaKey: 'r', kind: 'putBack', atMs: 6, context: place('screenshots') }),
+    ];
+    expect(keptPhotos([], choices)).toEqual(new Map([['p', 'clutter'], ['r', 'clutter']]));
+  });
+
+  it('Keep and Stop keeping: the latest counts, across the decisions and the choices', () => {
+    const keptInDuplicates = decision({ kind: 'KEPT', members: ['x', 'y'], createdAtMs: 10 });
+    const choices = [
+      choice({ mediaKey: 'x', kind: 'unkeep', atMs: 20, context: { tab: 'duplicates', groupId: keptInDuplicates.groupId } }),
+      choice({ mediaKey: 'z', kind: 'keep', atMs: 5, context: clutter }),
+      choice({ mediaKey: 'z', kind: 'unkeep', atMs: 6, context: clutter }),
+      choice({ mediaKey: 'z', kind: 'keep', atMs: 7, context: clutter }),
+      choice({ mediaKey: 'w', kind: 'unkeep', atMs: 1, context: clutter }),
+    ];
+    expect(keptPhotos([keptInDuplicates], choices)).toEqual(new Map([['y', 'duplicatesKeep'], ['z', 'clutter']]));
+    // A decision after a Stop keeping keeps again.
+    const later = decision({ kind: 'APPROVED', members: ['w', 'v'], items: [{ mediaKey: 'v', dedupKey: 'dv' }], createdAtMs: 30 });
+    expect(keptPhotos([later], choices).get('w')).toBe('leftBehind');
+    // At the same moment, a keep wins.
+    expect(keptPhotos([decision({ kind: 'KEPT', members: ['x'], createdAtMs: 20 })], choices).has('x')).toBe(true);
+  });
+
+  it('an undone decision takes away only its own keeps', () => {
+    const before = choice({ mediaKey: 'x', kind: 'keep', atMs: 1, context: clutter });
+    const keptGroup = decision({ kind: 'KEPT', members: ['x', 'y'], createdAtMs: 10 });
+    expect(keptPhotos([keptGroup], [before])).toEqual(new Map([['x', 'duplicatesKeep'], ['y', 'duplicatesKeep']]));
+    // Undone: no longer among the active decisions. x was kept in Clutter before, so it stays kept.
+    expect(keptPhotos([], [before])).toEqual(new Map([['x', 'clutter']]));
+  });
+
+  it('is read from the saved decisions and choices of one account, undone decisions left out', async () => {
+    const factory = new IDBFactory();
+    const review = new IndexedDbReviewStore(factory);
+    const choices = new IndexedDbChoicesStore(factory);
+    await review.recordDecision('a', 'aaaaaaaaaaaaaaaaaaaaaaaa', 'APPROVED', [{ mediaKey: 'b', dedupKey: 'db' }], ['keeper', 'b'], 10);
+    await review.recordDecision('a', 'bbbbbbbbbbbbbbbbbbbbbbbb', 'KEPT', [], ['k1', 'k2'], 20);
+    await review.recordDecision('other', 'cccccccccccccccccccccccc', 'KEPT', [], ['elsewhere'], 20);
+    await choices.record('a', [{ mediaKey: 'old', kind: 'setAside', atMs: 5, context: place('receipts') }, { mediaKey: 'new', kind: 'keep', atMs: 30, context: clutter }]);
+    expect(await loadKept({ review, choices }, 'a')).toEqual(new Map([['keeper', 'leftBehind'], ['k1', 'duplicatesKeep'], ['k2', 'duplicatesKeep'], ['old', 'clutter'], ['new', 'clutter']]));
+    await review.undoLast('a', 40);
+    expect([...(await loadKept({ review, choices }, 'a')).keys()].sort()).toEqual(['keeper', 'new', 'old']);
+  });
+});

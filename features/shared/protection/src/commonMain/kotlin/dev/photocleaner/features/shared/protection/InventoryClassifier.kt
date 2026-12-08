@@ -21,15 +21,19 @@ object InventoryClassifier {
     /** An inventory older than this no longer proves anything is unprotected. */
     const val DEFAULT_MAX_AGE_MS = 24L * 60 * 60 * 1000
 
-    /** [chosen]: the protections the user wants; the counts follow them too. */
+    /**
+     * [chosen]: the protections the user wants; the counts follow them too. [kept]: the media keys of the photos the
+     * user kept, protected whatever [chosen] says. Required, so no caller can forget them.
+     */
     fun classify(
         snapshot: InventorySnapshot,
         nowMs: Long,
         maxAgeMs: Long = DEFAULT_MAX_AGE_MS,
         chosen: ProtectionChoices = ProtectionChoices.ALL,
+        kept: Set<String>,
     ): InventoryClassification {
         val coverage = EligibilityRules.coverage(snapshot, nowMs, maxAgeMs)
-        val items = snapshot.items.map { EligibilityRules.classify(it, snapshot, coverage, chosen) }
+        val items = snapshot.items.map { EligibilityRules.classify(it, snapshot, coverage, chosen, kept) }
         val counts = listOf(StoredMediaType.PHOTO, StoredMediaType.VIDEO, null).map { type ->
             countsOf(type, items.filter { it.item.mediaType == type })
         }

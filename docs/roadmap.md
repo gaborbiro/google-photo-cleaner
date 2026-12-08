@@ -86,7 +86,8 @@ Scan button runs both in order.
   pricing decided (core free for good; optional paid extras maybe
   later, via an outside payment service with a licence check).
 - Clutter tab (0.6.0, 2026-12-06; [categories-tab.md](categories-tab.md)): the library sorted into
-  categories, each with its own review page, "Doesn't belong", and Recently trashed with Restore.
+  categories, each with its own review page, "Doesn't belong" (Keep since 2026-12-08), and Recently
+  trashed with Restore.
   Since then (2026-12-07): Google Photos' own screenshots are in the Screenshots tag; every page
   opens with nothing selected, and Space marks photos for the trash.
 - Check for new photos (2026-12-07): within a week of the last full read it reads again only the
@@ -206,21 +207,13 @@ credentials are kept in the repository or typed by automation.
 
 ### Improvements
 
-- [ ] Clutter: a photo put back after **Doesn’t belong** (from "Hidden: 12 photos… Show") just drops back into
-      its place in the category, and in a big category it can't be found again. Keep it where the user can see
-      it (at the top, marked, or the page scrolled to it), so they can check what they put back
-      ([categories-tab.md](categories-tab.md), "Set aside")
-- [ ] One "keep" across the tabs (the user, 2026-12-08). Duplicates records a decision for every group:
-      F keeps the whole group, and approving keeps the photos left unselected (the decision's members,
-      duplicates/reviewStore.ts). Clutter and Search only know what is already queued for the trash
-      (duplicates/latestScan.ts): a photo kept in Duplicates is offered there like any other, and
-      Clutter's "Doesn't belong" means nothing to Duplicates. Worst case: Duplicates trashes the copies
-      and keeps one, then a Clutter page trashes that one too, and every copy is gone (restorable for 30
-      days). Decide what a keep in one tab means in the others: at least a warning before trashing the
-      copy kept in Duplicates; perhaps a "Kept in Duplicates" mark that A leaves out.
-- [ ] Decide what **Doesn't belong** is for (the user, 2026-12-08: confusing, and maybe pointless).
-      Today it only tidies a category page and feeds category tuning (the category_reviewed usage
-      event, the clutter lab). Without a step that learns from it, it may not be worth a key and a button.
+- [x] One "keep" across the tabs (the user, 2026-12-08; [categories-tab.md](categories-tab.md), "Keep").
+      **Kept by you** is a protection no setting turns off, checked by the shared rules everywhere and
+      again by the trash queue just before trashing. K keeps in Duplicates (the group) and Clutter (the
+      selected photos); approving a group keeps the copy left behind, so a Clutter page can no longer trash
+      the last copy. It replaced Clutter's **Doesn't belong** (H): earlier set-asides, keeps and approvals
+      carry over (`shared/kept.ts`). "Kept: 12 · Show" brings kept photos back at the top of a page, and
+      a kept photo's note has **Stop keeping**, in Clutter and Duplicates. Search leaves kept photos out.
 
 ## Get ready to publish
 
@@ -275,7 +268,7 @@ Kept up to date as we go; reviewed in full before publishing more widely.
 - Per photo: an embedding (768 numbers describing the content), quality measurements, where faces
   are (boxes and certainties, never who), when it was taken and uploaded, whether it's protected
   (favourite, in an album, archived), whether Google Photos lists it as a screenshot, and the user's
-  decisions (including "Doesn't belong"). Also album titles, the Google account, and the trash queue
+  decisions (including what they kept). Also album titles, the Google account, and the trash queue
   / undo history.
 - The AI model files (~0.3 GB).
 - No images (unless the optional thumbnail cache is ever added, see below).

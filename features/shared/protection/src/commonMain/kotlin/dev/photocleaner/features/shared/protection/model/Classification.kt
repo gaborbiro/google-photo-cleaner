@@ -7,7 +7,17 @@ import dev.photocleaner.repositories.inventory.domain.StoredMediaType
 
 enum class Eligibility { PROTECTED, ELIGIBLE, UNKNOWN }
 
-enum class ProtectionReason { FAVOURITE, IN_ALBUM, ARCHIVED }
+enum class ProtectionReason {
+    FAVOURITE,
+    IN_ALBUM,
+    ARCHIVED,
+
+    /**
+     * The user kept it in Photo Cleaner (Keep in Duplicates or Clutter, or the copy left behind when the others of
+     * a duplicate group were trashed). Always on: it is not one of the protection choices.
+     */
+    KEPT_BY_YOU,
+}
 
 enum class UnknownReason {
     /** The scan did not finish every phase, or an album could not be fully read. */

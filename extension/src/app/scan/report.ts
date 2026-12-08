@@ -60,10 +60,16 @@ export interface Classification {
 /** How old a scan may be before it no longer proves what is protected (the shared rules' limit: a day). */
 export const SCAN_MAX_AGE_MS = defaultMaxAgeMs();
 
-/** Applies the shared protection rules to a snapshot, with the user's protection [choices]. */
-export function classify(snapshot: InventorySnapshot, nowMs: number, choices: ProtectionChoices, maxAgeMs: number = defaultMaxAgeMs()): Classification {
-  return JSON.parse(classifyInventoryJson(JSON.stringify(snapshot), nowMs, maxAgeMs, JSON.stringify(choices))) as Classification;
+/**
+ * Applies the shared protection rules to a snapshot, with the user's protection [choices] and the photos the user
+ * [kept] (by media key; shared/kept.ts), which are protected always.
+ */
+export function classify(snapshot: InventorySnapshot, nowMs: number, choices: ProtectionChoices, kept: ReadonlySet<string> | ReadonlyMap<string, unknown>, maxAgeMs: number = defaultMaxAgeMs()): Classification {
+  return JSON.parse(classifyInventoryJson(JSON.stringify(snapshot), nowMs, maxAgeMs, JSON.stringify(choices), JSON.stringify([...kept.keys()]))) as Classification;
 }
+
+/** No photo kept: for the Scan tab's report, which counts Google Photos' own protections only. */
+export const NONE_KEPT: ReadonlySet<string> = new Set();
 
 // --- what the screens show ---
 
@@ -252,8 +258,11 @@ export function reportKey(account: string | null, scan: Job | null | undefined, 
   return `${account}:${scan === null ? 'none' : `${scan.status}:${scan.updatedAtMs}`}:${JSON.stringify(choices)}`;
 }
 
-/** The report of [account]'s latest scan, classified at [nowMs] with [choices]; null before any scan. */
+/**
+ * The report of [account]'s latest scan, classified at [nowMs] with [choices]; null before any scan. It reports what
+ * the scan read in Google Photos (favourites, albums, archive), so the photos kept in Photo Cleaner don't count here.
+ */
 export async function latestReport(inventory: IndexedDbInventoryStore, account: string, choices: ProtectionChoices, nowMs: number): Promise<ReportView | null> {
   const run = await inventory.latestRun(account);
-  return run ? reportView(classify(await inventory.snapshot(run.id), nowMs, choices)) : null;
+  return run ? reportView(classify(await inventory.snapshot(run.id), nowMs, choices, NONE_KEPT)) : null;
 }

@@ -739,9 +739,9 @@ describe('Search & sweep', () => {
 
 describe('what Search says never appears', () => {
   it('follows the protection choices', () => {
-    expect(searchIntroText(ALL_PROTECTED)).toContain('; favourites, photos in albums, archived photos and photos of unknown status never appear.');
-    expect(searchIntroText({ favourites: false, albums: true, archived: false })).toContain('; photos in albums and photos of unknown status never appear.');
-    expect(searchIntroText({ favourites: false, albums: false, archived: false })).toContain('; photos of unknown status never appear.');
+    expect(searchIntroText(ALL_PROTECTED)).toContain('; favourites, photos in albums, archived photos, photos you kept and photos of unknown status never appear.');
+    expect(searchIntroText({ favourites: false, albums: true, archived: false })).toContain('; photos in albums, photos you kept and photos of unknown status never appear.');
+    expect(searchIntroText({ favourites: false, albums: false, archived: false })).toContain('; photos you kept and photos of unknown status never appear.');
     expect(searchIntroText(null)).toContain('; protected photos and photos of unknown status never appear.');
   });
 });

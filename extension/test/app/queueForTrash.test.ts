@@ -77,8 +77,23 @@ describe('queueing a selection for the trash', () => {
     expect(await queue(['lib-2'])).toEqual({ queued: [], leftOut: ['lib-2'], decisionId: null });
     expect(await decisions()).toHaveLength(1);
     expect(woken()).toBe(0);
-    // Kept (not approved) photos of a group are not in the trash queue: still trashable.
-    expect(await queue(['lib-1'])).toMatchObject({ queued: ['lib-1'] });
+    // The copy the approval left behind is kept (the user, 2026-12-08: the last copy of that moment): refused too.
+    expect(await queue(['lib-1'])).toEqual({ queued: [], leftOut: ['lib-1'], decisionId: null });
+  });
+
+  it('leaves out a photo kept in any tab; once no longer kept, it can be queued', async () => {
+    const { queue, stores, decisions } = await library();
+    await stores.choices.record('account-a', [{ mediaKey: 'lib-3', kind: 'keep', atMs: NOW - 1, context: { tab: 'clutter', place: 'receipts', list: 'v1', where: 'review' } }]);
+    expect(await queue(['lib-3', 'lib-4'])).toMatchObject({ queued: ['lib-4'], leftOut: ['lib-3'] });
+    await stores.choices.record('account-a', [{ mediaKey: 'lib-3', kind: 'unkeep', atMs: NOW, context: { tab: 'duplicates', groupId: 'g' } }]);
+    expect(await queue(['lib-3'], NOW + 1)).toMatchObject({ queued: ['lib-3'], leftOut: [] });
+    expect(await decisions()).toHaveLength(2);
+  });
+
+  it('leaves out a photo said not to belong in a category before Keep existed: it is kept', async () => {
+    const { queue, stores } = await library();
+    await stores.choices.record('account-a', [{ mediaKey: 'lib-3', kind: 'setAside', atMs: NOW - 1, context: { place: 'receipts', list: 'v1', where: 'review' } }]);
+    expect(await queue(['lib-3'])).toEqual({ queued: [], leftOut: ['lib-3'], decisionId: null });
   });
 
   it('an approval undone frees its photos again', async () => {

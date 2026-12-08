@@ -75,7 +75,7 @@ protected screenshot shows locked, as any photo. Only analysed photos are sorted
 
 - The name and an **`about` line** written for users (a new field per category in the shipped list,
   translatable; descriptions stay English and stay in the lab).
-- "1,047 photos · 127 protected · 12 set aside".
+- "1,047 photos · 127 protected · 12 kept" (kept in any tab, left out of the previews).
 - **Surest**: one row of the best photos. **Least sure, worth a look**: the 10 with the smallest leads.
   **Hard to say** has neither: its photos are there because nothing fitted them, so how sure it is means little.
   It shows **A random sample** of 20 instead, drawn when the fold opens and kept until it closes.
@@ -106,7 +106,7 @@ tab returns to the list and leaves the page open. Esc never leaves a page (the u
 question, or closes the Like box, or the trashings behind the history icon, and otherwise does nothing. There is no
 button back to the list either, nor a line of how clicks select (each photo says so on hover; the keys are on their
 buttons). Under the page's title, one line says what the grid leaves out: Never trashed (with Change) and the
-photos hidden as not belonging (with Show), as Search and Duplicates do. × closes it and shows the tab before it,
+photos kept before the page opened, "Kept: 12 · Show", as Search and Duplicates do. × closes it and shows the tab before it,
 or the list. Every tab of the review tab, and each open category's tab, scrolls in a frame of its own and comes back as far
 down as it was left, whatever the others and the header did (the user, 2026-12-05; `ui/scrollFrames.tsx`). The page
 itself scrolls only as far as the header: scrolling down over a frame hides the header first, then moves the frame;
@@ -137,15 +137,15 @@ viewer, tile sizes, trash queue) on the category's photos:
   2026-12-07): empty when none of the selected photos is marked, half ticked when some are (Space then marks the
   rest), ticked when all are (Space unmarks them), so a press that only changes photos off screen still shows. The
   same checkbox is in Search and, for the outlined photos, in Duplicates. A marked photo is framed in red, as in Duplicates, with a small
-  "Trash" label on it, and can be selected too. Only photos that can be trashed from here are marked; one set aside
-  (H) is unmarked. Marks last while the page's tab is open; after a trashing none are left. There is no green:
+  "Trash" label on it, and can be selected too. Only photos that can be trashed from here are marked; one kept
+  (K) is unmarked. Marks last while the page's tab is open; after a trashing none are left. There is no green:
   nothing is marked "keep". The bar: "1,047 photos · 127 protected", and how many are marked is on the Trash button,
   "D · Trash marked (920)", as in Search; it is only a red outline, so it doesn't look like a toggle that is on.
   (Before, clutter and tags opened with every photo selected and a click set one aside; then for a day the
   selection itself was what D trashed.)
 - **Keys**: Space mark or unmark the selected photos, D trash the marked ones (asking first), A select all
-  (trashable photos, or none when all are), H set aside the selected photos, as in Search otherwise. In the viewer,
-  Space marks or unmarks the photo shown. **No Z**: every action here is a visible toggle or a confirmed trashing.
+  (trashable photos, or none when all are), K keep the selected photos, as in Search otherwise. In the viewer,
+  Space marks or unmarks the photo shown, and K keeps it. **No Z**: every action here is a visible toggle or a confirmed trashing.
 - **Captions**: tag badges on a category's tiles, the category on a tag's tiles. The viewer shows the photo's
   **closest match**, the one description it matched best ("Closest match: a product on a shop shelf").
 
@@ -155,7 +155,7 @@ Every photo shows, protected or not. "Protected" means protected by the current 
 the only say:
 
 - A protected photo is greyed out with a lock; hovering over it says why ("In an album", "Favourite"…).
-- Clicking it selects it (so H can set it aside) and a message says why it can't be trashed and how: *"This photo
+- Clicking it selects it (so K can keep it) and a message says why it can't be trashed and how: *"This photo
   is protected because it's in an album. To trash it, turn off album protection in Settings."* with **Open
   Settings**. Protected photos are never marked, and D trashes only the marked photos that can still be trashed;
   the question says how many marked ones stay because they became protected since.
@@ -163,22 +163,27 @@ the only say:
   are never trashable.
 - With a protection switched off, those photos are ordinary photos everywhere.
 
-### Set aside
+### Keep
 
-Users see it as **Doesn’t belong** (the label, H’s button, the counts, the viewer; the user, 2026-12-06: “Set aside”
-said the gesture, not what it means, and “not clutter” would be wrong on keep pages and for clutter of another
-kind). The code and these docs still say set aside.
+One "keep" for the whole app (the user, 2026-12-08): **Kept by you** is a protection, like a favourite, that no
+setting turns off. A kept photo is never offered for the trash in any tab, and the trash queue checks it again just
+before it trashes (`shared/kept.ts`, `KEPT_BY_YOU` in the shared rules). It replaced **Doesn’t belong** (H), which hid
+a photo from one category only, so Duplicates could still trash the copy a user had set aside here.
 
-The one remembered choice, on every page: **"don't offer this photo here"**, the same question the lab's labels
-ask (would it be fine to offer it for the trash?).
-
-- On every page, H sets the selected photos aside ("this isn't People"), as Search's H hides results: one photo
-  at once, several after a question. They leave the selection and stay on screen with a **Doesn’t belong** label
-  until the page is left; selected again, H puts them back. Not dimmed: dimmed and grey is how protected photos
-  look, and those are always there (the user, 2026-12-06). D never trashes a photo set aside.
-- Setting aside works on protected photos too.
-- It counts in the category or tag where the user saw the photo. Next visit, the photo is no longer in it.
-  "Hidden: 12 photos you said don’t belong here. Show" brings them back, labelled, each with a way to put it back.
+- On every page, K keeps the selected photos: one photo at once, several after a question ("Keep 12 photos? They
+  won’t be offered for the trash again, in any tab. Nothing is trashed."). They leave the selection and the marks,
+  and stay on screen locked, with a **Kept by you** label, until the page is left. Selected again (all of them
+  kept), K stops keeping them. Protected photos can be kept too. In the viewer, K keeps or stops keeping the photo
+  shown.
+- Clicking a kept photo says so, with **Stop keeping**: "You kept this photo, so it is never trashed." A copy kept
+  because the others of its moment were trashed in Duplicates adds "It’s the last copy left of this moment."
+- Next visit, kept photos are left out of the page, its fold and its tags. "Kept: 12 · Show" brings them back,
+  together at the top, labelled, each with a way to stop keeping it.
+- Kept photos are worked out, not stored apart: the latest of these per photo wins, a keep at a tie. Duplicates'
+  **Keep these** (every photo of the group), a Duplicates approval (the copies left behind), K and Stop keeping
+  here or in Duplicates (the choices store's `keep` and `unkeep`), and the photos marked Doesn’t belong before
+  2026-12-08 (still set aside in some category). Undoing a Duplicates decision takes back the keeps it made.
+- Search leaves kept photos out of its results; its H still only hides a result until the next search.
 
 ### Trashing
 
@@ -206,7 +211,7 @@ never push it out. The records already exist: each trashed photo is a job in the
   is the safe direction, and the rule is predictable. Results are read back from the trash ("812 restored · 108
   no longer in the trash").
 - A restored photo comes back as an ordinary photo: in its category after the next scan, like the
-  rest. Nothing is recorded as set aside.
+  rest. Nothing is recorded as kept.
 - **Recently trashed**, behind a history icon (a clock with an arrow turning back) at the top right of the list
   (the user, 2026-12-07; a fold at the top of the list before that): every batch from this tab that Google
   still keeps (30 days), newest first, each named after its category or tag, with Restore. It is the first step of
@@ -233,7 +238,7 @@ store, and `test/app/screens.test.tsx` gets a test that trashes in one tab and c
 One generic store for what users choose about photos, not a table per feature (one `DB_VERSION` bump, per
 `AGENTS.md`):
 
-- one record per choice: photo key, kind (`setAside`, `putBack`, …), time, and a `context` JSON (at least the
+- one record per choice: photo key, kind (`keep`, `unkeep`, `trashed`; `setAside` and `putBack` from before Keep), time, and a `context` JSON (at least the
   category or tag, the list's version, where it was chosen: review page, fold preview). Each kind has a typed
   context in the code.
 - **Append-only**: choosing again adds a record; the current state is the latest record per photo and category.
@@ -242,9 +247,9 @@ One generic store for what users choose about photos, not a table per feature (o
 ## Feedback to the developer
 
 - **First version: usage events** (opted-in installations only, allowlisted fields, never keys): per category
-  reviewed, its size, how many were set aside and trashed, where the set-asides sat (least sure 10%, middle,
+  reviewed, its size, how many were kept and trashed, where the kept ones sat (least sure 10%, middle,
   near the top), and whether the confirm's [Show them] or [Trash anyway] was chosen.
-- **Next: "Report this photo"** on a set-aside photo: a prefilled GitHub issue or email the user reads before
+- **Next: "Report this photo"** on a kept photo: a prefilled GitHub issue or email the user reads before
   sending (the category, how sure we were, the photo's score against each description: our numbers and our
   texts, nothing of the photo), and an "import a report" box on the developer page that replays it against the
   current list. Fingerprints are never sent.
@@ -266,7 +271,7 @@ One generic store for what users choose about photos, not a table per feature (o
 
 ## Built in this order
 
-1. The tab: list page, review pages, set aside, the choices store, the confirm and its Undo, "Trashed from
+1. The tab: list page, review pages, Keep (Doesn’t belong at first), the choices store, the confirm and its Undo, "Trashed from
    here" with Restore, usage events, the virtualised grid (Search too), the lab's export of description
    fingerprints and its Hard to say split.
 2. **Storage per fold**, optional and in the background: once the list is up, each clutter fold fetches its

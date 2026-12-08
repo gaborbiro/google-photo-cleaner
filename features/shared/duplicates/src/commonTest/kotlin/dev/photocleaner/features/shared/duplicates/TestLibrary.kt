@@ -36,8 +36,8 @@ internal data class Spec(
 
 internal fun unit(angleDeg: Double): FloatArray = (angleDeg * PI / 180).let { floatArrayOf(cos(it).toFloat(), sin(it).toFloat()) }
 
-/** A library scan that found exactly [specs], classified by the shared protection rules. */
-internal fun classification(specs: List<Spec>, complete: Boolean = true, finishedAtMs: Long = NOW): InventoryClassification {
+/** A library scan that found exactly [specs], classified by the shared protection rules, with the photos in [kept] kept by the user. */
+internal fun classification(specs: List<Spec>, complete: Boolean = true, finishedAtMs: Long = NOW, kept: Set<String> = emptySet()): InventoryClassification {
     val snapshot = InventorySnapshot(
         run = ScanRun(1, "account-a", finishedAtMs - 60_000, finishedAtMs, if (complete) RunStatus.COMPLETED else RunStatus.PAUSED, null),
         cursors = listOf(ScanPhase.LIBRARY, ScanPhase.FAVOURITES, ScanPhase.ARCHIVE, ScanPhase.ALBUM_LIST).map {
@@ -51,7 +51,7 @@ internal fun classification(specs: List<Spec>, complete: Boolean = true, finishe
         albums = emptyList(),
         albumMembership = emptyMap(),
     )
-    return InventoryClassifier.classify(snapshot, NOW)
+    return InventoryClassifier.classify(snapshot, NOW, kept = kept)
 }
 
 internal fun analyses(specs: List<Spec>): Map<String, PhotoAnalysis> = specs.associate {

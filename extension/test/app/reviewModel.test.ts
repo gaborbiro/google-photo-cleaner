@@ -2,7 +2,7 @@
 // the desktop's ReviewViewModel behaviour.
 
 import { describe, expect, it, vi } from 'vitest';
-import { ACTION_FAILED, DuplicatesReview, NO_QUEUE_PROBLEMS, QUEUE_STOPPED_TEXT, QUEUE_UNREADABLE_TEXT, type LoadedQueue, type ReviewDeps } from '../../src/app/duplicates/reviewModel';
+import { ACTION_FAILED, DuplicatesReview, KEPT_NOTE, LAST_COPY_NOTE, NO_QUEUE_PROBLEMS, QUEUE_STOPPED_TEXT, QUEUE_UNREADABLE_TEXT, type LoadedQueue, type ReviewDeps } from '../../src/app/duplicates/reviewModel';
 import { INCOMPATIBLE_TEXT } from '../../src/app/shared/googleProblems';
 import type { StoredDecision } from '../../src/app/duplicates/reviewStore';
 import type { DecisionKind, DuplicateGroup, GroupMember } from '../../src/app/duplicates/rules';
@@ -11,6 +11,7 @@ import { ROTATED_TEXT } from '../../src/app/shared/viewRotation';
 import { SourceError } from '../../src/app/scan/source';
 import * as usage from '../../src/app/shared/usageClient';
 import { checkedUsage } from '../../src/app/shared/usage';
+import type { KeptBy } from '../../src/app/shared/kept';
 
 function member(key: string, role: GroupMember['role'], opts: Partial<GroupMember> = {}): GroupMember {
   return {
@@ -44,6 +45,16 @@ class Fakes implements ReviewDeps {
   previewSizes: number[] = [];
   /** No Google Photos tab: every preview fails as it does then. */
   noPhotosTab = false;
+  kept = new Map<string, KeptBy>();
+  /** Every Stop keeping, as [group id, media key]. */
+  stoppedKeeping: [string, string][] = [];
+
+  async stopKeeping(groupId: string, mediaKey: string) {
+    this.stoppedKeeping.push([groupId, mediaKey]);
+    this.kept.delete(mediaKey);
+    // As the shared rules then have it: no longer protected, so it can be selected.
+    this.pending = this.pending.map((g) => group(g.id, ...g.members.map((m) => (m.mediaKey === mediaKey ? { ...m, role: 'PROPOSED' as const, selectable: true, eligibility: 'ELIGIBLE' as const, protectionReasons: [] } : m))));
+  }
 
   async groupsLeft(count: number) {
     this.groupsLeftReported.push(count);
@@ -56,7 +67,7 @@ class Fakes implements ReviewDeps {
     return {
       blocked: this.blocked, scanOutOfDate: this.scanOutOfDate, pending, deferredIds: [], totalGroups: this.pending.length, decidedGroups: decided.size,
       analysedAtMs: null, photosAnalysed: 100, photosNotAnalysed: this.notAnalysed, settings: { threshold: 0.915, windowMs: 120_000 },
-      similarityBreaks: { practicallyIdentical: 0.97, veryClose: 0.95 },
+      similarityBreaks: { practicallyIdentical: 0.97, veryClose: 0.95 }, kept: new Map(this.kept),
     };
   }
 
@@ -191,7 +202,7 @@ describe('the Duplicates review', () => {
     review.focusMove(1, 0);
     review.toggleFocused(); // unselect the only proposal
     review.approve();
-    expect(view().notice).toMatchObject({ text: 'Nothing is selected for the trash. Press F to keep the whole group.', tone: 'caution', visibleMs: 4_000 + 70 * 67 });
+    expect(view().notice).toMatchObject({ text: 'Nothing is selected for the trash. Press K to keep these photos.', tone: 'caution', visibleMs: 4_000 + 70 * 64 });
     review.keep();
     await settle();
     expect(fakes.decisions[0]).toMatchObject({ groupId: 'g1', kind: 'KEPT', items: [] });
@@ -755,5 +766,47 @@ describe('the Duplicates review', () => {
     blocked.blocked = 'SCAN_UNFINISHED';
     await opened(blocked);
     expect(blocked.groupsLeftReported).toEqual([]);
+  });
+});
+
+describe('kept photos in Duplicates', () => {
+  const withKept = (by: KeptBy) => {
+    const fakes = new Fakes();
+    fakes.pending = [group('g3', member('a', 'KEEPER'), member('k', 'REFERENCE', { protectionReasons: ['KEPT_BY_YOU'], reasons: ['Protected: kept by you'] }), member('b', 'PROPOSED'))];
+    fakes.kept.set('k', by);
+    return fakes;
+  };
+
+  it('shows a kept photo as kept, and clicking it says so with Stop keeping instead of selecting it', async () => {
+    const { review, view } = await opened(withKept('clutter'));
+    expect(view().group!.tiles[1]!.label).toBe('KEEP · kept by you');
+    expect(view().keptNote).toBeNull();
+    review.tileClicked('k');
+    expect(view().keptNote).toEqual({ text: KEPT_NOTE, buttonText: 'Stop keeping' });
+    expect(view().group!.selectionText).toMatch(/^1 of 3 photos selected/);
+    review.dismissKeptNote();
+    expect(view().keptNote).toBeNull();
+  });
+
+  it('says it is the last copy of its moment when it was kept because the others were trashed', async () => {
+    const { review, view } = await opened(withKept('leftBehind'));
+    review.tileClicked('k');
+    expect(view().keptNote!.text).toBe(`${KEPT_NOTE} ${LAST_COPY_NOTE}`);
+  });
+
+  it('Stop keeping lifts the keep, tells the other tabs, and the photo can then be selected for the trash', async () => {
+    const { review, fakes, view } = await opened(withKept('duplicatesKeep'));
+    let heard = 0;
+    review.onDecisionsChanged(() => heard++);
+    review.tileClicked('k');
+    review.stopKeeping();
+    await settle();
+    expect(fakes.stoppedKeeping).toEqual([['g3', 'k']]);
+    expect(heard).toBe(1);
+    expect(view().keptNote).toBeNull();
+    expect(view().notice!.text).toBe('You no longer keep this photo: it can be selected for the trash.');
+    expect(view().group!.tiles[1]).toMatchObject({ selectable: true });
+    review.tileClicked('k');
+    expect(view().group!.selectionText).toMatch(/^2 of 3 photos selected/);
   });
 });

@@ -101,7 +101,7 @@ function Status({ view, protectionText, openScan, openSettings }: { view: Duplic
 
 const BUTTONS: { key: string; label: string; act: (r: DuplicatesReview) => void; trash?: boolean }[] = [
   { key: 'D', label: 'Trash selected', act: (r) => r.approve(), trash: true },
-  { key: 'F', label: 'Keep all', act: (r) => r.keep() },
+  { key: 'K', label: 'Keep these', act: (r) => r.keep() },
   { key: 'S', label: 'Skip', act: (r) => r.defer() },
   { key: 'A', label: 'Select all photos', act: (r) => r.focusAll() },
   { key: 'Z', label: 'Undo', act: (r) => r.undo() },
@@ -191,6 +191,13 @@ export function DuplicatesScreen({ review, stats, active, protectionText, openSc
           {/* Its own line, there while empty too: in the row it pushed the buttons along and wrapped them as it came and
               went with each Space (the user, 2026-12-07). */}
           {view.group && <p className="bar-warning tone-text-negative">{view.group.warningText}</p>}
+          {view.keptNote && (
+            <div className="banner tone-caution" role="status">
+              <span>{view.keptNote.text}</span>
+              <button tabIndex={-1} onClick={() => review.stopKeeping()}>{view.keptNote.buttonText}</button>
+              <button tabIndex={-1} onClick={() => review.dismissKeptNote()}>OK</button>
+            </div>
+          )}
         </section>
         {view.loadingText && <p className="working" role="status"><span className="spinner-inline" />{view.loadingText}</p>}
         {view.emptyText && <p className="muted">{view.emptyText}</p>}

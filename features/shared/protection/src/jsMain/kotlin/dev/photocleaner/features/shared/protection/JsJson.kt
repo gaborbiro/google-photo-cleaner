@@ -73,6 +73,10 @@ object JsJson {
     }
 
     /** `{favourites, albums, archived}`: which protections the user wants. */
+    /** The media keys of the photos the user kept: a list of strings. */
+    fun keptMediaKeys(raw: dynamic): Set<String> =
+        list(raw, "kept").map { e -> (e as Any?) as? String ?: throw IllegalArgumentException("'kept' must hold media keys") }.toSet()
+
     fun protectionChoices(raw: dynamic): ProtectionChoices =
         ProtectionChoices(favourites = bool(raw, "favourites"), albums = bool(raw, "albums"), archived = bool(raw, "archived"))
 

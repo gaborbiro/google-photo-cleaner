@@ -6,7 +6,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import type { TrashOutcome, TrashService, TrashTarget } from '../../src/app/duplicates/trash';
 import { IndexedDbInventoryStore } from '../../src/app/scan/inventoryStore';
 import type { AlbumRecord, EntryRef, InventoryItem } from '../../src/app/scan/model';
-import { classify, type Classification } from '../../src/app/scan/report';
+import { classify, NONE_KEPT, type Classification } from '../../src/app/scan/report';
 import { ALL_PROTECTED } from '../../src/app/shared/preferences';
 import type { ScanStats } from '../../src/app/shared/runStats';
 import { runScan, type ScanOutcome, type ScanPolicy, type ScanProgress } from '../../src/app/scan/session';
@@ -226,7 +226,7 @@ export async function scan(
 export async function classifyLatest(store: IndexedDbInventoryStore, nowMs = NOW, account = 'account-a'): Promise<Classification> {
   const run = await store.latestRun(account);
   if (!run) throw new Error('No scan run');
-  return classify(await store.snapshot(run.id), nowMs, ALL_PROTECTED);
+  return classify(await store.snapshot(run.id), nowMs, ALL_PROTECTED, NONE_KEPT);
 }
 
 export function eligibleIndexes(c: Classification): number[] {

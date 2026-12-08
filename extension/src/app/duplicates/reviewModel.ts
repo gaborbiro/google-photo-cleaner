@@ -10,6 +10,7 @@ import type { StoredDecision } from './reviewStore';
 import { decisionItems, type Blocked, type DecisionKind, type DuplicateGroup, type GroupMember, type ReviewQueue } from './rules';
 import type { TrashQueueStatus } from './trash';
 import type { SimilarityBreaks } from '../ai/model';
+import type { KeptBy } from '../shared/kept';
 
 /** When saving or reading the decisions failed (details in the log). */
 import { emitUsage } from '../shared/usageClient';
@@ -34,6 +35,8 @@ export interface LoadedQueue extends Omit<ReviewQueue, 'blocked'> {
   scanOutOfDate: boolean;
   /** Where the words for how close a photo is to its keeper change, at the detail the library was analysed at. */
   similarityBreaks: SimilarityBreaks;
+  /** The photos the user kept, with why (shared/kept.ts): the groups have them protected (KEPT_BY_YOU). */
+  kept: ReadonlyMap<string, KeptBy>;
 }
 
 export interface ReviewDeps {
@@ -43,6 +46,8 @@ export interface ReviewDeps {
   record(group: DuplicateGroup, kind: DecisionKind, items: { mediaKey: string; dedupKey: string }[]): Promise<void>;
   /** Undoes the newest decision; null when there is none. */
   undo(): Promise<StoredDecision | null>;
+  /** Stop keeping: [mediaKey], shown in group [groupId], is no longer kept, so it can be selected for the trash again. */
+  stopKeeping(groupId: string, mediaKey: string): Promise<void>;
   /** A preview as an image address, fetched through Google Photos; throws (a SourceError saying why) when it can't be had. */
   preview(thumbUrl: string, sizePx: number): Promise<string>;
   /** How many groups are left to review now (skipped ones included), for the popup to say. */
@@ -139,6 +144,13 @@ export interface DuplicatesView {
   group: GroupView | null;
   notice: Notice | null;
   viewer: ViewerView | null;
+  /** A kept photo was clicked: why it can't be selected, with Stop keeping; null otherwise. */
+  keptNote: KeptNoteView | null;
+}
+
+export interface KeptNoteView {
+  text: string;
+  buttonText: string;
 }
 
 const BLOCKED_TEXT: Record<NonNullable<LoadedQueue['blocked']>, string> = {
@@ -150,8 +162,14 @@ const USAGE_BLOCKED_REASON = { NOT_SCANNED: 'not_scanned', SCAN_UNFINISHED: 'unf
 const SCAN_OUT_OF_DATE_TEXT = 'The library scan is more than a day old. You can review the groups, but to trash photos, check for new photos on the Scan tab first: it re-reads the list of your photos (about 2–3 minutes) and only looks at new ones.';
 const SCAN_OUT_OF_DATE_APPROVE = 'Nothing was moved to the trash: the library scan is more than a day old. Check for new photos on the Scan tab, then try again.';
 
-const PROTECTION_WORDS = { FAVOURITE: 'favourite', IN_ALBUM: 'in an album', ARCHIVED: 'archived' } as const;
-const PROTECTION_PHRASES = { FAVOURITE: 'a favourite', IN_ALBUM: 'in an album', ARCHIVED: 'archived' } as const;
+const PROTECTION_WORDS = { FAVOURITE: 'favourite', IN_ALBUM: 'in an album', ARCHIVED: 'archived', KEPT_BY_YOU: 'kept by you' } as const;
+const PROTECTION_PHRASES = { FAVOURITE: 'a favourite', IN_ALBUM: 'in an album', ARCHIVED: 'archived', KEPT_BY_YOU: 'kept by you' } as const;
+
+/** Stop keeping, on the note shown for a kept photo (here and in Clutter). */
+export const STOP_KEEPING = 'Stop keeping';
+export const KEPT_NOTE = 'You kept this photo, so it is never trashed.';
+/** Added to [KEPT_NOTE] for the copy kept when the others of its moment were trashed. */
+export const LAST_COPY_NOTE = 'It’s the last copy left of this moment.';
 
 /** Factory-default camera dates (1 Jan 1970 and 1 Jan 1980) are not when a photo was taken. */
 function photoTime(ms: number): string {
@@ -178,6 +196,7 @@ export function similarityWords(similarity: number, breaks: SimilarityBreaks): s
 
 /** "protected (favourite, in an album)" or "status unknown": why a photo can never be selected. */
 function keepReasonLabel(m: GroupMember): string {
+  if (m.protectionReasons.includes('KEPT_BY_YOU')) return 'kept by you';
   return m.eligibility === 'PROTECTED' ? `protected (${m.protectionReasons.map((r) => PROTECTION_WORDS[r]).join(', ')})` : 'status unknown';
 }
 
@@ -229,6 +248,9 @@ export class DuplicatesReview {
   private notAnalysed = 0;
   private notice: Notice | null = null;
   private sequence = 0;
+  private kept: ReadonlyMap<string, KeptBy> = new Map();
+  /** The kept photo whose note shows (clicked, or Space on it), in the group it showed in. */
+  private keptNote: { groupId: string; mediaKey: string } | null = null;
   private queue: TrashQueueStatus | null = null;
   private queueStopped = false;
   private readonly selections = new Map<string, Set<string>>();
@@ -352,6 +374,8 @@ export class DuplicatesReview {
     this.scanOutOfDate = queue.scanOutOfDate;
     this.settings = queue.settings;
     this.similarityBreaks = queue.similarityBreaks;
+    this.kept = queue.kept;
+    if (this.keptNote && !this.kept.has(this.keptNote.mediaKey)) this.keptNote = null;
     this.notAnalysed = queue.photosNotAnalysed;
     this.loaded = true;
     this.reportUsageReady();
@@ -560,7 +584,9 @@ export class DuplicatesReview {
     const group = this.pending[0];
     if (!group) return;
     const member = group.members.find((m) => m.mediaKey === mediaKey)!;
+    this.keptNote = null;
     if (member.selectable) this.toggle(group, mediaKey);
+    else if (member.protectionReasons.includes('KEPT_BY_YOU')) this.keptNote = { groupId: group.id, mediaKey };
     else this.say(`This photo ${whyKept(member)}, so it is always kept.`, 'caution');
     this.publish();
   }
@@ -619,7 +645,7 @@ export class DuplicatesReview {
     }
     const selected = this.selectionOf(group);
     if (selected.size === 0) {
-      this.say('Nothing is selected for the trash. Press F to keep the whole group.', 'caution');
+      this.say('Nothing is selected for the trash. Press K to keep these photos.', 'caution');
       return this.publish();
     }
     this.decide(group, 'APPROVED', selected);
@@ -638,6 +664,7 @@ export class DuplicatesReview {
   private decide(group: DuplicateGroup, kind: DecisionKind, selected: Set<string>): void {
     if (this.busy) return;
     this.busy = true;
+    this.keptNote = null;
     void this.run(async () => {
       try {
         await this.deps.record(group, kind, decisionItems(group, kind, selected));
@@ -708,6 +735,32 @@ export class DuplicatesReview {
       this.say(texts[undone.kind], 'positive');
       this.preload();
     });
+  }
+
+  /**
+   * Stop keeping, on a kept photo's note: it is no longer kept, in every tab, so it can be selected for the trash here
+   * again (the user, 2026-12-08: a keep must be undoable where it is seen). The groups are built again.
+   */
+  stopKeeping(): void {
+    const note = this.keptNote;
+    if (!note || this.busy) return;
+    this.busy = true;
+    this.working = 'Updating the groups…';
+    this.publish();
+    void this.run(async () => {
+      await this.deps.stopKeeping(note.groupId, note.mediaKey);
+      this.keptNote = null;
+      this.decisionsChanged();
+      await this.reload();
+      this.say('You no longer keep this photo: it can be selected for the trash.', 'neutral');
+    });
+  }
+
+  /** OK on a kept photo's note: it goes, and the photo stays kept. */
+  dismissKeptNote(): void {
+    if (!this.keptNote) return;
+    this.keptNote = null;
+    this.publish();
   }
 
   // --- the viewer ---
@@ -817,7 +870,15 @@ export class DuplicatesReview {
       markState: group ? markStateOf(group.members.filter((m, index) => this.outlined.has(index) && m.selectable).map((m) => m.mediaKey), this.selectionOf(group)) : null,
       notice: this.notice,
       viewer: group && this.viewerIndex !== null ? this.viewerView(group, this.viewerIndex) : null,
+      keptNote: this.keptNoteView(group),
     };
+  }
+
+  private keptNoteView(group: DuplicateGroup | null): KeptNoteView | null {
+    const note = this.keptNote;
+    if (!note || group?.id !== note.groupId) return null;
+    const lastCopy = this.kept.get(note.mediaKey) === 'leftBehind';
+    return { text: lastCopy ? `${KEPT_NOTE} ${LAST_COPY_NOTE}` : KEPT_NOTE, buttonText: STOP_KEEPING };
   }
 
   private groupView(group: DuplicateGroup): GroupView {

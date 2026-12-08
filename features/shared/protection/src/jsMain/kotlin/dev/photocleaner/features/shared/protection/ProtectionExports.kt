@@ -12,12 +12,16 @@ object ProtectionJs {
     /**
      * Takes a scan snapshot as JSON (the shape of [InventorySnapshot]; see
      * extension/src/app/scan/snapshot.ts) and the user's protection choices (`{favourites, albums,
-     * archived}`), and returns the classification as JSON: the report and, per item, its
-     * eligibility and reasons. Malformed input throws.
+     * archived}`), the media keys of the photos the user kept (a list), and returns the
+     * classification as JSON: the report and, per item, its eligibility and reasons. Malformed
+     * input throws.
      */
-    fun classifyInventoryJson(snapshotJson: String, nowMs: Double, maxAgeMs: Double, choicesJson: String): String {
+    fun classifyInventoryJson(snapshotJson: String, nowMs: Double, maxAgeMs: Double, choicesJson: String, keptJson: String): String {
         val snapshot = JsJson.inventorySnapshot(JSON.parse(snapshotJson))
-        val result = InventoryClassifier.classify(snapshot, JsJson.millis(nowMs, "nowMs"), JsJson.millis(maxAgeMs, "maxAgeMs"), JsJson.protectionChoices(JSON.parse(choicesJson)))
+        val result = InventoryClassifier.classify(
+            snapshot, JsJson.millis(nowMs, "nowMs"), JsJson.millis(maxAgeMs, "maxAgeMs"), JsJson.protectionChoices(JSON.parse(choicesJson)),
+            kept = JsJson.keptMediaKeys(JSON.parse(keptJson)),
+        )
         return JSON.stringify(toJs(result))
     }
 

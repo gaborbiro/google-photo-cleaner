@@ -9,7 +9,7 @@ import type { InventorySnapshot } from '../scan/model';
 import type { ProtectionChoices } from '../shared/preferences';
 
 export type Role = 'KEEPER' | 'PROPOSED' | 'REFERENCE';
-export type ProtectionReason = 'FAVOURITE' | 'IN_ALBUM' | 'ARCHIVED';
+export type ProtectionReason = 'FAVOURITE' | 'IN_ALBUM' | 'ARCHIVED' | 'KEPT_BY_YOU';
 /** Why no photo can be proposed yet. */
 export type Blocked = 'NOT_SCANNED' | 'SCAN_UNFINISHED' | 'SCAN_STALE';
 export type DecisionKind = 'APPROVED' | 'KEPT' | 'DEFERRED';
@@ -94,7 +94,7 @@ export interface ActiveDecision {
   createdAtMs: number;
 }
 
-/** The groups still to review. [decisions] are the active ones, newest first. */
+/** The groups still to review. [decisions] are the active ones, newest first; [kept] the photos kept now (protected). */
 export function reviewQueue(
   snapshot: InventorySnapshot | null,
   nowMs: number,
@@ -103,6 +103,7 @@ export function reviewQueue(
   decisions: ActiveDecision[],
   settings: GroupingSettings,
   choices: ProtectionChoices,
+  kept: ReadonlyMap<string, unknown>,
 ): ReviewQueue {
   const json = reviewQueueJson(
     snapshot === null ? null : JSON.stringify(snapshot),
@@ -113,6 +114,7 @@ export function reviewQueue(
     JSON.stringify(decisions),
     JSON.stringify(settings),
     JSON.stringify(choices),
+    JSON.stringify([...kept.keys()]),
   );
   return JSON.parse(json) as ReviewQueue;
 }

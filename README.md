@@ -22,7 +22,7 @@ Photo Cleaner sorts your library into kinds of photos that are rarely worth keep
 
 ![The Clutter tab listing categories such as My stuff and Documents and forms, with Meters and warning lights open to show its surest and least sure photos](docs/screenshots/clutter.png)
 
-![A category's review page: its photos in a grid, with buttons to trash photos or say one doesn't belong](docs/screenshots/clutter-category.png)
+![A category's review page: its photos in a grid, with buttons to trash photos or keep them](docs/screenshots/clutter-category.png)
 
 ### Search in your own words
 

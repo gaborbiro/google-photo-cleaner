@@ -26,7 +26,7 @@ describe('duplicate rules from Kotlin', () => {
     const snapshot = await library();
     const photos = [photo(0, 50), photo(1, 400), photo(2), photo(3), photo(4)];
     const vectors = [at(0), at(2), at(4), at(1), at(70)];
-    const queue = reviewQueue(snapshot, NOW, photos, vectors, [], groupingSettings(140), ALL_PROTECTED);
+    const queue = reviewQueue(snapshot, NOW, photos, vectors, [], groupingSettings(140), ALL_PROTECTED, new Map());
     expect(queue).toMatchObject({ blocked: null, totalGroups: 1, decidedGroups: 0, photosAnalysed: 5, photosNotAnalysed: 0, settings: { threshold: 0.915, windowMs: 120_000 } });
     const group = queue.pending[0]!;
     expect(group.id).toMatch(/^[0-9a-f]{24}$/);
@@ -43,7 +43,7 @@ describe('duplicate rules from Kotlin', () => {
     const snapshot = await library();
     const photos = [photo(0), photo(1), photo(2), photo(3), photo(4)];
     const vectors = [at(0), at(2), at(4), at(1), at(70)];
-    const group = reviewQueue(snapshot, NOW, photos, vectors, [], groupingSettings(140), ALL_PROTECTED).pending[0]!;
+    const group = reviewQueue(snapshot, NOW, photos, vectors, [], groupingSettings(140), ALL_PROTECTED, new Map()).pending[0]!;
     expect(decisionItems(group, 'APPROVED', new Set(['lib-2', 'lib-0']))).toEqual([{ mediaKey: 'lib-0', dedupKey: fakeDedupKey(0) }, { mediaKey: 'lib-2', dedupKey: fakeDedupKey(2) }]);
     expect(() => decisionItems(group, 'APPROVED', new Set(['lib-3']))).toThrow('Only eligible photos can be trashed'); // the favourite
     expect(() => decisionItems(group, 'APPROVED', new Set())).toThrow('Nothing is selected for the trash');
@@ -54,15 +54,28 @@ describe('duplicate rules from Kotlin', () => {
     const snapshot = await library();
     const photos = [photo(0), photo(1), photo(2), photo(3), photo(4)];
     const vectors = [at(0), at(2), at(4), at(1), at(70)];
-    const group = reviewQueue(snapshot, NOW, photos, vectors, [], groupingSettings(140), ALL_PROTECTED).pending[0]!;
+    const group = reviewQueue(snapshot, NOW, photos, vectors, [], groupingSettings(140), ALL_PROTECTED, new Map()).pending[0]!;
     const kept: ActiveDecision = { id: 1, groupId: group.id, kind: 'KEPT', items: [], members: group.members.map((m) => m.mediaKey), createdAtMs: NOW };
-    expect(reviewQueue(snapshot, NOW, photos, vectors, [kept], groupingSettings(140), ALL_PROTECTED)).toMatchObject({ pending: [], decidedGroups: 1 });
-    expect(reviewQueue(null, NOW, [], [], [], groupingSettings(140), ALL_PROTECTED).blocked).toBe('NOT_SCANNED');
+    expect(reviewQueue(snapshot, NOW, photos, vectors, [kept], groupingSettings(140), ALL_PROTECTED, new Map())).toMatchObject({ pending: [], decidedGroups: 1 });
+    expect(reviewQueue(null, NOW, [], [], [], groupingSettings(140), ALL_PROTECTED, new Map()).blocked).toBe('NOT_SCANNED');
+  });
+
+  it('has a kept photo protected (kept by you), never selectable, and refuses it in an approval', async () => {
+    const snapshot = await library();
+    const photos = [photo(0), photo(1), photo(2), photo(3), photo(4)];
+    const vectors = [at(0), at(2), at(4), at(1), at(70)];
+    const before = reviewQueue(snapshot, NOW, photos, vectors, [], groupingSettings(140), ALL_PROTECTED, new Map()).pending[0]!;
+    const keptKey = 'lib-1';
+    expect(before.members.find((m) => m.mediaKey === keptKey)!.selectable).toBe(true);
+    const group = reviewQueue(snapshot, NOW, photos, vectors, [], groupingSettings(140), ALL_PROTECTED, new Map([[keptKey, 'clutter']])).pending[0]!;
+    expect(group.id).toBe(before.id);
+    expect(group.members.find((m) => m.mediaKey === keptKey)).toMatchObject({ selectable: false, eligibility: 'PROTECTED', protectionReasons: ['KEPT_BY_YOU'], reasons: ['Protected: kept by you'] });
+    expect(() => decisionItems(group, 'APPROVED', new Set([keptKey]))).toThrow();
   });
 
   it('refuses fingerprints that do not line up with their photos', async () => {
     const snapshot = await library();
-    expect(() => reviewQueue(snapshot, NOW, [photo(0)], [], [], groupingSettings(140), ALL_PROTECTED)).toThrow(/differ in length/);
+    expect(() => reviewQueue(snapshot, NOW, [photo(0)], [], [], groupingSettings(140), ALL_PROTECTED, new Map())).toThrow(/differ in length/);
   });
 
   it('recommends the first threshold above every pair labelled different', () => {

@@ -1,6 +1,7 @@
 // Queueing a selection for the trash, the one way Search and Clutter do it: every photo is checked again,
 // just before it is queued, against a fresh classification of the latest scan with the current protection
-// choices. The trash queue (trash.ts) checks each batch once more before sending it.
+// choices and the photos kept now (a kept photo is protected). The trash queue (trash.ts) checks each batch once more
+// before sending it.
 
 import { SCAN_OUT_OF_DATE_SWEEP } from '../search/searchModel';
 import { loadLatestScan, type LatestScanStores } from './latestScan';
@@ -21,7 +22,7 @@ export const NOTHING_SELECTED = 'Nothing is selected for the trash.';
  * Queues the photos of [mediaKeys] still trashable as one approval under [groupId] (`sweep:<time>`,
  * `category:<id>:<time>`; never 24 hex characters, a duplicate group's), and wakes the queue. A photo is
  * still trashable when the latest scan has it as a photo the shared rules call ELIGIBLE with the current
- * protection choices, and no other approval has it. Nothing is queued while the scan is unusable
+ * protection choices and the photos kept now, and no other approval has it. Nothing is queued while the scan is unusable
  * (refused with [unusableScanText]) or more than a day old.
  */
 export async function queueForTrash(

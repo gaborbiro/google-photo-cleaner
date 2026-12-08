@@ -671,8 +671,8 @@ describe('library scan', () => {
 
 describe('the shared protection rules from JavaScript', () => {
   it('refuses a snapshot with a missing field instead of guessing', async () => {
-    const { classify } = await import('../../src/app/scan/report');
-    expect(() => classify({ run: { id: 1 } } as never, NOW, ALL_PROTECTED)).toThrow();
+    const { classify, NONE_KEPT } = await import('../../src/app/scan/report');
+    expect(() => classify({ run: { id: 1 } } as never, NOW, ALL_PROTECTED, NONE_KEPT)).toThrow();
   });
 
   it('a request cut off inside the browser (the service worker restarted) is a hiccup to retry, not a crash', async () => {

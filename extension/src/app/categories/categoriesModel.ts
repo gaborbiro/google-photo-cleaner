@@ -1,5 +1,5 @@
-// The Categories tab (docs/categories-tab.md): the list of categories, each category's or tag's review page, set
-// aside, the confirm with its Undo, and each fold's "Trashed from here" with Restore. The state machine lives here,
+// The Categories tab (docs/categories-tab.md): the list of categories, each category's or tag's review page, Keep
+// (shared with the other tabs), the confirm with its Undo, and each fold's "Trashed from here" with Restore. The state machine lives here,
 // and view() works out every text the screen shows; the screen (review/Categories.tsx) only draws it.
 
 import { count, n } from '../shared/format';
@@ -14,10 +14,10 @@ import { TRASH_DAYS } from '../shared/constants';
 import { confirmLook, type ConfirmBarView } from '../shared/confirm';
 import { markedText, markOrUnmark, toggleMark } from '../shared/marking';
 import type { ProtectionChoices } from '../shared/preferences';
-import { ACTION_FAILED } from '../duplicates/reviewModel';
+import { ACTION_FAILED, KEPT_NOTE, LAST_COPY_NOTE, STOP_KEEPING } from '../duplicates/reviewModel';
 import { SCAN_OUT_OF_DATE_SWEEP, TILE_SIZES, type SearchBlocked } from '../search/searchModel';
-import type { Choice, NewChoice } from './choices';
-import { setAsideByPlace } from './choices';
+import type { NewChoice } from './choices';
+import type { KeptBy } from '../shared/kept';
 import { HARD_TO_SAY, type Place } from './places';
 import type { Face } from '../ai/faces';
 import { historyView, recentBatches, restorableFrom, type HistoryView } from './history';
@@ -33,7 +33,7 @@ export interface PlaceInfo {
   kind: PlaceKind;
 }
 
-export type ProtectionReason = 'FAVOURITE' | 'IN_ALBUM' | 'ARCHIVED';
+export type ProtectionReason = 'FAVOURITE' | 'IN_ALBUM' | 'ARCHIVED' | 'KEPT_BY_YOU';
 export type PhotoStatus = 'trashable' | 'protected' | 'unknown';
 
 /** What the tab knows about one analysed photo of the latest library scan. */
@@ -67,6 +67,8 @@ export interface CategoriesLibrary {
   /** Every photo in the library scan, analysed or not. */
   photosInLibrary: number;
   protection: ProtectionChoices;
+  /** The photos the user kept, in any tab, with why (shared/kept.ts): never offered for the trash. */
+  kept: ReadonlyMap<string, KeptBy>;
 }
 
 /** One trashing from a category or a tag, as "Trashed from here" lists it. */
@@ -100,7 +102,7 @@ export interface CategoriesDeps {
   loadLibrary(): Promise<CategoriesLibrary>;
   /** Each photo's category and tags ([sortLibrary]); [say] tells what it is doing. */
   sort(photos: CategoriesPhoto[], say: (text: string) => void): Promise<Place[]>;
-  choices(): Promise<Choice[]>;
+  /** Saves Keep and Stop keeping (the choices store), which every tab reads as the kept photos. */
   recordChoices(choices: NewChoice[]): Promise<void>;
   /** Checks each photo again against a fresh scan and queues those still trashable, as one batch of [place]; throws with the reason if it can't. */
   trash(place: PlaceInfo, mediaKeys: string[]): Promise<CategoryTrashResult>;
@@ -136,10 +138,17 @@ export const SAMPLE_SHOWN = 20;
 export const RECENTLY_TRASHED = 'recently-trashed';
 /** The id of a category's or tag's "Trashed from here", behind its review page's history icon. */
 export const trashedFromHereId = (placeId: string): string => `trashed:${placeId}`;
-/** The label, button and viewer word for a photo set aside (the user, 2026-12-06: "Set aside" said the gesture, not what it means). */
-export const DOESNT_BELONG = 'Doesn’t belong';
-/** "3 don’t belong", in a fold's and a page's counts. */
-const dontBelong = (k: number): string => `${n(k)} ${k === 1 ? 'doesn’t' : 'don’t'} belong`;
+/**
+ * K's button and its question's: keep these, never offer them for the trash again, in any tab (the user, 2026-12-08:
+ * most people don't want to correct the categories, they want never to be offered a photo again). It was "Doesn’t
+ * belong", which hid a photo from one category; those photos are kept now (shared/kept.ts).
+ */
+export const KEEP = 'Keep';
+/** A kept photo's label, on its tile. */
+export const KEPT_BY_YOU = 'Kept by you';
+const KEPT_TITLE = 'Kept by you: never offered for the trash, in any tab. Select it and press K to stop keeping it.';
+/** "3 kept", in a fold's and a page's counts. */
+const keptCount = (k: number): string => `${n(k)} kept`;
 const VIEWER_PX = 1024;
 
 export type Sort = 'best' | 'least' | 'newest' | 'oldest' | 'like';
@@ -156,13 +165,14 @@ export interface PreviewTile {
   mediaKey: string;
   imageUrl: string | null;
   error: string | null;
-  setAside: boolean;
-  /** "Set aside" on a photo set aside, drawn as a label: not dimmed, which is how protected photos look (the user, 2026-12-06). */
+  /** Kept by the user: drawn with the lock, like other protected photos, and "Kept by you". */
+  kept: boolean;
+  /** "Kept by you" on a kept photo, drawn as a label. */
   note: string | null;
   status: PhotoStatus;
   /** Drawn with a lock: protected. */
   locked: boolean;
-  /** Its class: set aside, and dimmed when it can't be trashed. */
+  /** Its class: kept, and dimmed when it can't be trashed. */
   className: string;
   title: string;
 }
@@ -202,8 +212,8 @@ export interface ChipView {
 }
 
 export interface ConfirmView extends ConfirmBarView {
-  /** Trashing (D), or several photos that don’t belong (H). */
-  kind: 'trash' | 'setAside';
+  /** Trashing (D), or keeping several photos (K). */
+  kind: 'trash' | 'keep';
   /** The least sure photos were never on screen: [Show them] and [Trash anyway] instead of Trash. */
   leastSureUnseen: boolean;
 }
@@ -218,13 +228,14 @@ export interface ReviewTile {
    * selection is only the plain outline, and a photo can be both.
    */
   trash: boolean;
-  setAside: boolean;
-  /** "Doesn’t belong" on a photo set aside, or "Trash" on one D would trash, drawn as a label (not dimmed: dimmed is protected). */
+  /** Kept by the user: drawn with the lock, like other protected photos. */
+  kept: boolean;
+  /** "Kept by you" on a kept photo, or "Trash" on one D would trash, drawn as a label. */
   note: string | null;
   status: PhotoStatus;
   /** Drawn with a lock: protected. */
   locked: boolean;
-  /** Its class: selected, marked for the trash, set aside, and dimmed when it can't be trashed. */
+  /** Its class: selected, marked for the trash, kept, and dimmed when it can't be trashed. */
   className: string;
   caption: string;
   badges: string[];
@@ -239,7 +250,7 @@ export interface ReviewPageView {
   about: string;
   /** For keep and neutral categories: these are not suggestions. */
   kindNote: string | null;
-  /** How many photos and how many are protected or don't belong; how many are selected is on the Trash button. */
+  /** How many photos and how many are protected or kept; how many are selected is on the Trash button. */
   barText: string;
   /** "Trash marked (2)": the photos D would trash (the user, 2026-12-07). */
   trashButtonText: string;
@@ -256,8 +267,10 @@ export interface ReviewPageView {
   /** The photo the arrows start from, which the grid keeps on screen; null while the page has no photos. */
   focusIndex: number | null;
   focusPulse: number;
-  setAsideText: string | null;
-  showingSetAside: boolean;
+  /** "Kept: 12", before "Show", while the photos kept before the page opened are left out; null otherwise. */
+  keptText: string | null;
+  /** Show was pressed: the kept photos are on the page, first. */
+  showingKept: boolean;
   confirm: ConfirmView | null;
   /** After trashing: what was moved, with Undo while it can be undone. */
   trashed: { text: string; canUndo: boolean } | null;
@@ -318,8 +331,8 @@ export interface CategoriesView {
   tilePx: number;
   canShrink: boolean;
   canGrow: boolean;
-  /** A protected photo was clicked: why, and how to change it. */
-  protectedNote: { text: string; settings: boolean } | null;
+  /** A protected photo was clicked: why, and how to change it (Open Settings, or Stop keeping for a kept one). */
+  protectedNote: { text: string; settings: boolean; stopKeeping: string | null } | null;
   notice: Notice | null;
   viewer: ViewerView | null;
   /** Changes with every publish, so the grid draws its tiles again ([tileAt]). */
@@ -335,10 +348,11 @@ const REASON_WORDS: Record<ProtectionReason, { why: string; short: string; setti
   FAVOURITE: { why: 'it’s a favourite', short: 'favourite', setting: 'favourite protection', photo: 'favourite', photos: 'favourites' },
   IN_ALBUM: { why: 'it’s in an album', short: 'in an album', setting: 'album protection', photo: 'photo in an album', photos: 'photos in albums' },
   ARCHIVED: { why: 'it’s archived', short: 'archived', setting: 'archive protection', photo: 'archived photo', photos: 'archived photos' },
+  KEPT_BY_YOU: { why: 'you kept it', short: 'kept by you', setting: 'keeping', photo: 'kept photo', photos: 'kept photos' },
 };
 
 /** "Protected: in an album, favourite". */
-const protectedTitle = (photo: CategoriesPhoto) => `Protected: ${photo.protectedBy.map((r) => REASON_WORDS[r].short).join(', ')}`;
+const protectedTitle = (reasons: readonly ProtectionReason[]) => `Protected: ${reasons.map((r) => REASON_WORDS[r].short).join(', ')}`;
 
 function photoDay(ms: number): string {
   if ([0, 315_532_800_000].some((d) => Math.abs(ms - d) <= 14 * 3_600_000)) return 'Date unknown';
@@ -361,10 +375,10 @@ interface Entry {
 interface Group {
   info: PlaceInfo;
   entries: Entry[];
-  /** Not set aside. */
+  /** Not kept. */
   shown: number;
   protectedShown: number;
-  setAside: number;
+  kept: number;
 }
 
 /** A review page while it is open. */
@@ -372,13 +386,15 @@ interface Page {
   info: PlaceInfo;
   /** Clutter and tags offer their photos for the trash: trashing the least sure ones unseen asks to look first. */
   suggests: boolean;
-  /** Its photos as they were when it opened (surest first): set-aside ones only when [showSetAside]. */
+  /** Its photos as they were when it opened (surest first): kept ones only when [showKept]. */
   base: Entry[];
-  /** [base] in the chosen order, without those trashed since. */
+  /** [base] in the chosen order, without those trashed since; with [showKept], [keptFirst] first. */
   order: Entry[];
-  showSetAside: boolean;
-  /** Set aside before the page opened. */
-  setAsideEarlier: number;
+  showKept: boolean;
+  /** The kept photos Show brought in, which the page shows together, first (the user, 2026-12-08: not scattered). */
+  keptFirst: Set<string>;
+  /** Kept before the page opened. */
+  keptEarlier: number;
   sort: Sort;
   likeOpen: boolean;
   /** The order to go back to when the Like box closes. */
@@ -391,14 +407,14 @@ interface Page {
   likeRun: number;
   /**
    * What the user selected, as in Search (shared/gridSelection.ts): every page opens with nothing selected (the user,
-   * 2026-12-07; clutter and tags opened with every photo selected before). Protected photos and photos that don’t
-   * belong may be selected, for H. Space marks the selected photos for the trash ([marked]); D trashes those.
+   * 2026-12-07; clutter and tags opened with every photo selected before). Protected and kept photos may be selected,
+   * for K. Space marks the selected photos for the trash ([marked]); D trashes those.
    */
   grid: GridSelection;
   /**
    * Marked for the trash with Space, apart from the selection (the user, 2026-12-07: a click elsewhere must not lose
    * them, and the selection can be built in several stretches): what D trashes. Only photos that can be trashed from
-   * here are marked; one set aside since is unmarked. Kept while the page is open.
+   * here are marked; one kept since is unmarked. Remembered while the page is open.
    */
   marked: Set<string>;
   /** The least sure trashable photos (smallest leads), and those of them that have been on screen. */
@@ -411,10 +427,10 @@ interface Page {
   shown: { first: number; last: number };
   confirming: ConfirmView | null;
   trashed: { decisionId: number | null; text: string; undone: boolean } | null;
-  // For the usage event when the page is left: its size as it opened, and where in the Best order each photo set
-  // aside on this visit sat when it was (trashings since move the rest).
+  // For the usage event when the page is left: its size as it opened, and where in the Best order each photo kept
+  // on this visit sat when it was (trashings since move the rest).
   openedSize: number;
-  setAsideHere: Map<string, 'top' | 'middle' | 'least_sure'>;
+  keptHere: Map<string, 'top' | 'middle' | 'least_sure'>;
   trashedAny: boolean;
   question: 'not_asked' | 'show_them' | 'trash_anyway' | 'cancelled';
   /** Its [PageTabView.opening]. */
@@ -439,7 +455,8 @@ export class CategoriesModel {
   private places = new Map<string, Place>();
   /** The photo keys the categories were last worked out for: they are worked out again when these change. */
   private sortedFor: string | null = null;
-  private setAside = new Map<string, Set<string>>();
+  /** The photos kept now, in any tab: as read with the library, and changed at once by K here. */
+  private kept = new Set<string>();
   private batchList: Batch[] = [];
   private groups = new Map<string, Group>();
   private started = false;
@@ -469,7 +486,9 @@ export class CategoriesModel {
   private viewer: Viewer | null = null;
   private columns = 1;
   private focusPulse = 0;
-  private protectedNote: { text: string; settings: boolean } | null = null;
+  private protectedNote: { text: string; settings: boolean; stopKeeping: string | null } | null = null;
+  /** The kept photo [protectedNote] is about, for its Stop keeping. */
+  private protectedNoteKey: string | null = null;
   private notice: Notice | null = null;
   private sequence = 0;
 
@@ -639,9 +658,9 @@ export class CategoriesModel {
 
   private async loadOnce(): Promise<void> {
     try {
-      const [library, choices, batches] = await Promise.all([this.deps.loadLibrary(), this.deps.choices(), this.deps.batches()]);
+      const [library, batches] = await Promise.all([this.deps.loadLibrary(), this.deps.batches()]);
       this.library = library;
-      this.setAside = setAsideByPlace(choices);
+      this.kept = new Set(library.kept.keys());
       this.batchList = batches;
       if (!library.blocked) {
         // Sorted again when the photos change, or which of them are in Google's screenshot album (a new scan).
@@ -682,14 +701,13 @@ export class CategoriesModel {
     this.groups = new Map();
     for (const info of this.deps.places) {
       const list = entries.get(info.id)!.sort((a, b) => b.sureness - a.sureness || (a.mediaKey < b.mediaKey ? -1 : 1));
-      const aside = this.setAside.get(info.id) ?? new Set<string>();
-      const shown = list.filter((e) => !aside.has(e.mediaKey));
+      const shown = list.filter((e) => !this.kept.has(e.mediaKey));
       this.groups.set(info.id, {
         info,
         entries: list,
         shown: shown.length,
-        protectedShown: shown.filter((e) => photos?.get(e.mediaKey)?.status !== 'trashable').length,
-        setAside: list.length - shown.length,
+        protectedShown: shown.filter((e) => !this.trashable(e.mediaKey)).length,
+        kept: list.length - shown.length,
       });
     }
   }
@@ -716,7 +734,7 @@ export class CategoriesModel {
     });
   }
 
-  /** A section's categories that have photos (or set-aside ones), largest first. One trashed empty leaves: its trashings are in Recently trashed. */
+  /** A section's categories that have photos (or kept ones), largest first. One trashed empty leaves: its trashings are in Recently trashed. */
   private listed(section: 'clutter' | 'other'): Group[] {
     const kinds: PlaceKind[] = section === 'clutter' ? ['clutter'] : ['keep', 'neutral', 'hard'];
     return [...this.groups.values()].filter((g) => kinds.includes(g.info.kind) && g.entries.length > 0).sort((a, b) => b.shown - a.shown);
@@ -797,14 +815,13 @@ export class CategoriesModel {
   }
 
   /**
-   * A fold's preview rows, set-aside ones left out: its surest photos, then its least sure. Hard to say's photos are
+   * A fold's preview rows, kept ones left out: its surest photos, then its least sure. Hard to say's photos are
    * there because nothing fitted them, so how sure it is says nothing: a random sample instead (the user, 2026-12-06).
    */
   private preview(id: string): { label: string; entries: Entry[] }[] {
     const group = this.groups.get(id);
     if (!group) return [];
-    const aside = this.setAside.get(id) ?? new Set<string>();
-    const shown = group.entries.filter((e) => !aside.has(e.mediaKey));
+    const shown = group.entries.filter((e) => !this.kept.has(e.mediaKey));
     const rows = group.info.kind === 'hard'
       ? [{ label: 'A random sample', entries: this.sample(id, shown) }]
       : [
@@ -814,7 +831,7 @@ export class CategoriesModel {
     return rows.filter((r) => r.entries.length > 0);
   }
 
-  /** [SAMPLE_SHOWN] of [shown] at random, the same ones while the fold stays open; those trashed or set aside since drop out. */
+  /** [SAMPLE_SHOWN] of [shown] at random, the same ones while the fold stays open; those trashed or kept since drop out. */
   private sample(id: string, shown: Entry[]): Entry[] {
     let keys = this.samples.get(id);
     if (!keys) {
@@ -844,14 +861,14 @@ export class CategoriesModel {
     if (this.pages.some((p) => p.info.id === id)) return this.showPage(id);
     const group = this.groups.get(id);
     if (!group) return;
-    const aside = this.setAside.get(id) ?? new Set<string>();
     const page: Page = {
       info: group.info,
       suggests: group.info.kind === 'clutter' || group.info.kind === 'tag',
       base: [],
       order: [],
-      showSetAside: false,
-      setAsideEarlier: aside.size === 0 ? 0 : group.entries.filter((e) => aside.has(e.mediaKey)).length,
+      showKept: false,
+      keptFirst: new Set(),
+      keptEarlier: group.kept,
       sort: 'best',
       likeOpen: false,
       sortBeforeLike: 'best',
@@ -868,7 +885,7 @@ export class CategoriesModel {
       confirming: null,
       trashed: null,
       openedSize: 0,
-      setAsideHere: new Map(),
+      keptHere: new Map(),
       trashedAny: false,
       question: 'not_asked',
       opening: ++this.openings,
@@ -915,7 +932,7 @@ export class CategoriesModel {
     this.publish();
   }
 
-  /** A tab's ×: the page closes (what it set aside stays set aside), and the list or the tab before it shows. */
+  /** A tab's ×: the page closes (what it kept stays kept), and the list or the tab before it shows. */
   closePage(id: string): void {
     const at = this.pages.findIndex((p) => p.info.id === id);
     if (at < 0) return;
@@ -933,14 +950,14 @@ export class CategoriesModel {
     if (this.page?.confirming) this.cancel();
     this.viewer = null;
     this.protectedNote = null;
+    this.protectedNoteKey = null;
     this.thumbs.dropWaiting();
   }
 
-  /** The page's photos from its group, as the page opened (or as "Show" set-aside ones asks). */
+  /** The page's photos from its group, as the page opened (or with the kept ones, after "Show"). */
   private fillPage(page: Page): void {
     const group = this.groups.get(page.info.id)!;
-    const aside = this.setAside.get(page.info.id) ?? new Set<string>();
-    page.base = page.showSetAside ? [...group.entries] : group.entries.filter((e) => !aside.has(e.mediaKey));
+    page.base = page.showKept ? [...group.entries] : group.entries.filter((e) => !this.kept.has(e.mediaKey));
     const trashable = page.base.filter((e) => this.trashable(e.mediaKey));
     page.leastSure = page.suggests ?new Set(trashable.slice(-LEAST_SURE_SHOWN).map((e) => e.mediaKey)) : new Set();
     page.seen = new Set([...page.seen].filter((k) => page.leastSure.has(k)));
@@ -959,6 +976,8 @@ export class CategoriesModel {
       const score = new Map(base.map((e) => [e.mediaKey, dot(photo(e).vector, like)]));
       page.order = [...base].sort((a, b) => score.get(b.mediaKey)! - score.get(a.mediaKey)!);
     }
+    // After Show, the kept photos it brought are together, first, in the chosen order among themselves.
+    if (page.showKept) page.order = [...page.order.filter((e) => page.keptFirst.has(e.mediaKey)), ...page.order.filter((e) => !page.keptFirst.has(e.mediaKey))];
     page.grid.focus = Math.min(page.grid.focus, Math.max(0, page.order.length - 1));
     // A Shift range counts places in the order, which has just changed.
     page.grid.rangeStart = null;
@@ -969,14 +988,15 @@ export class CategoriesModel {
   private emitReviewed(page: Page): void {
     const size = page.openedSize;
     const bucket = (x: number, edges: [number, string][], last: string) => edges.find(([edge]) => x < edge)?.[1] ?? last;
-    const where = new Set(page.setAsideHere.values());
+    const where = new Set(page.keptHere.values());
     const event = {
       name: 'category_reviewed',
       params: {
         category: page.info.id,
         verdict: page.info.kind === 'hard' ? 'neutral' : page.info.kind,
         size_bucket: bucket(size, [[20, '1_19'], [100, '20_99'], [1000, '100_999']], '1000_plus'),
-        set_aside: bucket(page.setAsideHere.size, [[1, 'none'], [2, '1'], [10, '2_9']], '10_plus'),
+        // Named before Keep replaced Doesn't belong (2026-12-08): the photos kept on this visit.
+        set_aside: bucket(page.keptHere.size, [[1, 'none'], [2, '1'], [10, '2_9']], '10_plus'),
         set_aside_place: where.size === 0 ? 'none' : where.size > 1 ? 'mixed' : [...where][0],
         trashed: page.trashedAny ? 'some' : 'none',
         least_sure_question: page.question,
@@ -1068,12 +1088,18 @@ export class CategoriesModel {
     });
   }
 
-  /** "Show" next to the photos set aside before: they join the page, dimmed, so they can be put back. */
-  showSetAside(): void {
+  /**
+   * "Show" after "Kept: 12": the photos kept before the page opened join it, together at the top, locked and labelled
+   * (the user, 2026-12-08: put back among the rest, one couldn't be found again), so they can be checked or un-kept.
+   */
+  showKept(): void {
     const page = this.page;
-    if (!page || page.showSetAside) return;
-    page.showSetAside = true;
+    if (!page || page.showKept) return;
+    page.showKept = true;
+    page.keptFirst = new Set(this.groups.get(page.info.id)!.entries.filter((e) => this.kept.has(e.mediaKey) && !page.keptHere.has(e.mediaKey)).map((e) => e.mediaKey));
     this.fillPage(page);
+    page.grid.focus = 0;
+    this.focusPulse++;
     this.publish();
   }
 
@@ -1111,16 +1137,32 @@ export class CategoriesModel {
 
   private trashable(key: string): boolean {
     const photo = this.library?.photos.get(key);
-    return photo !== undefined && photo.status === 'trashable' && !photo.approved;
+    return photo !== undefined && this.statusOf(photo) === 'trashable' && !photo.approved;
   }
 
-  private isSetAside(place: string, key: string): boolean {
-    return this.setAside.get(place)?.has(key) ?? false;
+  /**
+   * What protects [photo] now: as the library was read, with a keep made or lifted here since (the library is read
+   * again after each, and until then the tab must not wait for it).
+   */
+  private reasonsOf(photo: CategoriesPhoto): ProtectionReason[] {
+    const others = photo.protectedBy.filter((r) => r !== 'KEPT_BY_YOU');
+    return this.kept.has(photo.mediaKey) ? [...others, 'KEPT_BY_YOU'] : others;
   }
 
-  /** Whether D trashes [key] when it is selected: it can be trashed, and the user didn’t say it doesn’t belong here. */
-  private trashableHere(page: Page, key: string): boolean {
-    return this.trashable(key) && !this.isSetAside(page.info.id, key);
+  /** [photo]'s status now: a kept one is protected at once; one just un-kept, with nothing else protecting it, is unknown (never trashed) until the library is read again. */
+  private statusOf(photo: CategoriesPhoto): PhotoStatus {
+    if (this.kept.has(photo.mediaKey)) return 'protected';
+    if (photo.status === 'protected' && this.reasonsOf(photo).length === 0) return 'unknown';
+    return photo.status;
+  }
+
+  private isKept(key: string): boolean {
+    return this.kept.has(key);
+  }
+
+  /** Whether D trashes [key] when it is selected: it can be trashed (not protected, not kept). */
+  private trashableHere(_page: Page, key: string): boolean {
+    return this.trashable(key);
   }
 
   private orderKeys(page: Page): string[] {
@@ -1147,7 +1189,7 @@ export class CategoriesModel {
     const selected = this.selectedKeys(page);
     if (selected.length === 0) return this.sayAndPublish('Select photos first, then press Space to mark them for the trash.', 'caution');
     const markable = selected.filter((key) => this.trashableHere(page, key));
-    if (markable.length === 0) return this.sayAndPublish('None of the selected photos can be trashed: they are protected, or you said they don’t belong here.', 'caution');
+    if (markable.length === 0) return this.sayAndPublish('None of the selected photos can be trashed: they are protected or kept.', 'caution');
     markOrUnmark(page.marked, markable);
     page.confirming = null;
     this.publish();
@@ -1164,7 +1206,10 @@ export class CategoriesModel {
     if (clickAt(page.grid, this.orderKeys(page), index, shift, additive)) this.focusPulse++;
     page.confirming = null;
     if (!shift && page.grid.selected.has(key) && !this.trashable(key)) this.explainProtected(key);
-    else this.protectedNote = null;
+    else {
+      this.protectedNote = null;
+      this.protectedNoteKey = null;
+    }
     this.publish();
   }
 
@@ -1179,32 +1224,49 @@ export class CategoriesModel {
 
   private explainProtected(key: string): void {
     const photo = this.library?.photos.get(key);
-    if (photo?.status === 'protected' && photo.protectedBy.length > 0) {
-      const reason = REASON_WORDS[photo.protectedBy[0]!];
-      this.protectedNote = { text: `This photo is protected because ${reason.why}. To trash it, turn off ${reason.setting} in Settings.`, settings: true };
+    this.protectedNoteKey = null;
+    const reasons = photo ? this.reasonsOf(photo) : [];
+    if (photo && this.isKept(key)) {
+      // Kept: said first, with a way back (the user, 2026-12-08: the user may override a keep where it is seen).
+      const lastCopy = this.library?.kept.get(key) === 'leftBehind' ? ` ${LAST_COPY_NOTE}` : '';
+      this.protectedNote = { text: `${KEPT_NOTE}${lastCopy} To trash it, press Stop keeping (or K).`, settings: false, stopKeeping: STOP_KEEPING };
+      this.protectedNoteKey = key;
+    } else if (photo && this.statusOf(photo) === 'protected' && reasons.length > 0) {
+      const reason = REASON_WORDS[reasons[0]!];
+      this.protectedNote = { text: `This photo is protected because ${reason.why}. To trash it, turn off ${reason.setting} in Settings.`, settings: true, stopKeeping: null };
     } else if (photo?.approved) {
-      this.protectedNote = { text: 'This photo is in the trash queue already.', settings: false };
+      this.protectedNote = { text: 'This photo is in the trash queue already.', settings: false, stopKeeping: null };
     } else {
-      this.protectedNote = { text: 'Photo Cleaner can’t tell whether this photo is protected (the library scan doesn’t say), so it is never trashed. Checking for new photos on the Scan tab may settle it.', settings: false };
+      this.protectedNote = { text: 'Photo Cleaner can’t tell whether this photo is protected (the library scan doesn’t say), so it is never trashed. Checking for new photos on the Scan tab may settle it.', settings: false, stopKeeping: null };
     }
   }
 
+  /** Stop keeping, on a kept photo's note: it is no longer kept, in every tab. */
+  stopKeepingNoted(): void {
+    const key = this.protectedNoteKey;
+    const page = this.page;
+    if (key === null || !page) return;
+    this.protectedNote = null;
+    this.protectedNoteKey = null;
+    this.markKept(page.info.id, [key], 'unkeep', 'review');
+  }
+
   /**
-   * H: the selected photos don’t belong here (protected ones too), or, when every one of them is marked so already,
-   * they belong again. One photo at once, several only after confirmation, as Search's Hide.
+   * K: the selected photos are kept (protected ones too): never offered for the trash again, in any tab. When every one
+   * of them is kept already, they are no longer kept. One photo at once, several only after confirmation, as Search's Hide.
    */
-  setAsideSelected(): void {
+  keepSelected(): void {
     const page = this.page;
     if (!page || !this.hasPhotos(page)) return;
     const keys = this.selectedKeys(page);
-    if (keys.length === 0) return this.sayAndPublish('Select the photos that don’t belong here first.', 'caution');
-    const notYet = keys.filter((key) => !this.isSetAside(page.info.id, key));
+    if (keys.length === 0) return this.sayAndPublish('Select the photos to keep first.', 'caution');
+    const notYet = keys.filter((key) => !this.isKept(key));
     if (notYet.length === 0 || notYet.length === 1) {
       page.confirming = null;
-      return notYet.length === 0 ? this.markSetAside(page.info.id, keys, 'putBack') : this.markSetAside(page.info.id, notYet, 'setAside');
+      return notYet.length === 0 ? this.markKept(page.info.id, keys, 'unkeep', 'review') : this.markKept(page.info.id, notYet, 'keep', 'review');
     }
     this.viewer = null;
-    page.confirming = this.confirmView(page, 'setAside');
+    page.confirming = this.confirmView(page, 'keep');
     this.publish();
   }
 
@@ -1225,47 +1287,57 @@ export class CategoriesModel {
     return at < entries.length * 0.1 ? 'top' : at >= entries.length * 0.9 ? 'least_sure' : 'middle';
   }
 
-  /** Sets [key] aside in [place], or puts it back (H in the viewer). */
-  private flipSetAside(place: string, key: string): void {
-    this.markSetAside(place, [key], this.isSetAside(place, key) ? 'putBack' : 'setAside');
+  /** Keeps [key], or stops keeping it (K in the viewer opened from [place]'s page). */
+  private flipKept(place: string, key: string): void {
+    this.markKept(place, [key], this.isKept(key) ? 'unkeep' : 'keep', 'viewer');
   }
 
   /**
-   * Sets [keys] aside in [place] or puts them back: remembered (the choices store, one save), and shown at once. Photos
-   * set aside leave the selection, as photos hidden from Search's results do; they stay on screen with their label.
+   * Keeps [keys] (chosen on [place]'s page) or stops keeping them: remembered (the choices store, one save), and shown at
+   * once. Kept photos leave the selection and the marks, as photos hidden from Search's results do; they stay on screen,
+   * locked, with their label. Saved, the other tabs follow (a kept photo is protected there too), and the library is
+   * read again here.
    */
-  private markSetAside(place: string, keys: string[], kind: 'setAside' | 'putBack'): void {
-    const aside = this.setAside.get(place) ?? new Set<string>();
-    this.setAside.set(place, aside);
+  private markKept(place: string, keys: string[], kind: 'keep' | 'unkeep', where: 'review' | 'viewer'): void {
     for (const key of keys) {
-      if (kind === 'setAside') aside.add(key);
-      else aside.delete(key);
+      if (kind === 'keep') this.kept.add(key);
+      else this.kept.delete(key);
     }
     // Its page, if open.
     const page = this.pages.find((p) => p.info.id === place);
     if (page) {
       for (const key of keys) {
-        if (kind === 'setAside') {
+        if (kind === 'keep') {
           const at = this.bestPlace(place, key);
-          if (at) page.setAsideHere.set(key, at);
+          if (at) page.keptHere.set(key, at);
           page.grid.selected.delete(key);
           page.marked.delete(key);
-        } else page.setAsideHere.delete(key);
+        } else page.keptHere.delete(key);
       }
       if (page.confirming) page.confirming = this.confirmView(page, page.confirming.kind);
     }
-    if (keys.length > 1) this.say(kind === 'setAside' ? `${count(keys.length, 'photo', 'photos')} won’t be offered here again. Nothing was trashed.` : `${count(keys.length, 'photo is', 'photos are')} back.`, 'neutral');
+    if (this.protectedNoteKey !== null && keys.includes(this.protectedNoteKey)) {
+      this.protectedNote = null;
+      this.protectedNoteKey = null;
+    }
+    if (keys.length > 1) this.say(kind === 'keep' ? `${count(keys.length, 'photo', 'photos')} kept: they won’t be offered for the trash again. Nothing was trashed.` : `${count(keys.length, 'photo is', 'photos are')} no longer kept.`, 'neutral');
     this.publish();
     const atMs = this.deps.now();
-    const choices: NewChoice[] = keys.map((mediaKey) => ({ mediaKey, kind, atMs, context: { place, list: this.deps.listVersion, where: 'review' } }));
-    this.deps.recordChoices(choices).catch((error: unknown) => {
-      console.error('Photo Cleaner: a choice could not be saved', error);
-      for (const key of keys) {
-        if (kind === 'setAside') aside.delete(key);
-        else aside.add(key);
-      }
-      this.sayAndPublish('That could not be saved, so nothing changed. Try again.', 'negative');
-    });
+    const choices: NewChoice[] = keys.map((mediaKey) => ({ mediaKey, kind, atMs, context: { tab: 'clutter', place, list: this.deps.listVersion, where } }));
+    this.deps.recordChoices(choices).then(
+      () => {
+        this.decisionsChanged();
+        void this.reload();
+      },
+      (error: unknown) => {
+        console.error('Photo Cleaner: a keep could not be saved', error);
+        for (const key of keys) {
+          if (kind === 'keep') this.kept.delete(key);
+          else this.kept.add(key);
+        }
+        this.sayAndPublish('That could not be saved, so nothing changed. Try again.', 'negative');
+      },
+    );
   }
 
   /** A: every photo that can be trashed from here, or none when all of them are selected already. */
@@ -1318,14 +1390,14 @@ export class CategoriesModel {
   }
 
   private confirmView(page: Page, kind: ConfirmView['kind']): ConfirmView {
-    if (kind === 'setAside') {
-      const keys = this.selectedKeys(page).filter((key) => !this.isSetAside(page.info.id, key));
+    if (kind === 'keep') {
+      const keys = this.selectedKeys(page).filter((key) => !this.isKept(key));
       return {
         kind,
-        title: `${DOESNT_BELONG}?`,
-        lines: [`Say ${count(keys.length, 'photo doesn’t', 'photos don’t')} belong in ${page.info.label}? They won’t be offered here again; “Show” at the top of the page brings them back. Nothing is trashed.`],
+        title: 'Keep these photos?',
+        lines: [`Keep ${count(keys.length, 'photo', 'photos')}? They won’t be offered for the trash again, in any tab. Nothing is trashed.`],
         leastSureUnseen: false,
-        buttonText: DOESNT_BELONG,
+        buttonText: KEEP,
         ...confirmLook(false),
       };
     }
@@ -1349,16 +1421,16 @@ export class CategoriesModel {
   enter(): void {
     const page = this.page;
     if (!page) return;
-    if (page.confirming?.kind === 'setAside') {
+    if (page.confirming?.kind === 'keep') {
       page.confirming = null;
-      return this.markSetAside(page.info.id, this.selectedKeys(page).filter((key) => !this.isSetAside(page.info.id, key)), 'setAside');
+      return this.markKept(page.info.id, this.selectedKeys(page).filter((key) => !this.isKept(key)), 'keep', 'review');
     }
     if (page.confirming) return void this.confirm(page);
     if (!this.hasPhotos(page)) return;
     this.openViewer(page.grid.focus);
   }
 
-  /** Esc while asking: nothing is trashed or set aside. */
+  /** Esc while asking: nothing is trashed or kept. */
   cancel(): void {
     const page = this.page;
     if (!page?.confirming) return;
@@ -1469,14 +1541,13 @@ export class CategoriesModel {
   /**
    * After a reload, every open page shows its photos as they are now: those queued for the trash since (from any page
    * or tab) leave, and those whose trashing was undone or restored come back (the user, 2026-12-06: before, an undone
-   * trashing never came back to its page). Photos set aside while the page is open stay on it, dimmed; those set aside
-   * before it opened stay hidden unless "Show" asked for them.
+   * trashing never came back to its page). Photos kept while the page is open stay on it, locked; those kept before
+   * it opened, or in another tab since, stay out unless "Show" asked for them.
    */
   private refreshPages(): void {
     for (const page of this.pages) {
       const focusKey = page.order[page.grid.focus]?.mediaKey;
-      const aside = this.setAside.get(page.info.id) ?? new Set<string>();
-      page.base = this.groups.get(page.info.id)!.entries.filter((e) => page.showSetAside || !aside.has(e.mediaKey) || page.setAsideHere.has(e.mediaKey));
+      page.base = this.groups.get(page.info.id)!.entries.filter((e) => page.showKept || !this.kept.has(e.mediaKey) || page.keptHere.has(e.mediaKey));
       this.applyOrder(page);
       const at = focusKey ? page.order.findIndex((e) => e.mediaKey === focusKey) : -1;
       if (at >= 0) page.grid.focus = at;
@@ -1531,17 +1602,17 @@ export class CategoriesModel {
     const page = this.page;
     if (!viewer || !page) return;
     const key = viewer.keys[viewer.index]!;
-    if (!this.trashableHere(page, key)) return this.sayAndPublish('This photo can’t be trashed: it is protected, or you said it doesn’t belong here.', 'caution');
+    if (!this.trashableHere(page, key)) return this.sayAndPublish('This photo can’t be trashed: it is protected or kept.', 'caution');
     toggleMark(page.marked, key);
     page.confirming = null;
     this.publish();
   }
 
-  /** H in the viewer: sets the photo aside, or puts it back. */
-  viewerSetAside(): void {
+  /** K in the viewer: keeps the photo, or stops keeping it. */
+  viewerKeep(): void {
     const viewer = this.viewer;
     if (!viewer) return;
-    this.flipSetAside(viewer.place, viewer.keys[viewer.index]!);
+    this.flipKept(viewer.place, viewer.keys[viewer.index]!);
   }
 
   viewerRotate(delta: 1 | -1): void {
@@ -1572,6 +1643,7 @@ export class CategoriesModel {
   dismissProtectedNote(): void {
     if (!this.protectedNote) return;
     this.protectedNote = null;
+    this.protectedNoteKey = null;
     this.publish();
   }
 
@@ -1584,49 +1656,52 @@ export class CategoriesModel {
     const key = entry.mediaKey;
     const photo = this.library!.photos.get(key)!;
     const place = this.places.get(key);
-    const setAside = this.isSetAside(page.info.id, key);
+    const kept = this.isKept(key);
     const onTag = page.info.kind === 'tag';
     const selected = page.grid.selected.has(key);
     const trash = page.marked.has(key) && this.trashableHere(page, key);
-    const status = photo.approved ? 'unknown' : photo.status;
+    const status = photo.approved ? 'unknown' : this.statusOf(photo);
     return {
       mediaKey: key,
       imageUrl: this.thumbs.url(key),
       error: this.thumbs.error(key),
       selected,
       trash,
-      setAside,
-      note: setAside ? DOESNT_BELONG : trash ? 'Trash' : null,
+      kept,
+      note: kept ? KEPT_BY_YOU : trash ? 'Trash' : null,
       status,
       locked: status === 'protected',
-      className: classes('category-tile', { selected, trash, 'set-aside': setAside, protected: status !== 'trashable' }),
+      className: classes('category-tile', { selected, trash, kept, protected: status !== 'trashable' }),
       caption: onTag && place ? `${photoDay(photo.takenAtMs)} · ${this.infoById.get(place.category.id)?.label ?? ''}` : photoDay(photo.takenAtMs),
       badges: onTag || !place ? [] : place.tags.map((t) => this.infoById.get(t.id)?.label ?? t.id),
-      title: this.tileTitle(photo, setAside),
+      title: this.tileTitle(photo),
       link: `https://photos.google.com/photo/${key}`,
     };
   }
 
-  private tileTitle(photo: CategoriesPhoto, setAside: boolean): string {
-    if (photo.status === 'protected') return protectedTitle(photo);
-    if (photo.status === 'unknown' || photo.approved) return 'Never trashed: its status is unknown';
-    if (setAside) return 'Doesn’t belong: it won’t be offered here again (“Show” at the top of the page brings it back). Select it and press H to bring it back now';
+  private tileTitle(photo: CategoriesPhoto): string {
+    if (this.isKept(photo.mediaKey)) return KEPT_TITLE;
+    const status = this.statusOf(photo);
+    if (status === 'protected') return protectedTitle(this.reasonsOf(photo));
+    if (status === 'unknown' || photo.approved) return 'Never trashed: its status is unknown';
     return SELECT_HELP;
   }
 
-  private previewTile(id: string, e: Entry): PreviewTile {
+  /** Kept photos are left out of the previews, so only other protected ones show locked here. */
+  private previewTile(e: Entry): PreviewTile {
     const photo = this.library!.photos.get(e.mediaKey)!;
-    const setAside = this.isSetAside(id, e.mediaKey);
+    const kept = this.isKept(e.mediaKey);
+    const status = this.statusOf(photo);
     return {
       mediaKey: e.mediaKey,
       imageUrl: this.thumbs.url(e.mediaKey),
       error: this.thumbs.error(e.mediaKey),
-      setAside,
-      note: setAside ? DOESNT_BELONG : null,
-      status: photo.status,
-      locked: photo.status === 'protected',
-      className: classes('fold-photo', { 'set-aside': setAside, protected: photo.status !== 'trashable' }),
-      title: photo.status === 'protected' ? protectedTitle(photo) : `${photoDay(photo.takenAtMs)} · closest match: “${e.closest}”`,
+      kept,
+      note: kept ? KEPT_BY_YOU : null,
+      status,
+      locked: status === 'protected',
+      className: classes('fold-photo', { kept, protected: status !== 'trashable' }),
+      title: kept ? KEPT_TITLE : status === 'protected' ? protectedTitle(this.reasonsOf(photo)) : `${photoDay(photo.takenAtMs)} · closest match: “${e.closest}”`,
     };
   }
 
@@ -1643,7 +1718,7 @@ export class CategoriesModel {
     const group = this.groups.get(id)!;
     const parts = [count(group.shown, 'photo', 'photos')];
     if (group.protectedShown > 0) parts.push(`${n(group.protectedShown)} protected`);
-    if (group.setAside > 0) parts.push(dontBelong(group.setAside));
+    if (group.kept > 0) parts.push(keptCount(group.kept));
     const trashed = restorableFrom(this.batchList, id, this.deps.now());
     if (trashed > 0) parts.push(`${n(trashed)} in the trash`);
     const previews = open ? this.preview(id) : [];
@@ -1656,7 +1731,7 @@ export class CategoriesModel {
       focused: id === focusedId,
       className: classes('fold', { open, focused: id === focusedId }),
       canReview: true,
-      previews: previews.map((r) => ({ label: r.label, tiles: r.entries.map((e) => this.previewTile(id, e)) })),
+      previews: previews.map((r) => ({ label: r.label, tiles: r.entries.map((e) => this.previewTile(e)) })),
       folds: [],
     };
   }
@@ -1722,11 +1797,11 @@ export class CategoriesModel {
   private pageView(): ReviewPageView | null {
     const page = this.page;
     if (!page) return null;
-    const protectedCount = page.order.filter((e) => this.library!.photos.get(e.mediaKey)!.status !== 'trashable').length;
-    const asideNow = page.order.filter((e) => this.isSetAside(page.info.id, e.mediaKey)).length;
+    const keptNow = page.order.filter((e) => this.isKept(e.mediaKey)).length;
+    const protectedCount = page.order.filter((e) => !this.isKept(e.mediaKey) && this.statusOf(this.library!.photos.get(e.mediaKey)!) !== 'trashable').length;
     const bar = [count(page.order.length, 'photo', 'photos')];
     if (protectedCount > 0) bar.push(`${n(protectedCount)} protected`);
-    if (asideNow > 0) bar.push(dontBelong(asideNow));
+    if (keptNow > 0) bar.push(keptCount(keptNow));
     const kind = page.info.kind;
     return {
       id: page.info.id,
@@ -1748,8 +1823,8 @@ export class CategoriesModel {
       count: page.order.length,
       focusIndex: page.order.length > 0 ? page.grid.focus : null,
       focusPulse: this.focusPulse,
-      setAsideText: page.setAsideEarlier > 0 && !page.showSetAside ? `Hidden: ${count(page.setAsideEarlier, 'photo', 'photos')} you said ${page.setAsideEarlier === 1 ? 'doesn’t' : 'don’t'} belong here.` : null,
-      showingSetAside: page.showSetAside,
+      keptText: page.keptEarlier > 0 && !page.showKept ? `Kept: ${n(page.keptEarlier)}` : null,
+      showingKept: page.showKept,
       confirm: page.confirming,
       trashed: page.trashed ? { text: page.trashed.text, canUndo: !page.trashed.undone && page.trashed.decisionId !== null } : null,
       history: this.trashedFromHere(page.info.id),
@@ -1766,11 +1841,10 @@ export class CategoriesModel {
     const failed = large === 'failed';
     const place = this.places.get(key);
     const membership = place ? [place.category, ...place.tags].find((m) => m.id === viewer.place) : undefined;
-    const setAside = this.isSetAside(viewer.place, key);
     const page = this.page;
     const marked = page !== null && page.marked.has(key) && this.trashableHere(page, key);
-    const selectionText = photo.status !== 'trashable' || photo.approved ? this.tileTitle(photo, false)
-      : setAside ? 'Doesn’t belong: not offered here'
+    const selectionText = this.isKept(key) ? 'Kept by you: not offered for the trash'
+      : this.statusOf(photo) !== 'trashable' || photo.approved ? this.tileTitle(photo)
         : markedText(marked);
     return {
       mediaKey: key,

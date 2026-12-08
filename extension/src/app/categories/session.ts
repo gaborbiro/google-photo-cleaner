@@ -75,11 +75,11 @@ export function listVersion(shipped: Pick<ShippedList, 'list' | 'settings'>): st
 
 async function loadLibrary(stores: CategoriesStores, account: string, nowMs: number): Promise<CategoriesLibrary> {
   const latest = await loadLatestScan(stores, account, nowMs);
-  if (latest.blocked) return { blocked: latest.blocked, scanOutOfDate: false, photos: new Map(), photosInLibrary: 0, protection: latest.protection };
+  if (latest.blocked) return { blocked: latest.blocked, scanOutOfDate: false, photos: new Map(), photosInLibrary: 0, protection: latest.protection, kept: new Map() };
   const { analysis } = stores;
   const { snapshot, classification } = latest;
   // With every protection on, at the same time: what would protect the photos a switched-off protection lets through.
-  const allOn = classify(snapshot, latest.classifiedAtMs, ALL_PROTECTED);
+  const allOn = classify(snapshot, latest.classifiedAtMs, ALL_PROTECTED, latest.kept);
   const settings = await analysis.settings(account);
   const analysed = new Map((settings ? await analysis.embeddings(settings.modelKey, account) : []).map((e) => [e.mediaKey, e]));
   const facesOf = new Map((await analysis.faces(FACE_MODEL, account)).map((f) => [f.mediaKey, f.faces]));
@@ -112,7 +112,7 @@ async function loadLibrary(stores: CategoriesStores, account: string, nowMs: num
       googleScreenshot: googleScreenshots.has(item.mediaKey),
     });
   }
-  return { blocked: null, scanOutOfDate: latest.scanOutOfDate, photos, photosInLibrary, protection: latest.protection };
+  return { blocked: null, scanOutOfDate: latest.scanOutOfDate, photos, photosInLibrary, protection: latest.protection, kept: latest.kept };
 }
 
 /**
@@ -203,7 +203,6 @@ export function categoriesDeps(account: string, stores: CategoriesStores = (shar
       const fingerprints = await fingerprintsFor(shipped, embedQuery, say);
       return sortLibrary(photos, shipped.list, shipped.settings, fingerprints, (done, of) => say(`Sorting your photos into categories: ${n(done)} of ${n(of)}…`));
     },
-    choices: () => stores.choices.all(account),
     recordChoices: (choices) => stores.choices.record(account, choices),
     trash: (place, mediaKeys) => trash(stores, account, place, mediaKeys, version, now(), wake),
     undoBatch: async (decisionId) => {

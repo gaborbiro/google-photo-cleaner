@@ -260,6 +260,71 @@ describe('protection choices reach every check', () => {
   });
 });
 
+describe('a photo kept by you (shared/kept.ts) reaches every check', () => {
+  const clutterKeep = (mediaKey: string, atMs = NOW) => ({ mediaKey, kind: 'keep' as const, atMs, context: { tab: 'clutter' as const, place: 'receipts', list: 'v1', where: 'review' as const } });
+  const keepIt = (lib: Awaited<ReturnType<typeof library>>, mediaKey: string, atMs = NOW) => lib.stores.choices.record('account-a', [clutterKeep(mediaKey, atMs)]);
+
+  it('Search: a kept photo is never offered, and its sweep refuses it; once no longer kept, it can go', async () => {
+    const lib = await library();
+    await keepIt(lib, 'lib-3', NOW - 1); // before the Stop keeping below (at the same moment, a keep wins)
+    expect((await lib.search.loadLibrary()).photos.get('lib-3')!.eligible).toBe(false);
+    expect(await lib.search.sweep(['lib-3', 'lib-4'])).toEqual({ queued: ['lib-4'], leftOut: ['lib-3'] });
+    await lib.review.stopKeeping('g', 'lib-3'); // Duplicates' Stop keeping: for every tab
+    expect((await lib.search.loadLibrary()).photos.get('lib-3')!.eligible).toBe(true);
+    expect(await searchDeps('account-a', lib.stores, () => NOW + 1, () => {}).sweep(['lib-3'])).toEqual({ queued: ['lib-3'], leftOut: [] });
+  });
+
+  it('Clutter: a kept photo is protected, kept by you, even with every protection off, and its trashing refuses it', async () => {
+    const lib = await library();
+    await lib.stores.preferences.setProtection('account-a', { favourites: false, albums: false, archived: false });
+    await keepIt(lib, 'lib-3');
+    const categories = categoriesDeps('account-a', { ...lib.stores, choices: new IndexedDbChoicesStore(lib.factory) }, {
+      list: { categories: AXIS_LIST.categories.filter((c) => c.id === 'receipts'), exceptions: [] },
+      settings: STARTING_AXIS_SETTINGS.raw,
+      fingerprints: async () => new Map(),
+    }, () => NOW, () => {});
+    const loaded = await categories.loadLibrary();
+    expect(loaded.photos.get('lib-3')).toMatchObject({ status: 'protected', protectedBy: ['KEPT_BY_YOU'] });
+    expect(loaded.kept).toEqual(new Map([['lib-3', 'clutter']]));
+    const receipts: PlaceInfo = { id: 'receipts', label: 'Receipts', about: 'Receipts.', kind: 'clutter' };
+    expect(await categories.trash(receipts, ['lib-3', 'lib-4'])).toMatchObject({ queued: ['lib-4'], leftOut: ['lib-3'] });
+  });
+
+  it('the trash queue: a photo kept after it was queued is blocked on the next batch, never sent', async () => {
+    const lib = await library();
+    const clock = { ms: NOW };
+    const pass = () => processTrashQueue({ ...trashQueueDeps('account-a', lib.duplicates, () => clock.ms), batchSize: 1 });
+    await lib.search.sweep(['lib-3', 'lib-4']);
+    await pass(); // sends lib-3
+    await keepIt(lib, 'lib-4', NOW + 1);
+    await pass();
+    expect((await lib.stores.review.jobs('account-a', ['BLOCKED'])).map((j) => [j.mediaKey, j.lastError])).toEqual([['lib-4', 'No longer eligible (PROTECTED)']]);
+    expect([...lib.google.trash]).toEqual([fakeDedupKey(3)]);
+  });
+
+  it('Duplicates: approving a group keeps the copy left behind, in every tab; undoing the approval lets it go again', async () => {
+    const lib = await library();
+    await lib.stores.preferences.setProtection('account-a', NO_FAVOURITES);
+    const group = (await lib.review.loadQueue()).pending[0]!;
+    expect(group.members.map((m) => m.mediaKey)).toEqual(['lib-0', 'lib-1', 'lib-2']);
+    await lib.stores.review.recordDecision('account-a', group.id, 'APPROVED', [1, 2].map((i) => ({ mediaKey: `lib-${i}`, dedupKey: fakeDedupKey(i) })), ['lib-0', 'lib-1', 'lib-2'], NOW);
+    expect((await lib.review.loadQueue()).kept).toEqual(new Map([['lib-0', 'leftBehind']]));
+    expect((await lib.search.loadLibrary()).photos.get('lib-0')!.eligible).toBe(false);
+    expect(await lib.search.sweep(['lib-0'])).toEqual({ queued: [], leftOut: ['lib-0'] });
+    await lib.stores.review.undoLast('account-a', NOW + 1);
+    expect((await lib.search.loadLibrary()).photos.get('lib-0')!.eligible).toBe(true);
+  });
+
+  it('Duplicates: Keep these keeps every photo of the group, in every tab', async () => {
+    const lib = await library();
+    const group = (await lib.review.loadQueue()).pending[0]!;
+    await lib.stores.review.recordDecision('account-a', group.id, 'KEPT', [], group.members.map((m) => m.mediaKey), NOW);
+    const photos = (await lib.search.loadLibrary()).photos;
+    expect(['lib-0', 'lib-1', 'lib-2'].map((k) => photos.get(k)!.eligible)).toEqual([false, false, false]);
+    expect(photos.get('lib-3')!.eligible).toBe(true);
+  });
+
+});
 describe('the trash queue checks batches against one classification per scan and protection choices', () => {
   /** The queue as the background page runs it, one photo per batch, with a clock the test moves. */
   function oneAtATime(lib: Awaited<ReturnType<typeof library>>) {

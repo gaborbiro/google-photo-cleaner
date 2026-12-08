@@ -44,7 +44,7 @@ class AlbumCountTest {
         albumMembership = mapOf(dedupKey("inAlbum") to setOf("a1")),
     )
 
-    private fun classify(snapshot: InventorySnapshot) = InventoryClassifier.classify(snapshot, NOW)
+    private fun classify(snapshot: InventorySnapshot) = InventoryClassifier.classify(snapshot, NOW, kept = emptySet())
 
     private fun eligibilityOfLoose(snapshot: InventorySnapshot) = classify(snapshot).items.single { it.item.mediaKey == "loose" }
 

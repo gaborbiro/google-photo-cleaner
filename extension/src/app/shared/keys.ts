@@ -107,14 +107,19 @@ export function viewerKey(press: KeyPress): KeyResult<ViewerAction> {
   return { kind: 'act', action };
 }
 
-/**
- * The viewer of Search and of a Clutter page: H also hides the photo shown (Search) or says it doesn’t belong
- * (Clutter). Duplicates keeps [viewerKey].
- */
-export function viewerKeyWithHide(press: KeyPress): KeyResult<ViewerAction | 'hide'> {
-  if (press.key.toLowerCase() === 'h') {
-    if (!usable(press)) return { kind: 'ignore' };
-    return press.repeat ? { kind: 'swallow' } : { kind: 'act', action: 'hide' };
-  }
-  return viewerKey(press);
+/** The viewer's keys, with [letter] (lower case) for [action] too. */
+function viewerKeyWith<A extends string>(letter: string, action: A): (press: KeyPress) => KeyResult<ViewerAction | A> {
+  return (press) => {
+    if (press.key.toLowerCase() === letter) {
+      if (!usable(press)) return { kind: 'ignore' };
+      return press.repeat ? { kind: 'swallow' } : { kind: 'act', action };
+    }
+    return viewerKey(press);
+  };
 }
+
+/** Search's viewer: H also hides the photo shown from the results. */
+export const viewerKeyWithHide = viewerKeyWith('h', 'hide');
+
+/** A Clutter page's viewer: K also keeps the photo shown, or stops keeping it. Duplicates keeps [viewerKey]. */
+export const viewerKeyWithKeep = viewerKeyWith('k', 'keep');

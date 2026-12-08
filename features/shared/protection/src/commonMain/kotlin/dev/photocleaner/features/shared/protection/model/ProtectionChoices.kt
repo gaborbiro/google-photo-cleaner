@@ -2,7 +2,7 @@ package dev.photocleaner.features.shared.protection.model
 
 /**
  * Which kinds of photo the user wants protected (never trashed). All on unless the user turns one
- * off. Photos of unknown status are always protected: that is not a choice.
+ * off. Photos of unknown status are always protected, and so are those the user kept: neither is a choice.
  */
 data class ProtectionChoices(
     val favourites: Boolean = true,
@@ -13,6 +13,7 @@ data class ProtectionChoices(
         ProtectionReason.FAVOURITE -> favourites
         ProtectionReason.IN_ALBUM -> albums
         ProtectionReason.ARCHIVED -> archived
+        ProtectionReason.KEPT_BY_YOU -> true
     }
 
     companion object {

@@ -32,7 +32,7 @@ class ProtectionChoicesTest {
     )
 
     private fun eligibility(chosen: ProtectionChoices) =
-        InventoryClassifier.classify(snapshot, NOW, chosen = chosen).items.associate { it.item.mediaKey to it.eligibility }
+        InventoryClassifier.classify(snapshot, NOW, chosen = chosen, kept = emptySet()).items.associate { it.item.mediaKey to it.eligibility }
 
     @Test
     fun all_on_by_default_as_the_desktop_has_always_worked() {
@@ -55,7 +55,7 @@ class ProtectionChoicesTest {
     @Test
     fun a_photo_saved_from_someone_elses_share_is_judged_like_the_users_own() {
         // Protected for being in an album; without that protection it is eligible, like any loose photo.
-        val item = InventoryClassifier.classify(snapshot, NOW, chosen = ProtectionChoices(albums = false)).items.single { it.item.mediaKey == "shared" }
+        val item = InventoryClassifier.classify(snapshot, NOW, chosen = ProtectionChoices(albums = false), kept = emptySet()).items.single { it.item.mediaKey == "shared" }
         assertEquals(Eligibility.ELIGIBLE, item.eligibility)
         assertEquals(emptySet(), item.unknownReasons)
     }
@@ -63,14 +63,14 @@ class ProtectionChoicesTest {
     @Test
     fun a_loose_photo_saved_from_someone_elses_share_is_eligible() {
         val loose = snapshot.copy(items = snapshot.items + item("savedLoose", owned = false))
-        val item = InventoryClassifier.classify(loose, NOW).items.single { it.item.mediaKey == "savedLoose" }
+        val item = InventoryClassifier.classify(loose, NOW, kept = emptySet()).items.single { it.item.mediaKey == "savedLoose" }
         assertEquals(Eligibility.ELIGIBLE, item.eligibility)
     }
 
     @Test
     fun only_the_chosen_reasons_are_given_and_counted() {
         val favAndAlbum = snapshot.copy(albumMembership = snapshot.albumMembership + (dedupKey("fav") to setOf("a1")))
-        val result = InventoryClassifier.classify(favAndAlbum, NOW, chosen = ProtectionChoices(albums = false))
+        val result = InventoryClassifier.classify(favAndAlbum, NOW, chosen = ProtectionChoices(albums = false), kept = emptySet())
         assertEquals(setOf(ProtectionReason.FAVOURITE), result.items.single { it.item.mediaKey == "fav" }.protectionReasons)
         val photos = result.report.counts.single { it.mediaType == StoredMediaType.PHOTO }
         assertEquals(0, photos.protectedByAlbum)

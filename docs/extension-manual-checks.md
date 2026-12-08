@@ -148,8 +148,12 @@ From here on, approving moves photos to Google Photos' trash: use photos you don
    **Space** then toggles all outlined photos together. Its button is second, beside **Trash selected**: a
    checkbox, empty, half ticked or ticked as none, some or all of the outlined photos that can go are for the trash.
    Clicking blank, non-interactive space in the tab removes every outline without changing TRASH or KEEP.
-4. **D** trashes the selection, **F** keeps all, **S** skips. **Z** undoes, with a
-   spinner while it works.
+4. **D** trashes the selection, **K** keeps the photos (**K · Keep these**: every photo of the group, kept by you
+   in every tab), **S** skips. **F** does nothing. **Z** undoes, with a spinner while it works.
+4a. **Kept by you.** Approve a group with **D**: the copy left behind is kept (open it in Clutter or Search: it is
+   not offered). Keep a photo in Clutter that is also in a Duplicates group: there it is **KEEP · kept by you** with
+   **Protected: kept by you**; click it: "You kept this photo, so it is never trashed." with **Stop keeping**, which
+   makes it selectable again (not selected) in this tab and offered again in Clutter and Search.
 5. In a long group scrolled down, the next long group brings its top row into view without opening
    the folded toolbars.
 6. Switch to Scan and back: the groups are still there, not rebuilt.
@@ -207,11 +211,11 @@ From here on, approving moves photos to Google Photos' trash: use photos you don
    under **A few more**), the tag chips, and **You also have a lot of these** with **Hard to say** last. With part of
    the library still being analysed (faces included) it says how many are sorted and points to **Check for new
    photos**. Once the faces are in, compare People (and a few other categories) with the developer page on the
-   same library and the shipped settings: a category's photos plus its protected or unknown on the page make the tab's count, less any set aside or already in the trash queue.
+   same library and the shipped settings: a category's photos plus its protected or unknown on the page make the tab's count, less any kept or already in the trash queue.
 2. **↑ ↓** move between folds (held, they slide), **Enter** / **→** open one, **←** closes it. An open fold shows its
    surest photos and its least sure; clicking one does nothing (no pointer cursor), and **R** does nothing either. Its
    **Review** button opens the review page in a tab in the
-   main tab row, after **Clutter ›**: a pill per page open, staying there on every main tab; a click on one from Duplicates or Search opens Clutter on that page, and **Clutter** itself shows the list. Open two categories, select or set aside on one, switch: each
+   main tab row, after **Clutter ›**: a pill per page open, staying there on every main tab; a click on one from Duplicates or Search opens Clutter on that page, and **Clutter** itself shows the list. Open two categories, select or keep on one, switch: each
    comes back as left. Each tab, here and in the main tabs, scrolls in its own frame (its scrollbar at the window's
    edge): scroll one page to the bottom, open another, come back: still at the bottom, whatever the header did.
    Scrolling down over the photos hides the header first, then the photos move; scrolling up brings the photos to
@@ -233,9 +237,12 @@ From here on, approving moves photos to Google Photos' trash: use photos you don
    trashed. **Space** marks the selected photos for the trash (a red frame with a **Trash** label; **D · Trash
    marked (N)** counts them; a protected one isn't marked and says why), and again unmarks them; clicking elsewhere
    keeps the marks. Space's button is a checkbox: select marked and unmarked photos together and it is half ticked;
-   Space (or a click on it) marks the rest and ticks it. **H** on a selected photo sets it aside
-   (a **Doesn’t belong** label, not dimmed); on several it asks first; selected again, **H** puts it back. Protected
-   photos are grey with a lock and a click says why, with **Open Settings**; **D** trashes only the marked photos. Leave and come back: the photo is still set aside, counted in the fold, and **Show** brings it back to the page.
+   Space (or a click on it) marks the rest and ticks it. **K** on a selected photo keeps it (locked, with a
+   **Kept by you** label; hover says why); on several it asks first ("Keep these photos?"); selected again, **K**
+   stops keeping it. **H** does nothing here. Protected photos are grey with a lock and a click says why, with
+   **Open Settings**; a kept one says "You kept this photo…" with **Stop keeping**. **D** trashes only the marked
+   photos. Leave and come back: the kept photo is left out, counted in the fold ("· 1 kept"), and "Kept: 1 · Show"
+   brings it back, at the top. Then open Duplicates and Search: the kept photo is protected there too.
 5. In the viewer, Space marks the photo shown for the trash or unmarks it ("Marked for the trash").
 6. **D** before scrolling to the end says you haven't looked at the least sure ones: **Show them** jumps there.
 7. While a Categories page is open, trash from Search or Duplicates in the same review tab: the photos leave the
@@ -354,7 +361,7 @@ are the only proof.
    library, a Check for new photos with nothing new, Pause and Resume, closing and reopening Google
    Photos, Restart after "Scan not responding", Full speed on and off. After a resume, earlier
    steps aren't sent again. Keeping a page in front for 15 seconds counts as time spent.
-5. **Review and Search.** Keep (**F**), Skip (**S**) and Trash (**D**) in Duplicates; in Search, a description, More and
+5. **Review and Search.** Keep (**K**), Skip (**S**) and Trash (**D**) in Duplicates; in Search, a description, More and
    Less examples, selecting, confirming and cancelling. What is sent never contains the words
    searched for, which photos were picked, photo keys, the account or the text of error messages.
 6. **Trashing.** Approve a few photos: approving and the photos actually reaching the trash are sent

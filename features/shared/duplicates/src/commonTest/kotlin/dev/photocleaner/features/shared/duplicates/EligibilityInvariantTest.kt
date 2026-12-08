@@ -108,7 +108,7 @@ class EligibilityInvariantTest {
                 albumMembership = recordedMembers.flatMap { (key, members) -> members.map { it to key } }
                     .groupBy({ it.first }, { it.second }).mapValues { it.value.toSet() },
             )
-            val result = InventoryClassifier.classify(snapshot, NOW)
+            val result = InventoryClassifier.classify(snapshot, NOW, kept = emptySet())
 
             // The truth, from what Google holds.
             val trueAlbumMembers = trueAlbums.values.flatten().toSet()

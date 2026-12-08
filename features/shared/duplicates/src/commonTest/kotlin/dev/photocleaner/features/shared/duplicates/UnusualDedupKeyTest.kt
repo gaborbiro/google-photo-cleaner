@@ -36,7 +36,7 @@ class UnusualDedupKeyTest {
         albumMembership = inAlbum.associateWith { setOf("a1") },
     )
 
-    private fun classify(snapshot: InventorySnapshot) = InventoryClassifier.classify(snapshot, NOW)
+    private fun classify(snapshot: InventorySnapshot) = InventoryClassifier.classify(snapshot, NOW, kept = emptySet())
 
     @Test
     fun only_keys_of_the_usual_form_can_be_eligible() {

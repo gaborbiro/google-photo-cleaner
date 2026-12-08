@@ -137,7 +137,7 @@ Clean up Google Photos: trash duplicates and clutter by category. Free, private 
 >
 > Clutter
 > • Sorts your library into kinds of photos that are rarely worth keeping: receipts, screenshots, parking signs, barcodes, accidental shots and more. It also shows what else you have a lot of.
-> • Each category shows its best matches first and its least sure ones last, so you can check the edge before you trash. Select a photo that doesn’t belong and press H, and it stays out of that category.
+> • Each category shows its best matches first and its least sure ones last, so you can check the edge before you trash. Select a photo you want to keep and press K, and it is never offered for the trash again, in any tab.
 > • Nothing is picked for you. Mark the photos to go with Space, or a whole category at once (A, then Space), and press D to trash them. Each batch can be restored from the Clutter tab while Google Photos keeps it in the trash.
 >
 > Search and sweep

@@ -210,6 +210,17 @@ credentials are kept in the repository or typed by automation.
       its place in the category, and in a big category it can't be found again. Keep it where the user can see
       it (at the top, marked, or the page scrolled to it), so they can check what they put back
       ([categories-tab.md](categories-tab.md), "Set aside")
+- [ ] One "keep" across the tabs (the user, 2026-12-08). Duplicates records a decision for every group:
+      F keeps the whole group, and approving keeps the photos left unselected (the decision's members,
+      duplicates/reviewStore.ts). Clutter and Search only know what is already queued for the trash
+      (duplicates/latestScan.ts): a photo kept in Duplicates is offered there like any other, and
+      Clutter's "Doesn't belong" means nothing to Duplicates. Worst case: Duplicates trashes the copies
+      and keeps one, then a Clutter page trashes that one too, and every copy is gone (restorable for 30
+      days). Decide what a keep in one tab means in the others: at least a warning before trashing the
+      copy kept in Duplicates; perhaps a "Kept in Duplicates" mark that A leaves out.
+- [ ] Decide what **Doesn't belong** is for (the user, 2026-12-08: confusing, and maybe pointless).
+      Today it only tidies a category page and feeds category tuning (the category_reviewed usage
+      event, the clutter lab). Without a step that learns from it, it may not be worth a key and a button.
 
 ## Get ready to publish
 

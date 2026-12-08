@@ -108,7 +108,7 @@ and copy the console (right-click the page → Inspect → Console).
    "Google Photos stopped sending photo previews" and without photos counted as failed, its run
    showing some time "reading the library" (fresh links).
 8. Note the speed (photos per second) and how long the full library took. Before a release, add a row to
-   [speed-log.md](speed-log.md) for your computer (photos/s over the last minute and the "Per photo (ms)"
+   [speed-log.md](speed-log.md) for your computer (photos a second and the "Per photo (ms)"
    line, at full speed, after 10 minutes or more). More than 10% slower than its last row: find out why
    before releasing.
 9. Copy diagnostics (review tab, Settings, the card above the version): under **Recent runs** there is one

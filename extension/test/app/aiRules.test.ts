@@ -24,7 +24,7 @@ describe('choosing the detail', () => {
   });
 
   it('says what the speed check found, in plain words', () => {
-    expect(speedCheckText(5.7, 17_202, 140)).toBe('Speed check: 5.7 photos/s at detail 140, so your 17,202 photos take about 50 min.');
+    expect(speedCheckText(5.7, 17_202, 140)).toBe('Speed check: 5.7 photos a second at detail 140, so your 17,202 photos take about 50 min.');
     expect(speedCheckText(1.5, 50_000, 70)).toContain('so this library uses detail 70');
   });
 });

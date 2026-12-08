@@ -208,7 +208,7 @@ describe('one Scan in two stages', () => {
     expect(downloading.lines[0]).toBe('Downloading the AI model (once): 42% of about 320 MB');
     const view = scanView(scanned, analysing, NOW, 'tab');
     expect(view).toMatchObject({ title: 'Scanning', stage: 'Stage 2 of 2 · Analysing photos', percent: 24, action: 'pause', target: 'analysis', fullSpeed: false, indeterminate: false });
-    expect(view.lines).toEqual(['Analysed: 4,300 of 17,202 photos', '5.7 photos/s over the last minute · about 38 min left']);
+    expect(view.lines).toEqual(['Analysed: 4,300 of 17,202 photos', '5.7 photos a second · about 38 min left']);
     expect(view.steps[0].detailText).toBe('Detail 140');
   });
 
@@ -218,7 +218,7 @@ describe('one Scan in two stages', () => {
     expect(scanView(scanned, timed, NOW, 'tab').steps[1].lines).toContain(perPhoto);
     for (const surface of ['popup', 'panel'] as const) {
       const lines = scanView(scanned, timed, NOW, surface).steps[1].lines;
-      expect(lines).toEqual(['Analysed: 4,300 of 17,202 photos', '5.7 photos/s over the last minute · about 38 min left']);
+      expect(lines).toEqual(['Analysed: 4,300 of 17,202 photos', '5.7 photos a second · about 38 min left']);
     }
   });
 

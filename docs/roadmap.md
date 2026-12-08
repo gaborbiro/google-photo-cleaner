@@ -199,6 +199,13 @@ credentials are kept in the repository or typed by automation.
 
 - [~] Chrome on Windows and on a MacBook work (2026-10-17); Edge and Brave still to test
 
+### Improvements
+
+- [ ] Clutter: a photo put back after **Doesn’t belong** (from "Hidden: 12 photos… Show") just drops back into
+      its place in the category, and in a big category it can't be found again. Keep it where the user can see
+      it (at the top, marked, or the page scrolled to it), so they can check what they put back
+      ([categories-tab.md](categories-tab.md), "Set aside")
+
 ## Get ready to publish
 
 Before each release: go through [extension-manual-checks.md](extension-manual-checks.md) in Chrome

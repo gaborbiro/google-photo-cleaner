@@ -60,7 +60,7 @@ export interface CategoriesPhoto {
 
 export interface CategoriesLibrary {
   blocked: SearchBlocked | null;
-  /** More than a day old: categories show, but nothing is trashed until it is checked again. */
+  /** Out of date (duplicates/latestScan.ts): categories show, but nothing is trashed until it is checked again. */
   scanOutOfDate: boolean;
   /** The analysed photos, with a fingerprint and their faces looked for (videos and photos not analysed yet are not sorted). */
   photos: Map<string, CategoriesPhoto>;

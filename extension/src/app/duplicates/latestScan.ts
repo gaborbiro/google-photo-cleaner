@@ -4,12 +4,14 @@
 // already approved for the trash.
 //
 // Not scan/latestClassification.ts: that one keeps one classification at the time of asking for the trash
-// queue's batches. The tabs need the scan itself (to build their photos) and the rule for a scan more than a
-// day old, which is shown as it was when it finished; the queueing step refuses one.
+// queue's batches. The tabs need the scan itself (to build their photos) and the rule for a scan out of date
+// (its albums read in full more than a day ago), which is shown as it was when it finished; the queueing step
+// refuses one.
 
-import type { InventorySnapshot } from '../scan/model';
+import type { InventorySnapshot, ScanRun } from '../scan/model';
 import type { IndexedDbInventoryStore } from '../scan/inventoryStore';
-import { classify, type Classification } from '../scan/report';
+import { fullReadStartedAtMs } from '../scan/quickRefresh';
+import { classify, SCAN_MAX_AGE_MS, type Classification } from '../scan/report';
 import type { IndexedDbPreferences, ProtectionChoices } from '../shared/preferences';
 import { loadKept, type KeptBy } from '../shared/kept';
 import type { IndexedDbChoicesStore } from '../categories/choices';
@@ -33,7 +35,10 @@ export type LatestScan =
     blocked: null;
     protection: ProtectionChoices;
     snapshot: InventorySnapshot;
-    /** More than a day old: proves nothing now. Shown as it was when it finished; nothing is queued from it. */
+    /**
+     * Its albums were read in full more than a day ago (the shared rules' coverage.isStale): proves nothing now.
+     * Shown as it was when it finished ([asFinished]); nothing is queued from it.
+     */
     scanOutOfDate: boolean;
     /** When [classification] is of: now, or the scan's finish time when it is out of date. */
     classifiedAtMs: number;
@@ -43,6 +48,17 @@ export type LatestScan =
     /** The photos the user kept, with why; [classification] has them protected (KEPT_BY_YOU). */
     kept: ReadonlyMap<string, KeptBy>;
   };
+
+/**
+ * How a scan that is out of date is classified to be shown as it was when it finished: at its finish, with the age
+ * limit stretched, if need be, to the age its album contents had then (a read paused and resumed after more than a
+ * day, whose albums were read at its start). For showing only: nothing is queued from it, and the trash queue checks
+ * every photo against a fresh scan.
+ */
+export function asFinished(run: ScanRun): { atMs: number; maxAgeMs: number } {
+  if (run.finishedAtMs === null) throw new Error('A finished library scan has no finish time.');
+  return { atMs: run.finishedAtMs, maxAgeMs: Math.max(SCAN_MAX_AGE_MS, run.finishedAtMs - fullReadStartedAtMs(run)) };
+}
 
 export async function loadLatestScan(stores: LatestScanStores, account: string, nowMs: number): Promise<LatestScan> {
   const { inventory, review, preferences } = stores;
@@ -56,9 +72,9 @@ export async function loadLatestScan(stores: LatestScanStores, account: string, 
   if (!coverage.isComplete) return { blocked: 'SCAN_UNFINISHED', protection };
   // An old scan proves nothing now, so every photo would be unknown. It is shown as it was when it
   // finished, and protected photos stay protected; only queueing for the trash waits for a fresh scan.
-  if (coverage.isStale && coverage.finishedAtMs === null) throw new Error('A finished library scan has no finish time.');
-  const classifiedAtMs = coverage.isStale ? coverage.finishedAtMs! : nowMs;
-  const classification = coverage.isStale ? classify(snapshot, classifiedAtMs, protection, kept) : current;
+  const finished = coverage.isStale ? asFinished(snapshot.run) : null;
+  const classifiedAtMs = finished?.atMs ?? nowMs;
+  const classification = finished === null ? current : classify(snapshot, finished.atMs, protection, kept, finished.maxAgeMs);
   const approved = new Set((await review.activeDecisions(account)).filter((d) => d.kind === 'APPROVED').flatMap((d) => d.items.map((i) => i.mediaKey)));
   return { blocked: null, protection, snapshot, scanOutOfDate: coverage.isStale, classifiedAtMs, classification, approved, kept };
 }

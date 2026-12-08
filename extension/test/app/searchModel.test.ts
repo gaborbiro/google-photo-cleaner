@@ -582,12 +582,12 @@ describe('Search & sweep', () => {
     fakes.library = { ...fakes.library, scanOutOfDate: true };
     const { model, view } = await searched('boxes', fakes);
     expect(keys(model)).toEqual(['box1', 'box2', 'tub', 'cat']);
-    expect(view().blockedText).toBe('The library scan is more than a day old. Searching works, but to trash photos, check for new photos on the Scan tab first (about 2–3 minutes).');
+    expect(view().blockedText).toBe('The library scan is out of date: your albums were last read in full more than a day ago. Searching works, but to trash photos, check for new photos on the Scan tab first (a few minutes).');
     model.tileClicked(0, false);
     model.markSelected();
     model.approve();
     expect(view().confirm).toBeNull();
-    expect(view().notice).toMatchObject({ text: 'Nothing was moved to the trash: the library scan is more than a day old. Check for new photos on the Scan tab, then try again.', tone: 'caution' });
+    expect(view().notice).toMatchObject({ text: 'Nothing was moved to the trash: the library scan is out of date. Check for new photos on the Scan tab, then try again.', tone: 'caution' });
     model.enter(); // with no question asked, Enter only views the photo
     await settle();
     expect(fakes.swept).toEqual([]);

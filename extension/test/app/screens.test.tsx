@@ -1326,7 +1326,7 @@ describe('clicks and keys reach what they should', () => {
     const analysing = reportProgress(startAnalysisJob('account-a', daysAgo, null, NO_ANALYSIS), { ...NO_ANALYSIS, stage: 'analysing', photos: 6, newPhotos: 6, newAnalysed: 2 }, daysAgo);
     await jobs.update(jobId('analysis', 'account-a'), () => endJob(analysing, 'paused', 'Google may have changed something.', daysAgo));
     const popup = await open('popup');
-    await shows(popup, 'Scan paused', 'More than a day old, so nothing can be trashed yet', 'Check for new photos');
+    await shows(popup, 'Scan paused', 'Out of date, so nothing can be trashed yet', 'Check for new photos');
     for (const r of roots.splice(0)) r.unmount();
     vi.resetModules();
 
@@ -1338,6 +1338,37 @@ describe('clicks and keys reach what they should', () => {
     expect((await jobs.get(jobId('library-scan', 'account-a')))!.startedAtMs).toBeGreaterThanOrEqual(NOW); // a new read, not the old one
     expect(await jobs.get(jobId('analysis', 'account-a'))).toMatchObject({ status: 'paused' }); // it follows the new read
     expect(requests('app-wake-engine').length).toBeGreaterThan(0);
+  });
+
+  it('a check whose albums come from a full read over a day old is out of date, though it finished 14 hours ago; half a day on, the next check reads every album', async () => {
+    const hour = 3_600_000;
+    const inventory = new IndexedDbInventoryStore(indexedDB);
+    const source = new FakePhotos(Array.from({ length: 6 }, (_, i) => fakeItem(i)));
+    const jobs = new IndexedDbJobStore(indexedDB);
+    /** A full read [fullAgo] hours before now, then a quick refresh [checkAgo] hours before now, saved as the Scan's jobs. */
+    const checked = async (fullAgo: number, checkAgo: number) => {
+      await scan(source, inventory, { nowMs: NOW - fullAgo * hour });
+      const { progress } = await scan(source, inventory, { nowMs: NOW - checkAgo * hour });
+      expect(progress.at(-1)!.albumsReadAtMs).toBe(NOW - fullAgo * hour); // a quick refresh: its albums are the full read's
+      const at = NOW - checkAgo * hour;
+      await jobs.update(jobId('library-scan', 'account-a'), () => endJob(reportProgress(startScanJob('account-a', at), progress.at(-1)!, at), 'completed', null, at));
+      const analysed = reportProgress(startAnalysisJob('account-a', at, null, NO_ANALYSIS), { ...NO_ANALYSIS, stage: 'analysing', photos: 6, analysed: 6, detail: 140 }, at);
+      await jobs.update(jobId('analysis', 'account-a'), () => endJob(analysed, 'completed', null, at));
+    };
+    await checked(25, 14);
+    const root = await open('review', '?account=account-a');
+    await shows(root, 'Scan (out of date)', 'Scan out of date', 'Out of date: your albums were last read in full more than a day ago', 'it reads every album again',
+      'Checked yesterday', '6 unknown', 'scan out of date');
+    expect(root.textContent).not.toContain('The next check reads every album again');
+    for (const r of roots.splice(0)) r.unmount();
+    vi.resetModules();
+
+    await checked(13, 2);
+    const fresh = await open('review', '?account=account-a');
+    await shows(fresh, 'Scan (done)', 'Scan complete', 'The next check reads every album again, so it takes a little longer', '0 unknown');
+    for (const r of roots.splice(0)) r.unmount();
+    vi.resetModules();
+    await shows(await open('popup'), 'Scan complete', 'The next check reads every album again, so it takes a little longer');
   });
 
   it('popup and panel: a stopped scan offers Copy diagnostics too', async () => {

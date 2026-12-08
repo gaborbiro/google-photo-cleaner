@@ -631,14 +631,14 @@ describe('the Duplicates review', () => {
     fakes.scanOutOfDate = true;
     const { review, view } = await opened(fakes);
     expect(view()).toMatchObject({
-      blockedText: 'The library scan is more than a day old. You can review the groups, but to trash photos, check for new photos on the Scan tab first: it re-reads the list of your photos (about 2–3 minutes) and only looks at new ones.',
+      blockedText: 'The library scan is out of date: your albums were last read in full more than a day ago. You can review the groups, but to trash photos, check for new photos on the Scan tab first: it reads your photos and every album again (a few minutes) and only analyses new photos.',
       groupsText: '2 groups (0 decided · 2 to go)',
     });
     expect(view().group!.selectionText).toBe('1 of 3 photos selected for the trash');
     review.approve();
     await settle();
     expect(fakes.decisions).toEqual([]);
-    expect(view().notice).toMatchObject({ text: 'Nothing was moved to the trash: the library scan is more than a day old. Check for new photos on the Scan tab, then try again.', tone: 'caution' });
+    expect(view().notice).toMatchObject({ text: 'Nothing was moved to the trash: the library scan is out of date. Check for new photos on the Scan tab, then try again.', tone: 'caution' });
     review.keep();
     await settle();
     expect(fakes.decisions.map((d) => [d.groupId, d.kind])).toEqual([['g1', 'KEPT']]);

@@ -20,7 +20,10 @@ export interface ScanRun {
    * full read. Absent in runs from before quick refreshes, which were all full reads. The shared rules don't read it.
    */
   basisRunId?: number | null;
-  /** When the full read behind this run's album contents started: its own start for a full read; absent as above. */
+  /**
+   * When the full read behind this run's album contents started: its own start for a full read; absent as above.
+   * The shared rules read it: nothing is trashed once it is more than a day old.
+   */
   fullReadStartedAtMs?: number;
 }
 

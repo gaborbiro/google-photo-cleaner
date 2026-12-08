@@ -23,7 +23,7 @@ export const NOTHING_SELECTED = 'Nothing is selected for the trash.';
  * `category:<id>:<time>`; never 24 hex characters, a duplicate group's), and wakes the queue. A photo is
  * still trashable when the latest scan has it as a photo the shared rules call ELIGIBLE with the current
  * protection choices and the photos kept now, and no other approval has it. Nothing is queued while the scan is unusable
- * (refused with [unusableScanText]) or more than a day old.
+ * (refused with [unusableScanText]) or out of date: its albums read in full more than a day ago (latestScan.ts).
  */
 export async function queueForTrash(
   stores: LatestScanStores,

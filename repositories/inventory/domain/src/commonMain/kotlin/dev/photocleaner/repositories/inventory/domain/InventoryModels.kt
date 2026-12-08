@@ -29,6 +29,12 @@ data class ScanRun(
     val finishedAtMs: Long?,
     val status: RunStatus,
     val statusReason: String?,
+    /**
+     * When the full read behind this run's album contents started. A quick refresh carries unchanged albums
+     * over from an earlier read, so its album contents can be older than the run itself. Null: the run read
+     * every album itself (a full read), so its own [startedAtMs].
+     */
+    val fullReadStartedAtMs: Long? = null,
 )
 
 /** Resume point of one phase; [scope] is the album key for album members, empty otherwise. */

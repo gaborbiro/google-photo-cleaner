@@ -23,7 +23,7 @@ enum class UnknownReason {
     /** The scan did not finish every phase, or an album could not be fully read. */
     INVENTORY_INCOMPLETE,
 
-    /** The inventory is older than the freshness limit. */
+    /** The inventory, or the full read of its albums' contents, is older than the freshness limit. */
     INVENTORY_STALE,
     FAVOURITE_FLAG_MISSING,
     ARCHIVE_FLAG_MISSING,
@@ -110,6 +110,8 @@ data class CoverageEvidence(
     val runStatusReason: String?,
     val startedAtMs: Long,
     val finishedAtMs: Long?,
+    /** When the full read behind the albums' contents started: [startedAtMs], or earlier for a quick refresh. */
+    val albumsReadAtMs: Long,
     val phases: List<PhaseEvidence>,
     val albumsListed: Int,
     val albumsFullyRead: Int,
@@ -117,6 +119,7 @@ data class CoverageEvidence(
     val albumIssues: List<AlbumIssue>,
     /** Albums worth knowing about that don't block trashing. */
     val albumWarnings: List<AlbumIssue>,
+    /** The scan finished, or its albums' contents were read in full, longer ago than the freshness limit (or the clock moved back). */
     val isStale: Boolean,
     val isComplete: Boolean,
 )

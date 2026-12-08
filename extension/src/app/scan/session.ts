@@ -53,6 +53,11 @@ export interface ScanProgress {
   notice: string | null;
   /** When Google's answer stopped it, the details for a support request (absent in jobs saved before this existed). */
   googleProblem?: GoogleProblem | null;
+  /**
+   * When the full read behind this scan's album contents started (quickRefresh.ts): the shared rules call the scan
+   * out of date once it is more than a day old. Absent in jobs saved before this existed, and before the scan starts.
+   */
+  albumsReadAtMs?: number;
 }
 
 export type ScanOutcome =
@@ -501,6 +506,7 @@ class ScanSession {
       libraryReachedMs: this.phase === 'LIBRARY' ? this.libraryReachedMs : null,
       notice: this.notice,
       googleProblem: this.googleProblem,
+      albumsReadAtMs: fullReadStartedAtMs(this.run),
     });
   }
 

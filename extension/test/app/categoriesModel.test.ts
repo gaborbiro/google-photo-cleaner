@@ -756,7 +756,7 @@ describe('a clutter page', () => {
     model.markSelected();
     model.approve();
     expect(view().page!.confirm).toBeNull();
-    expect(view().notice!.text).toMatch(/more than a day old/);
+    expect(view().notice!.text).toMatch(/the library scan is out of date/);
     expect(events).toContainEqual({ name: 'feature_blocked', params: { feature: 'categories', reason: 'stale_scan' } });
   });
 

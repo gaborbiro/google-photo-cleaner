@@ -11,6 +11,7 @@ import { decisionItems, type Blocked, type DecisionKind, type DuplicateGroup, ty
 import type { TrashQueueStatus } from './trash';
 import type { SimilarityBreaks } from '../ai/model';
 import type { KeptBy } from '../shared/kept';
+import { ALBUMS_READ_TOO_LONG_AGO } from '../scan/report';
 
 /** When saving or reading the decisions failed (details in the log). */
 import { emitUsage } from '../shared/usageClient';
@@ -159,8 +160,8 @@ const BLOCKED_TEXT: Record<NonNullable<LoadedQueue['blocked']>, string> = {
 };
 /** Why Duplicates is blocked, in the usage statistics' words (shared/usage.ts). */
 const USAGE_BLOCKED_REASON = { NOT_SCANNED: 'not_scanned', SCAN_UNFINISHED: 'unfinished_scan' } as const satisfies Record<NonNullable<LoadedQueue['blocked']>, string>;
-const SCAN_OUT_OF_DATE_TEXT = 'The library scan is more than a day old. You can review the groups, but to trash photos, check for new photos on the Scan tab first: it re-reads the list of your photos (about 2–3 minutes) and only looks at new ones.';
-const SCAN_OUT_OF_DATE_APPROVE = 'Nothing was moved to the trash: the library scan is more than a day old. Check for new photos on the Scan tab, then try again.';
+const SCAN_OUT_OF_DATE_TEXT = `The library scan is out of date: ${ALBUMS_READ_TOO_LONG_AGO}. You can review the groups, but to trash photos, check for new photos on the Scan tab first: it reads your photos and every album again (a few minutes) and only analyses new photos.`;
+const SCAN_OUT_OF_DATE_APPROVE = 'Nothing was moved to the trash: the library scan is out of date. Check for new photos on the Scan tab, then try again.';
 
 const PROTECTION_WORDS = { FAVOURITE: 'favourite', IN_ALBUM: 'in an album', ARCHIVED: 'archived', KEPT_BY_YOU: 'kept by you' } as const;
 const PROTECTION_PHRASES = { FAVOURITE: 'a favourite', IN_ALBUM: 'in an album', ARCHIVED: 'archived', KEPT_BY_YOU: 'kept by you' } as const;

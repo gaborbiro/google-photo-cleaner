@@ -24,7 +24,8 @@ import dev.photocleaner.repositories.inventory.domain.ScanPhase
  * - Positive evidence protects on its own: favourite flag, favourites listing,
  *   any album entry with the same dedupKey, archived flag, or archive listing.
  * - So does the user's own keep in Photo Cleaner ("Kept by you"), whatever else is known.
- * - Eligibility needs proof of the negative: a complete, fresh inventory and
+ * - Eligibility needs proof of the negative: a complete, fresh inventory (finished, and its albums' contents read
+ *   in full, within the freshness limit) and
  *   explicit `false` flags on the item, and a dedup key of the usual form ([DedupKeys]).
  * - Anything else is UNKNOWN, with every reason recorded.
  * - Who uploaded a photo doesn't matter: one saved from someone else's share is in the
@@ -53,8 +54,13 @@ internal object EligibilityRules {
         val albumIssues = snapshot.albums.mapNotNull { albumIssue(it, unmatchedUnusualByAlbum[it.album.albumKey] ?: 0) }
         val (issues, warnings) = albumIssues.partition { it.kind.blocksTrashing }
         val finishedAt = run.finishedAtMs
-        // A scan that finished "in the future" means the clock moved back: its age is unknown, so it proves nothing.
-        val stale = finishedAt == null || finishedAt > nowMs || nowMs - finishedAt > maxAgeMs
+        // What album a photo is in is only as fresh as the full read that read the albums' contents: a quick refresh
+        // carries unchanged albums over from it, on the strength of Google's modified times.
+        val albumsReadAt = run.fullReadStartedAtMs ?: run.startedAtMs
+        require(albumsReadAt <= run.startedAtMs) { "Run ${run.id}: its albums can't have been read before the read they were carried from" }
+        // A time "in the future" means the clock moved back: its age is unknown, so it proves nothing.
+        fun tooOld(atMs: Long) = atMs > nowMs || nowMs - atMs > maxAgeMs
+        val stale = finishedAt == null || tooOld(finishedAt) || tooOld(albumsReadAt)
         val complete = run.status == RunStatus.COMPLETED &&
             phases.all { it.completed } &&
             issues.isEmpty()
@@ -77,6 +83,7 @@ internal object EligibilityRules {
             runStatusReason = run.statusReason,
             startedAtMs = run.startedAtMs,
             finishedAtMs = finishedAt,
+            albumsReadAtMs = albumsReadAt,
             phases = phases,
             albumsListed = snapshot.albums.size,
             albumsFullyRead = snapshot.albums.size - albumIssues.size,

@@ -94,7 +94,10 @@ export interface ActiveDecision {
   createdAtMs: number;
 }
 
-/** The groups still to review. [decisions] are the active ones, newest first; [kept] the photos kept now (protected). */
+/**
+ * The groups still to review. [decisions] are the active ones, newest first; [kept] the photos kept now (protected).
+ * [maxAgeMs]: the shared rules' freshness limit, stretched only to show an out-of-date scan as it finished (latestScan.ts).
+ */
 export function reviewQueue(
   snapshot: InventorySnapshot | null,
   nowMs: number,
@@ -104,11 +107,12 @@ export function reviewQueue(
   settings: GroupingSettings,
   choices: ProtectionChoices,
   kept: ReadonlyMap<string, unknown>,
+  maxAgeMs: number = defaultMaxAgeMs(),
 ): ReviewQueue {
   const json = reviewQueueJson(
     snapshot === null ? null : JSON.stringify(snapshot),
     nowMs,
-    defaultMaxAgeMs(),
+    maxAgeMs,
     JSON.stringify(photos),
     vectors,
     JSON.stringify(decisions),

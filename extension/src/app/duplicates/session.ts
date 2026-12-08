@@ -2,7 +2,7 @@
 // analysis (fingerprints, quality, photo facts), the decisions and Google Photos' trash.
 
 import { IndexedDbAnalysisStore } from '../ai/analysisStore';
-import { PREFERRED_DETAIL } from '../ai/model';
+import { PREFERRED_DETAIL, SIMILARITY_BREAKS } from '../ai/model';
 import { IndexedDbInventoryStore } from '../scan/inventoryStore';
 import { LatestClassification } from '../scan/latestClassification';
 import { runPageOp } from '../shared/pageOps';
@@ -66,17 +66,20 @@ async function loadQueue({ inventory, analysis, review, preferences }: Duplicate
   // [decided] false: as if nothing were decided, so every group is listed.
   const decisions = !decided ? [] : (await review.activeDecisions(account)).map(({ id, groupId, kind, items, members, createdAtMs }) => ({ id, groupId, kind, items, members, createdAtMs }));
   const choices = await preferences.protection(account);
+  const detail = settings?.detail ?? PREFERRED_DETAIL;
+  // Where the words for "how close to the keeper" change, at the detail the threshold is for.
+  const similarityBreaks = SIMILARITY_BREAKS[detail];
   const queueAt = (atMs: number): ReviewQueue =>
-    reviewQueue(snapshot, atMs, photos, embeddings.map((e) => e.vector), decisions, groupingSettings(settings?.detail ?? PREFERRED_DETAIL), choices);
+    reviewQueue(snapshot, atMs, photos, embeddings.map((e) => e.vector), decisions, groupingSettings(detail), choices);
   const queue = queueAt(nowMs);
-  if (queue.blocked !== 'SCAN_STALE') return { ...queue, blocked: queue.blocked, scanOutOfDate: false };
+  if (queue.blocked !== 'SCAN_STALE') return { ...queue, blocked: queue.blocked, scanOutOfDate: false, similarityBreaks };
   // An old scan proves nothing now, so every photo would be unknown. It is grouped as it was when it
   // finished, and protected photos stay kept; only approving waits for a fresh scan (the trash queue checks again).
   const finishedAtMs = snapshot?.run.finishedAtMs ?? null;
   if (finishedAtMs === null) throw new Error('A finished library scan has no finish time.');
   const asScanned = queueAt(finishedAtMs);
   if (asScanned.blocked === 'SCAN_STALE') throw new Error('A library scan is out of date even when it finished.');
-  return { ...asScanned, blocked: asScanned.blocked, scanOutOfDate: true };
+  return { ...asScanned, blocked: asScanned.blocked, scanOutOfDate: true, similarityBreaks };
 }
 
 export function reviewDeps(account: string, stores: DuplicatesStores = sharedStores(), now: () => number = Date.now, wake: () => void = wakeTrashQueue): ReviewDeps {

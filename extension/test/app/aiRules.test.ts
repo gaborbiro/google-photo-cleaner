@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { decidePace } from '../../src/app/ai/gentle';
-import { chooseDetail, modelKey } from '../../src/app/ai/model';
+import { chooseDetail, DUPLICATE_THRESHOLD, modelKey, SIMILARITY_BREAKS } from '../../src/app/ai/model';
 import { mostSimilar } from '../../src/app/ai/similar';
 import { speedCheckText } from '../../src/app/ai/analysis';
 
@@ -44,6 +44,15 @@ describe('gentle mode', () => {
 
   it('goes at full speed when nobody is using the computer', () => {
     expect(decidePace({ fullSpeed: false, onBattery: false, userActive: false }, 400)).toEqual({ kind: 'go' });
+  });
+});
+
+describe('the words for how close a photo is to its keeper', () => {
+  it.each([140, 70] as const)('at detail %i they start above the threshold, in order', (detail) => {
+    const { veryClose, practicallyIdentical } = SIMILARITY_BREAKS[detail];
+    expect(DUPLICATE_THRESHOLD[detail]).toBeLessThan(veryClose);
+    expect(veryClose).toBeLessThan(practicallyIdentical);
+    expect(practicallyIdentical).toBeLessThan(1);
   });
 });
 

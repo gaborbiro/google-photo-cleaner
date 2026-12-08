@@ -351,6 +351,8 @@ button.settings-tab-button { margin-left: auto; display: inline-flex; align-item
 .tile figcaption { display: flex; flex-direction: column; gap: 6px; margin-top: var(--space-3); }
 .tile figcaption > strong { color: var(--tone); line-height: 24px; }
 .tile .reasons > span + span::before { content: ' · '; color: var(--pc-muted); }
+/* How close to the keeper: the words, then the exact number small and grey (on the tile and in the large view). */
+.similarity-percent { color: var(--pc-muted); font-family: var(--font-data); font-variant-numeric: tabular-nums; font-size: 13px; white-space: nowrap; }
 .tile figcaption a { width: fit-content; }
 /* Shown on hover: the photo large. Bottom right, clear of the NEW badge. */
 .expand {

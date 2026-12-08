@@ -79,8 +79,10 @@ class DuplicateGrouperTest {
     fun the_reasons_give_numbers_as_the_desktop_printed_them() {
         val group = groups(listOf(Spec("big", 1_000, 0.0, sharpness = 300.0), Spec("small", 2_000, 10.0, width = 2000, height = 1500))).groups.single()
         val reasons = group.members.single { it.role == MemberRole.PROPOSED }.reasons
-        assertEquals("98.5% similar to the keeper", reasons[0]) // cos 10° = 0.98481
-        assertTrue(reasons.contains("Lower resolution (3.0 MP vs 12.0 MP)"))
+        assertTrue(reasons.contains("Lower resolution (3.0 MP vs 12.0 MP)"), reasons.toString())
+        // How similar it is (98.5%, cos 10°) is shown once by the review, in words; the reasons don't repeat it.
+        assertEquals(0.985, group.members.single { it.role == MemberRole.PROPOSED }.similarity, 0.0005)
+        assertTrue(reasons.none { "similar" in it }, reasons.toString())
     }
 
     @Test

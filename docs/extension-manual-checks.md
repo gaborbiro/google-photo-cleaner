@@ -134,7 +134,10 @@ From here on, approving moves photos to Google Photos' trash: use photos you don
 ## 4. Duplicates
 
 1. The first group shows with its first photo focused, without pressing anything. Previews load;
-   a missing preview says why underneath.
+   a missing preview says why underneath. Every photo but the keeper says once how close it is to the
+   keeper, in words (**Practically identical**, **Very close** or **Similar, check it**), with the exact
+   "% similar" after them, small and grey; its reasons don't repeat it. The line above the group says
+   where each word starts.
 2. Arrows move the focus. Holding an arrow, after a short wait, slides along the row or column and
    stops at the end without bouncing. Tapping an arrow at an edge bounces the photo once. Down on
    the bottom row stays in its column. **Shift+Arrow** extends or shrinks the outlined range.
@@ -150,7 +153,9 @@ From here on, approving moves photos to Google Photos' trash: use photos you don
 5. In a long group scrolled down, the next long group brings its top row into view without opening
    the folded toolbars.
 6. Switch to Scan and back: the groups are still there, not rebuilt.
-7. **Enter** opens the large viewer; arrows go through the group; **Esc** closes it.
+7. **Enter** opens the large viewer; arrows go through the group; **Esc** closes it. Beside a photo
+   other than the keeper it says how close it is to the keeper ("Very close to the keeper") and,
+   small and grey, the exact "% similar"; nothing for the keeper.
 8. In the viewer, **R** (or **Rotate right**) turns the photo a quarter clockwise and **Rotate left**
    turns it back, with a note that it is for viewing only. A photo turned on its side fits the
    screen without being cut off. Step to another photo and back: it is still turned. Open the photo

@@ -2,8 +2,8 @@
 
 Status: code implemented 2026-10-26 in 0.4.49; since 0.4.73 the question waits until the first
 scan has finished, and events are kept on the computer until the answer. Live collection verified
-and the privacy policy published (2026-10-30). Still to do: check that events kept before the
-answer land at their own times, and update the store's data-use disclosure. Once a release has sent
+and the privacy policy published (2026-10-30). Kept events are sent with the time each happened,
+tested 2026-12-08 (see Consent and privacy). Once a release has sent
 `categories_ready` (GA lists an event only after receiving it), add it, with `state` = usable, as a third
 OR to the "Something to clean" step of the "New install to cleaned photos" funnel. Ordinary builds send
 nothing. See [setup and release checks](usage-events-setup.md).
@@ -137,8 +137,18 @@ most 200, none older than 72 hours, as far back as Google Analytics accepts date
 15-second engagement ticks are not kept). Allow sends them, each dated when it happened
 (`timestamp_micros`) and in its own session, in batches of 25; No thanks drops them; erasing removes
 them. `setup_state` is `new` when the first kept event came before every scan started. Nothing
-leaves the computer and no analytics ID exists before yes. Still to verify in GA's DebugView: that
-the dated events land at their own times.
+leaves the computer and no analytics ID exists before yes.
+
+Event times (decided 2026-12-08): a kept event is sent with the time it actually happened, never the
+time of the answer. Each event carries its own `timestamp_micros` parameter, and the request's
+`timestamp_micros` is its first event's; GA uses an event's own time first, then the request's,
+then the time it arrives. Events sent after the answer carry no time and are dated on arrival. GA's
+Measurement Protocol accepts times at most 72 hours back, and by default moves an older event to
+"72 hours ago" rather than refusing it. That would be a wrong time, so an event 72 hours old or
+older (`KEEP_MS` in `usageSender.ts`) is dropped: while keeping, and again at the answer, for events
+that aged past the limit while the question waited. A yes can therefore send fewer events than were
+kept; nothing is sent at a made-up time. `test/app/usage.test.ts` checks both answers; manual checks
+section 10.2 checks that GA's DebugView shows the events at their own times.
 
 The popup, panel and review Scan tab ask once a scan has finished; the review tab's Settings offers
 the choice at any time, even without a connected Google account. The popup must still let people
@@ -203,6 +213,9 @@ made with another bundled key proves an event came from a genuine installation.
 - Analytics never blocks or throws into scanning, decisions, trash/restore or erase. Use short,
   bounded attempts and no persistent delivery queue initially. No indefinite retry or exact-once
   promise. Local milestone deduplication prevents normal restart inflation; some events will be lost.
+  Every loss is logged with `console.warn` and a fixed text (never the event, nor the request's
+  address, which holds the submission secret); a choice a page can't read turns reporting off there
+  and is said once, not on every event. Switching off or erasing aborts sends quietly.
 - Production credentials come from a git-ignored config supplied by the owner: never commit them,
   while explicitly acknowledging they are public in the shipped bundle. Dev/tests default to no-op
   or a separate test property. Packaging checks the intended environment. Preserve AI model downloads;

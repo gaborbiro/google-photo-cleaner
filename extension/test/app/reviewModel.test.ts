@@ -9,6 +9,7 @@ import type { DecisionKind, DuplicateGroup, GroupMember } from '../../src/app/du
 import { memorySizeMemory } from '../../src/app/shared/photoSize';
 import { ROTATED_TEXT } from '../../src/app/shared/viewRotation';
 import { SourceError } from '../../src/app/scan/source';
+import * as usage from '../../src/app/shared/usageClient';
 
 function member(key: string, role: GroupMember['role'], opts: Partial<GroupMember> = {}): GroupMember {
   return {
@@ -88,6 +89,19 @@ async function opened(fakes = new Fakes()) {
 }
 
 describe('the Duplicates review', () => {
+  it('groups that cannot be built are said, and counted as a failure in the usage statistics', async () => {
+    const events: unknown[] = [];
+    vi.spyOn(usage, 'emitUsage').mockImplementation((event) => void events.push(event));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const fakes = new Fakes();
+    vi.spyOn(fakes, 'loadQueue').mockRejectedValue(new Error('database blocked'));
+    try {
+      const { view } = await opened(fakes);
+      expect(view().problemText).toBe('The duplicate groups could not be built. Reload this tab to try again.');
+      expect(events).toContainEqual({ name: 'feature_failed', params: { feature: 'duplicates', reason: 'unknown' } });
+    } finally { vi.restoreAllMocks(); }
+  });
+
   it('shows the first group with the proposals selected for the trash', async () => {
     const { view } = await opened();
     expect(view()).toMatchObject({

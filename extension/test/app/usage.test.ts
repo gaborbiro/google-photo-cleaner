@@ -3,7 +3,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { anyScanFinished, checkedUsage, durationBucket, setupStateOf, usageView } from '../../src/app/shared/usage';
 import { IndexedDbUsageStore } from '../../src/app/shared/usageStore';
-import { KEEP_MS, MAX_KEPT, UsageSender } from '../../src/app/shared/usageSender';
+import { KEEP_MS, MAX_KEPT, MAX_SENDS_PER_MINUTE, SEND_TIMEOUT_MS, UsageSender } from '../../src/app/shared/usageSender';
 import { eraseAllData } from '../../src/app/shared/erase';
 import type { Job } from '../../src/app/shared/job';
 
@@ -113,16 +113,69 @@ describe('optional usage collection', () => {
     expect(env.fetcher).not.toHaveBeenCalled();
   });
 
-  it('drops failures without retry or logs, and preserves producer order', async () => {
+  it('drops failures without retry or errors, warns with a fixed text only, and preserves producer order', async () => {
     const env = environment();
     const error = vi.spyOn(console, 'error');
-    env.fetcher.mockRejectedValue(new Error('private network diagnostic'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    env.fetcher.mockRejectedValue(new Error('private network diagnostic https://www.google-analytics.com/mp/collect?api_secret=test_secret_only'));
     const state = await env.sender.consent('yes');
     await Promise.all(['scan_started', 'scan_finished'].map((name) => env.sender.record({
       event: { name, params: name === 'scan_finished' ? { duration_bucket: '1m_5m' } : {} }, epoch: state.epoch, atMs: env.now(),
     })));
     expect(env.fetcher.mock.calls.map(([, init]) => JSON.parse(init.body).events[0].name)).toEqual(['scan_started', 'scan_finished']);
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(2)); // one per lost request, no retry
+    expect(env.fetcher).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledWith('Photo Cleaner: usage events not sent, the request failed; dropped', 'Error');
+    // Neither the secret in the request's address, nor the error's message, nor what was being sent.
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/secret|private|scan_/);
     expect(error).not.toHaveBeenCalled();
+  });
+
+  it('a request that could not even be made is warned about, and the sender carries on', async () => {
+    const env = environment();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    env.fetcher.mockImplementationOnce(() => { throw new TypeError('Illegal invocation'); });
+    await env.sender.consent('yes');
+    await env.send();
+    expect(warn).toHaveBeenCalledExactlyOnceWith('Photo Cleaner: usage events not sent, the request could not be made; dropped', 'TypeError');
+    await env.send();
+    expect(env.fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('a request Google Analytics does not answer is given up after SEND_TIMEOUT_MS and said; switching off aborts quietly', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const env = environment();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      env.fetcher.mockImplementation((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
+        init.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+      }));
+      await env.sender.consent('yes');
+      await env.send();
+      const signal = env.fetcher.mock.calls[0][1].signal as AbortSignal;
+      await vi.advanceTimersByTimeAsync(SEND_TIMEOUT_MS - 1);
+      expect(signal.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(signal.aborted).toBe(true);
+      expect(warn).toHaveBeenCalledExactlyOnceWith('Photo Cleaner: usage events not sent, Google Analytics did not answer in time; dropped', 'AbortError');
+      // Switching off aborts the request in flight on purpose: nothing went wrong, nothing is said.
+      await env.send();
+      await env.sender.consent('no');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(warn).toHaveBeenCalledOnce();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('an event that cannot be saved is lost with a warning, never thrown into the product', async () => {
+    const env = environment();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const state = await env.sender.consent('yes');
+    vi.spyOn(env.store, 'change').mockRejectedValueOnce(new Error('QuotaExceededError'));
+    await expect(env.sender.record({ event, epoch: state.epoch, atMs: env.now() })).resolves.toBeUndefined();
+    expect(warn).toHaveBeenCalledExactlyOnceWith('Photo Cleaner: a usage event could not be saved or sent', expect.any(Error));
+    expect(env.fetcher).not.toHaveBeenCalled();
+    await env.send(); // the next one goes through
+    expect(env.fetcher).toHaveBeenCalledOnce();
   });
 
   it('before an answer keeps events on this computer, sending nothing; a yes sends them dated when they happened', async () => {
@@ -179,6 +232,48 @@ describe('optional usage collection', () => {
     expect(JSON.parse(fresh.fetcher.mock.calls[0][1].body).events).toHaveLength(25);
   });
 
+  it('a yes sends each kept event at its own time, never the time of sending; one older than Google accepts is dropped then, not moved', async () => {
+    const env = environment();
+    const first = env.now();
+    await env.send(); // will be too old by the answer
+    env.tick(60 * 60_000);
+    const second = env.now();
+    await env.sender.record({ event: { name: 'scan_finished', params: { duration_bucket: '1m_5m' } }, epoch: '', atMs: second });
+    // The answer comes later, with nothing recorded meanwhile: the first event is now exactly as old as
+    // Google accepts, which it would move to "72 hours ago" (a wrong time), so it isn't sent at all.
+    env.tick(KEEP_MS - 60 * 60_000);
+    const answeredAt = env.now();
+    expect(answeredAt - first).toBe(KEEP_MS);
+    await env.sender.consent('yes');
+    expect(env.fetcher).toHaveBeenCalledOnce();
+    const body = JSON.parse(env.fetcher.mock.calls[0][1].body);
+    expect(body.events.map((e: { name: string }) => e.name)).toEqual(['scan_finished']);
+    expect(body.events[0].params.timestamp_micros).toBe(second * 1000); // when it happened...
+    expect(body.timestamp_micros).toBe(second * 1000);
+    expect(JSON.stringify(body)).not.toContain(String(answeredAt * 1000)); // ...not when it was sent
+    expect((await env.store.get()).kept).toEqual([]);
+    // Events after the answer go at once and carry no time of their own: Google dates them on arrival.
+    await env.send();
+    const live = JSON.parse(env.fetcher.mock.calls[1][1].body);
+    expect(live.timestamp_micros).toBeUndefined();
+    expect(live.events[0].params.timestamp_micros).toBeUndefined();
+  });
+
+  it('a no drops every kept event, unsent, and a later yes doesn\'t bring them back', async () => {
+    const env = environment();
+    await env.send();
+    env.tick(60_000);
+    await env.sender.record({ event: { name: 'scan_finished', params: { duration_bucket: '1m_5m' } }, epoch: '', atMs: env.now() });
+    expect((await env.store.get()).kept).toHaveLength(2);
+    await env.sender.consent('no');
+    expect((await env.store.get()).kept).toEqual([]);
+    expect(env.fetcher).not.toHaveBeenCalled();
+    const state = await env.sender.consent('yes');
+    expect(env.fetcher).not.toHaveBeenCalled();
+    await env.sender.record({ event, epoch: state.epoch, atMs: env.now() });
+    expect(JSON.parse(env.fetcher.mock.calls[0][1].body).events).toHaveLength(1); // only the new one
+  });
+
   it('builds without reporting keep nothing; erasing removes the kept events', async () => {
     const off = environment(false);
     await off.send();
@@ -193,11 +288,11 @@ describe('optional usage collection', () => {
   it('caps local floods without treating the cap as authentication', async () => {
     const env = environment();
     await env.sender.consent('yes');
-    for (let i = 0; i < 125; i++) await env.send();
-    expect(env.fetcher).toHaveBeenCalledTimes(120);
+    for (let i = 0; i < MAX_SENDS_PER_MINUTE + 5; i++) await env.send();
+    expect(env.fetcher).toHaveBeenCalledTimes(MAX_SENDS_PER_MINUTE);
     env.tick(60_000);
     await env.send();
-    expect(env.fetcher).toHaveBeenCalledTimes(121);
+    expect(env.fetcher).toHaveBeenCalledTimes(MAX_SENDS_PER_MINUTE + 1);
   });
 });
 

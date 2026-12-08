@@ -46,6 +46,45 @@ it('a stopped or restarting worker cannot turn a producer error into an applicat
   const { UsageSender } = await import('../../src/app/shared/usageSender');
   await new UsageSender(new IndexedDbUsageStore(indexedDB), null).consent('yes');
   await client.refreshUsageConsent();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   send.mockImplementation(() => { throw new Error('worker stopped'); });
   expect(() => client.emitUsage({ name: 'scan_started', params: {} })).not.toThrow();
+  send.mockRejectedValue(new Error('Could not establish connection'));
+  client.emitUsage({ name: 'scan_started', params: {} });
+  await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(2));
+  // Logged, with a fixed text: never the event.
+  for (const [text] of warn.mock.calls) expect(text).toBe('Photo Cleaner: a usage event could not reach the background page');
+  expect(JSON.stringify(warn.mock.calls)).not.toContain('scan_started');
+  warn.mockRestore();
+});
+
+it('the worker\'s own hand-off that throws is logged, not thrown into the product', async () => {
+  const client = await import('../../src/app/shared/usageClient');
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  client.bindUsageEmitter(() => { throw new Error('launches failed'); });
+  expect(() => client.emitUsage({ name: 'scan_started', params: {} })).not.toThrow();
+  expect(warn).toHaveBeenCalledExactlyOnceWith('Photo Cleaner: a usage event could not be handed to the sender', expect.any(Error));
+  warn.mockRestore();
+});
+
+it('a usage choice that cannot be read turns reporting off on the page, said once rather than on every event', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const { IndexedDbUsageStore } = await import('../../src/app/shared/usageStore');
+  const read = vi.spyOn(IndexedDbUsageStore.prototype, 'get').mockRejectedValue(new Error('database blocked'));
+  const client = await import('../../src/app/shared/usageClient');
+  await client.refreshUsageConsent();
+  await client.refreshUsageConsent();
+  for (let i = 0; i < 3; i++) client.emitUsage({ name: 'scan_started', params: {} });
+  expect(send).not.toHaveBeenCalled(); // off: nothing is passed on, not even to be kept
+  expect(warn).toHaveBeenCalledExactlyOnceWith(
+    'Photo Cleaner: could not read the usage choice; no usage events from this page until it can be read', expect.any(Error));
+  // Once it can be read again, reporting is back, and a later failure is said again.
+  read.mockRestore();
+  await client.refreshUsageConsent();
+  client.emitUsage({ name: 'scan_started', params: {} });
+  expect(send).toHaveBeenCalledOnce();
+  vi.spyOn(IndexedDbUsageStore.prototype, 'get').mockRejectedValue(new Error('database blocked'));
+  await client.refreshUsageConsent();
+  expect(warn).toHaveBeenCalledTimes(2);
+  warn.mockRestore();
 });

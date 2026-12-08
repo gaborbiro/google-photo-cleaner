@@ -8,9 +8,29 @@ import { IndexedDbUsageStore, type KeptUsage, type UsageState } from './usageSto
 export interface UsageEnvelope { event: unknown; epoch: string; atMs: number; receipt?: string; engagementMs?: number }
 const SESSION_MS = 30 * 60_000;
 const MAX_RECEIPTS = 1024;
+/** Longest receipt (a milestone's local key) accepted; longer ones are malformed. */
+const MAX_RECEIPT_LENGTH = 240;
+/** Longest engagement one tick can report: pages tick every 15 seconds, so more is a malformed message. */
+const MAX_ENGAGEMENT_MS = 60_000;
+/** Events waiting for their turn to be saved; beyond this a flood is dropped, not queued. */
+const MAX_WAITING = 256;
+/** Requests sent per minute at most, so a bug that floods events can't flood Google Analytics. */
+export const MAX_SENDS_PER_MINUTE = 120;
+/** Requests in flight at once at most; more are dropped rather than queued. */
+const MAX_REQUESTS_AT_ONCE = 8;
+/** A request still unanswered after this is given up (aborted), never retried. */
+export const SEND_TIMEOUT_MS = 5000;
+/** An event's own time may be this far behind the sender's clock: a page's message took a while to arrive. */
+const MAX_EVENT_DELAY_MS = 60_000;
+/** ... and this far ahead of it: the page's and the worker's clocks are the same clock, read a moment apart. */
+const MAX_EVENT_AHEAD_MS = 1000;
 /** Enough for a first launch and scan; later events wait for the answer. */
 export const MAX_KEPT = 200;
-/** Google Analytics accepts events dated at most 72 hours back. */
+/**
+ * Google Analytics accepts events dated at most 72 hours back, and moves older ones to "72 hours ago"
+ * (the Measurement Protocol's default validation): a wrong time. So kept events this old are dropped,
+ * both while keeping and when a yes sends them (docs/usage-events.md, Consent and privacy).
+ */
 export const KEEP_MS = 72 * 60 * 60_000;
 /** Google Analytics takes at most 25 events in one request. */
 const BATCH = 25;
@@ -90,18 +110,18 @@ export class UsageSender {
     if (!input || typeof input !== 'object') return;
     const event = checkedUsage(input.event);
     if (!this.config || !event || typeof input.epoch !== 'string' || !Number.isFinite(input.atMs) ||
-      (input.engagementMs !== undefined && (!Number.isFinite(input.engagementMs) || input.engagementMs < 1 || input.engagementMs > 60_000)) ||
-      (input.receipt !== undefined && (typeof input.receipt !== 'string' || input.receipt.length > 240))) return;
+      (input.engagementMs !== undefined && (!Number.isFinite(input.engagementMs) || input.engagementMs < 1 || input.engagementMs > MAX_ENGAGEMENT_MS)) ||
+      (input.receipt !== undefined && (typeof input.receipt !== 'string' || input.receipt.length > MAX_RECEIPT_LENGTH))) return;
     const generation = this.generation;
-    if (this.waiting >= 256) return;
+    if (this.waiting >= MAX_WAITING) return;
     this.waiting++;
     await this.serial(async () => {
       if (generation !== this.generation || this.suspended) return;
       const now = this.now();
-      if (input.atMs > now + 1000 || input.atMs < now - 60_000) return;
+      if (input.atMs > now + MAX_EVENT_AHEAD_MS || input.atMs < now - MAX_EVENT_DELAY_MS) return;
       const minute = Math.floor(now / 60_000);
       if (minute !== this.minute) { this.minute = minute; this.sent = 0; }
-      const network = this.sent < 120 && this.active.size < 8;
+      const network = this.sent < MAX_SENDS_PER_MINUTE && this.active.size < MAX_REQUESTS_AT_ONCE;
       let send = false;
       const state = await this.store.change((state) => {
         if (state.epoch !== input.epoch || (input.receipt && state.receipts.includes(input.receipt))) return state;
@@ -120,13 +140,17 @@ export class UsageSender {
       if (!send || generation !== this.generation) return;
       this.sent++;
       this.post(state, [{ event, sessionId: state.sessionId, engagementMs: input.engagementMs }]);
-    }).catch(() => {}).finally(() => { this.waiting--; });
+    }).catch((error: unknown) => {
+      // Usage never interrupts the product: the event is lost, and the console says so.
+      console.warn('Photo Cleaner: a usage event could not be saved or sent', error);
+    }).finally(() => { this.waiting--; });
   }
   /** One bounded request; kept events carry the time they happened ([Outgoing.atMs]). */
   private post(state: UsageState, items: Outgoing[]): void {
     const controller = new AbortController();
     this.active.add(controller);
-    const timer = setTimeout(() => controller.abort(), 5000);
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, SEND_TIMEOUT_MS);
     const url = new URL('https://www.google-analytics.com/mp/collect');
     url.searchParams.set('measurement_id', this.config!.measurementId);
     url.searchParams.set('api_secret', this.config!.apiSecret);
@@ -148,7 +172,23 @@ export class UsageSender {
               ...(event.name === 'surface_engagement' && engagementMs ? { engagement_time_msec: Math.round(engagementMs) } : {}),
               ...(this.config!.debug ? { debug_mode: 1 } : {}) },
           })) }),
-      }).catch(() => {}).finally(() => { clearTimeout(timer); this.active.delete(controller); });
-    } catch { clearTimeout(timer); this.active.delete(controller); }
+      }).catch((error: unknown) => {
+        // Switching off or erasing aborts on purpose (stop()): nothing went wrong then.
+        if (controller.signal.aborted && !timedOut) return;
+        warnNotSent(timedOut ? 'Google Analytics did not answer in time' : 'the request failed', error);
+      }).finally(() => { clearTimeout(timer); this.active.delete(controller); });
+    } catch (error) {
+      warnNotSent('the request could not be made', error);
+      clearTimeout(timer);
+      this.active.delete(controller);
+    }
   }
+}
+
+/**
+ * A lost request: never retried, said in the console. Only the error's kind, not its message: the
+ * request's address carries the submission secret, and the body what was being sent.
+ */
+function warnNotSent(why: string, error: unknown): void {
+  console.warn(`Photo Cleaner: usage events not sent, ${why}; dropped`, error instanceof Error ? error.name : typeof error);
 }

@@ -336,6 +336,7 @@ export class DuplicatesReview {
       queue = await this.deps.loadQueue();
     } catch (error) {
       console.error('Photo Cleaner: could not build the duplicate groups', error);
+      emitUsage({ name: 'feature_failed', params: { feature: 'duplicates', reason: 'unknown' } });
       this.problem = 'The duplicate groups could not be built. Reload this tab to try again.';
       return;
     }

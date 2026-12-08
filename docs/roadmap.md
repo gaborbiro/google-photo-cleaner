@@ -213,7 +213,9 @@ Before each release: go through [extension-manual-checks.md](extension-manual-ch
       the first scan, events kept on the computer until the answer, fixed milestones and failure
       categories only. Live collection verified 2026-10-30. See
       [usage-events.md](usage-events.md) and [usage-events-setup.md](usage-events-setup.md).
-  - [ ] Check that events kept before the answer land at their own times
+  - [x] Check that events kept before the answer land at their own times (2026-12-08: each sent
+        with the time it happened; ones past GA's 72-hour limit dropped, not moved; see
+        [usage-events.md](usage-events.md), Consent and privacy)
   - [x] Update the store's data-use disclosure and listing with the analytics release
         ([chrome-web-store.md](chrome-web-store.md), Privacy practices; 2026-11-13, with 0.5.12)
   - Failures already send a fixed category (Google changed something, rate limit, AI model,

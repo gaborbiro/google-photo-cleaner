@@ -15,7 +15,7 @@ import { confirmLook, type ConfirmBarView } from '../shared/confirm';
 import { markedText, markOrUnmark, toggleMark } from '../shared/marking';
 import type { ProtectionChoices } from '../shared/preferences';
 import { ACTION_FAILED, KEPT_NOTE, LAST_COPY_NOTE, STOP_KEEPING } from '../duplicates/reviewModel';
-import { SCAN_OUT_OF_DATE_SWEEP, TILE_SIZES, type SearchBlocked } from '../search/searchModel';
+import { TILE_SIZES, type SearchBlocked } from '../search/searchModel';
 import type { NewChoice } from './choices';
 import type { KeptBy } from '../shared/kept';
 import { HARD_TO_SAY, type Place } from './places';
@@ -1378,10 +1378,7 @@ export class CategoriesModel {
     const page = this.page;
     if (!page) return;
     if (this.keysToTrash(page).length === 0) return this.sayAndPublish('Mark photos for the trash first: select them and press Space.', 'caution');
-    if (this.library?.scanOutOfDate) {
-      emitUsage({ name: 'feature_blocked', params: { feature: 'categories', reason: 'stale_scan' } });
-      return this.sayAndPublish(SCAN_OUT_OF_DATE_SWEEP, 'caution');
-    }
+    // On a scan out of date they are queued all the same; the trash queue checks for new photos before sending.
     if (page.confirming?.kind === 'trash') return this.sayAndPublish('Press Enter to trash them, or Esc to cancel.', 'caution');
     page.confirming = this.confirmView(page, 'trash');
     this.viewer = null;

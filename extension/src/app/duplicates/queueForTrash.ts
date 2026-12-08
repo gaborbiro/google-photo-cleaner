@@ -3,7 +3,6 @@
 // choices and the photos kept now (a kept photo is protected). The trash queue (trash.ts) checks each batch once more
 // before sending it.
 
-import { SCAN_OUT_OF_DATE_SWEEP } from '../search/searchModel';
 import { loadLatestScan, type LatestScanStores } from './latestScan';
 
 export interface QueuedForTrash {
@@ -23,7 +22,8 @@ export const NOTHING_SELECTED = 'Nothing is selected for the trash.';
  * `category:<id>:<time>`; never 24 hex characters, a duplicate group's), and wakes the queue. A photo is
  * still trashable when the latest scan has it as a photo the shared rules call ELIGIBLE with the current
  * protection choices and the photos kept now, and no other approval has it. Nothing is queued while the scan is unusable
- * (refused with [unusableScanText]) or out of date: its albums read in full more than a day ago (latestScan.ts).
+ * (refused with [unusableScanText]). Out of date (its albums read in full more than a day ago, latestScan.ts), the
+ * photos are queued as that scan had them, and the trash queue checks for new photos before it sends any (trash.ts).
  */
 export async function queueForTrash(
   stores: LatestScanStores,
@@ -37,7 +37,8 @@ export async function queueForTrash(
   if (mediaKeys.length === 0) throw new Error(NOTHING_SELECTED);
   const latest = await loadLatestScan(stores, account, nowMs);
   if (latest.blocked) throw new Error(unusableScanText);
-  if (latest.scanOutOfDate) throw new Error(SCAN_OUT_OF_DATE_SWEEP);
+  // On a scan out of date, [latest.classification] is the scan as it was when it finished: the photos it then called
+  // trashable are queued, and the trash queue checks for new photos and sends only those a fresh scan still calls so.
   const trashable = new Map(
     latest.classification.items
       .filter((i) => i.mediaType === 'PHOTO' && i.eligibility === 'ELIGIBLE' && !latest.approved.has(i.mediaKey))

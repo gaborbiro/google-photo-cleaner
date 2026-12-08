@@ -8,7 +8,6 @@ import { describe, expect, it } from 'vitest';
 import { loadLatestScan } from '../../src/app/duplicates/latestScan';
 import { NOTHING_SELECTED, queueForTrash } from '../../src/app/duplicates/queueForTrash';
 import { searchStores } from '../../src/app/search/session';
-import { SCAN_OUT_OF_DATE_SWEEP } from '../../src/app/search/searchModel';
 import { ALL_PROTECTED } from '../../src/app/shared/preferences';
 import { fakeDedupKey, fakeItem, FakePhotos, NOW, scan } from './fakes';
 
@@ -116,11 +115,12 @@ describe('queueing a selection for the trash', () => {
     expect(await decisions()).toEqual([]);
   });
 
-  it('refuses a scan more than a day old, recording nothing', async () => {
+  // Changed on 2026-12-08 at the owner's wish: it used to refuse. The trash queue now checks for new photos first.
+  it('queues on a scan more than a day old, as that scan had it, leaving out protected photos, and wakes the queue', async () => {
     const { queue, decisions, woken } = await library();
-    await expect(queue(['lib-3'], DAY_LATER)).rejects.toThrow(SCAN_OUT_OF_DATE_SWEEP);
-    expect(await decisions()).toEqual([]);
-    expect(woken()).toBe(0);
+    expect(await queue(['lib-0', 'lib-3'], DAY_LATER)).toMatchObject({ queued: ['lib-3'], leftOut: ['lib-0'] });
+    expect(await decisions()).toMatchObject([{ kind: 'APPROVED', items: [{ mediaKey: 'lib-3' }] }]);
+    expect(woken()).toBe(1);
   });
 });
 

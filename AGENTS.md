@@ -74,8 +74,11 @@ only requests that change the user's Google Photos are trash and restore, in
 tests in `extension/test/ops.test.ts` enforce this). Do not add any other (album edits, favourites…)
 unless the user explicitly asked for that change. Every write goes through the trash queue; every new
 write path needs tests for refusing protected photos.
-- Search's sweep and the trash queue check every photo again against a fresh scan and the current
-  protection choices just before acting. `extension/test/app/sessions.test.ts` tests this through the
+- Search's sweep checks every photo again against the latest scan and the current protection choices
+  just before queueing it; the trash queue checks it again against a fresh, complete scan just before
+  sending. On a scan out of date (its albums read in full more than a day ago) the tabs still queue,
+  as that scan had the photos, and the queue starts "Check for new photos" itself and sends nothing
+  until it is done (duplicates/trash.ts). `extension/test/app/sessions.test.ts` tests this through the
   real wiring (`duplicates/session.ts`, `search/session.ts`, `categories/session.ts`); a change to that wiring needs tests there.
 
 **Google's undocumented requests.** Photo Cleaner talks to Google Photos the way Google's own page

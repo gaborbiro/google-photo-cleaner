@@ -106,6 +106,10 @@ Scan button runs both in order.
   read still checks what a quick refresh would have missed (Copy diagnostics, "Quick refresh check").
   Rejected: going back to full reads after a missed album, reported through usage statistics; only
   shortening the week.
+  Trashing on an out-of-date scan (the owner's wish, 2026-12-08): Duplicates, Search and Clutter
+  queue the photos instead of refusing, and the background trash queue starts Check for new photos
+  itself; a banner above the tabs says how many photos wait and to keep Google Photos open. Nothing
+  is sent until the fresh scan is done, and only what it still calls trashable.
 
 ## Now: use it
 

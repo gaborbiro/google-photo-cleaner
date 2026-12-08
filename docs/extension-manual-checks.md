@@ -93,8 +93,11 @@ and copy the console (right-click the page → Inspect → Console).
    Resume, and step 1's warning says the analysis carries on afterwards, with the same button
    beside it. Press it: step 1 reads the list
    again, then step 2 carries on without redoing photos already analysed.
-   With the photo list more than a day old, Duplicates still shows its groups with a banner: **F**
-   and **S** work, **D** refuses until **Check for new photos** has run.
+   With the photo list more than a day old, Duplicates still shows its groups with a notice that
+   photos you trash wait for a check for new photos. **F**, **S** and **D** work; after **D** the
+   Scan tab shows a check running that nobody pressed, the banner above the tabs says
+   "Checking for new photos before moving N photos to the trash. Keep Google Photos open…", and the
+   photos reach Google Photos' trash only once the check is done (then the banner goes).
    Within a day of the last full read, **Check for new photos** is a quick refresh: it reads album
    contents again only for albums that changed. Add a photo to one album, and in another swap a photo
    for a different one (the count stays the same), then press it: Copy diagnostics shows
@@ -104,8 +107,8 @@ and copy the console (right-click the page → Inspect → Console).
    Trashing rests on the full read, not the quick refresh: do a full read, a quick refresh a few
    hours later, then set the clock to a day after the full read. The Scan tab says "Scan out of
    date" ("your albums were last read in full more than a day ago"), although it was checked that
-   day; Duplicates, Search and Clutter refuse to trash, and the trash queue waits, until **Check for
-   new photos** (a full read now) has run.
+   day; Duplicates, Search and Clutter queue what you trash, and the trash queue starts **Check for
+   new photos** (a full read now) itself and sends nothing until it has run.
    With a few new photos taken since the last check, the analysis after it uses the scan's photo list:
    in Copy diagnostics its run says "reading the library 0 s" and takes seconds, not the half minute
    a second read of the library took. The scan's preview links expire: pause the analysis of a large
@@ -191,7 +194,7 @@ From here on, approving moves photos to Google Photos' trash: use photos you don
    and again clears. Only selected photos have the thin outline. **Space** marks them for the trash
    (a red frame with **Trash** on it; **D · Trash marked (3)** counts them), and again unmarks them; a
    click elsewhere keeps the marks. **D** asks about the marked ones only. With the library scan more than a day old, searching still works
-   but **D** refuses; after **Check for new photos** it works again.
+   and **D** queues the photos; they wait for the check for new photos the queue starts (the banner says so).
 3. **D** asks to confirm; **Enter** moves them to the trash queue, **Esc** cancels.
    **Z** undoes it.
 4. From Duplicates, **Search more like these** opens Search with that group as examples.

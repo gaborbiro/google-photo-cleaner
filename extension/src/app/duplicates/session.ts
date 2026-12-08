@@ -143,13 +143,16 @@ function latestClassification(stores: DuplicatesStores): LatestClassification {
   return latest;
 }
 
-export function trashQueueDeps(account: string, stores: DuplicatesStores = sharedStores(), now: () => number = Date.now): TrashQueueDeps {
-  return { account, review: stores.review, trash: stores.trash, classify: () => latestClassification(stores).get(account, now()), now };
+export function trashQueueDeps(account: string, stores: DuplicatesStores = sharedStores(), now: () => number = Date.now, checkForNewPhotos?: () => Promise<void>): TrashQueueDeps {
+  return { account, review: stores.review, trash: stores.trash, classify: () => latestClassification(stores).get(account, now()), now, checkForNewPhotos };
 }
 
-/** One pass of [account]'s trash queue. */
-export function trashQueuePass(account: string, stores: DuplicatesStores = sharedStores(), now: () => number = Date.now): Promise<TrashQueueStatus> {
-  return processTrashQueue(trashQueueDeps(account, stores, now));
+/**
+ * One pass of [account]'s trash queue. [checkForNewPhotos] starts a check when queued photos wait on a scan out of
+ * date (the background page passes it; see [TrashQueueDeps.checkForNewPhotos]).
+ */
+export function trashQueuePass(account: string, stores: DuplicatesStores = sharedStores(), now: () => number = Date.now, checkForNewPhotos?: () => Promise<void>): Promise<TrashQueueStatus> {
+  return processTrashQueue(trashQueueDeps(account, stores, now, checkForNewPhotos));
 }
 
 /** The queue's saved counts and any scan reason it is waiting, without running it. */

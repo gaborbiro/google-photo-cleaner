@@ -37,7 +37,7 @@ export type LatestScan =
     snapshot: InventorySnapshot;
     /**
      * Its albums were read in full more than a day ago (the shared rules' coverage.isStale): proves nothing now.
-     * Shown as it was when it finished ([asFinished]); nothing is queued from it.
+     * Shown as it was when it finished ([asFinished]); photos queued from it wait for a check for new photos (trash.ts).
      */
     scanOutOfDate: boolean;
     /** When [classification] is of: now, or the scan's finish time when it is out of date. */
@@ -52,7 +52,7 @@ export type LatestScan =
 /**
  * How a scan that is out of date is classified to be shown as it was when it finished: at its finish, with the age
  * limit stretched, if need be, to the age its album contents had then (a read paused and resumed after more than a
- * day, whose albums were read at its start). For showing only: nothing is queued from it, and the trash queue checks
+ * day, whose albums were read at its start). Photos queued from it wait: the trash queue checks for new photos and checks
  * every photo against a fresh scan.
  */
 export function asFinished(run: ScanRun): { atMs: number; maxAgeMs: number } {
@@ -71,7 +71,7 @@ export async function loadLatestScan(stores: LatestScanStores, account: string, 
   const coverage = current.report.coverage;
   if (!coverage.isComplete) return { blocked: 'SCAN_UNFINISHED', protection };
   // An old scan proves nothing now, so every photo would be unknown. It is shown as it was when it
-  // finished, and protected photos stay protected; only queueing for the trash waits for a fresh scan.
+  // finished, and protected photos stay protected; only the trash queue waits for a fresh scan.
   const finished = coverage.isStale ? asFinished(snapshot.run) : null;
   const classifiedAtMs = finished?.atMs ?? nowMs;
   const classification = finished === null ? current : classify(snapshot, finished.atMs, protection, kept, finished.maxAgeMs);

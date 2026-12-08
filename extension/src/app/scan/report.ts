@@ -70,6 +70,9 @@ export const SCAN_MAX_AGE_MS = defaultMaxAgeMs();
  * are read in full no later than it finishes, so one that finished more than a day ago read them more than a day ago too.
  */
 export const ALBUMS_READ_TOO_LONG_AGO = 'your albums were last read in full more than a day ago';
+/** What happens to photos trashed while the scan is out of date (the trash queue starts the check, duplicates/trash.ts). */
+export const TRASH_WAITS_FOR_CHECK =
+  'Photos you trash wait in the queue while Photo Cleaner checks for new photos by itself (a few minutes), then go to the trash. Keep Google Photos open until then.';
 
 /**
  * Applies the shared protection rules to a snapshot, with the user's protection [choices] and the photos the user

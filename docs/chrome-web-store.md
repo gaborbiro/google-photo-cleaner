@@ -5,18 +5,19 @@ Dashboard: https://chrome.google.com/webstore/devconsole
 
 ## Each release
 
-1. Set the next release version in `extension/static-app/manifest.json`: drop the fourth part that
-   local rebuilds raise and raise the third (`0.6.14.5` → `0.6.15`). Rebuild once to check it, then
-   push or merge it to master. After checks pass, GitHub publishes the packaged ZIP under that same
-   version, the one your local build showed, in [Releases](https://github.com/gaborbiro/google-photo-cleaner/releases).
-   One-time repository configuration is in [automatic releases](github-releases.md).
+1. Push or merge what you want to release to master.
 2. Check it in Chrome (`docs/extension-manual-checks.md`): a local build of master is enough, since
-   it has the same code and version. The release ZIP is there too if someone else needs a build.
-3. The package excludes the manifest's `key` (the store assigns its own ID) and developer pages
-   (`dev-*`). There is no normal laptop release-build step.
-4. Submit it: Actions → **Submit to Chrome Web Store** → Run workflow (on master). There's no
-   version to type: it sends master's version (see [Submitting from GitHub](#submitting-from-github)).
-   Or by hand: Dashboard → the item → Package → Upload new package → Submit for review.
+   it has the same code.
+3. Submit it: Actions → **Submit to Chrome Web Store** → Run workflow (on master). Choose "the next
+   patch version" (the usual: fixes and small improvements) or "the next minor version" (something
+   new users would notice, such as a new tab). There's no number to type: it works out the version
+   (`0.6.14.23` → `0.6.15` or `0.7.0`), commits it to master, builds and checks that commit,
+   publishes its GitHub Release and submits that ZIP (see [Submitting from GitHub](#submitting-from-github)).
+   Afterwards pull master: your next local build is `0.6.15.1`.
+4. The package excludes the manifest's `key` (the store assigns its own ID) and developer pages
+   (`dev-*`). There is no laptop release-build step. To upload by hand instead: Dashboard → the item
+   → Package → Upload new package → Submit for review, with the ZIP from
+   [Releases](https://github.com/gaborbiro/google-photo-cleaner/releases).
 
 The store's extension ID differs from the unpacked one (pinned by `key`). If something ever needs
 the two to match, replace `key` with the public key from the dashboard (Package → View public key).
@@ -33,11 +34,17 @@ the two to match, replace `key` with the public key from the dashboard (Package 
 ## Submitting from GitHub
 
 The `Submit to Chrome Web Store` workflow (`.github/workflows/submit-to-chrome-web-store.yml`) only runs when
-started by hand. It reads the version in master's `extension/static-app/manifest.json` and downloads
-that version's GitHub Release ZIP, which Build and Package built and checked from master. If that
-release isn't published yet, or master's version is a four-part local build version, it stops and
-says so: wait for Build and Package to finish, or set the next three-part release version if that
-run warned "No release". It uploads the ZIP with the
+started by hand, on master. It has three jobs:
+
+1. **prepare** reads the version in master's `extension/static-app/manifest.json`. A local build
+   version (four parts, `0.6.14.23`) becomes the next patch or minor release version, above every
+   published release; the job commits just that change ("Release 0.6.15") to master with the
+   workflow's own token, which starts no other workflow. A three-part version is used as it is: a
+   release whose run failed part way, or a version set by hand (such as `1.0.0`). If someone pushes
+   to master meanwhile, the push is refused and nothing happens: run it again.
+2. **build** runs Build and Package on that commit (the same checks and packaging as every master
+   push) and publishes its GitHub Release, unless that version's release is published already.
+3. **submit** downloads that release's ZIP and uploads it with the
 [Chrome Web Store API](https://developer.chrome.com/docs/webstore/using-api) (V2) and submits it for
 review. It changes nothing else on the listing. It refuses, before
 uploading, while another version is still in review or approved but not yet published, and when
@@ -47,8 +54,9 @@ after approval until you press Publish.
 
 After a successful submission it tags the release's commit `store-v<version>`, next to the
 `v<version>` tag every build gets. The tag means "sent to the store": Google approves later, and a
-rejected version keeps its tag. If tagging fails after the submission went through, run the workflow
-again (before raising master's version); it skips the submission and adds the tag.
+rejected version keeps its tag. If a job fails, use **Re-run failed jobs** on that run: it keeps
+the version prepare chose, skips a submission that went through and adds the missing tag. (A new
+run would release master's version as it is then, which may be the next one.)
 
 ```
 git tag -l 'store-*'                     # every version sent to the store

@@ -10,9 +10,10 @@ releases nothing, with a "No release" warning on the run. Failed checks/builds/u
 
 This is a GitHub Release, not an automatic Chrome Web Store submission. The ZIP in
 [Releases](https://github.com/gaborbiro/google-photo-cleaner/releases) is handy for giving someone a
-build. To send master to the store, start the `Submit to Chrome Web Store` workflow, which picks
-this release by master's version (see
-[Submitting from GitHub](chrome-web-store.md#submitting-from-github)), or upload the ZIP in the store dashboard.
+build. To send master to the store, start the `Submit to Chrome Web Store` workflow: it sets the
+next release version on master, runs this workflow on that commit to release it, and submits the ZIP
+(see [Submitting from GitHub](chrome-web-store.md#submitting-from-github)). Or upload a release's ZIP
+in the store dashboard.
 No laptop packaging is needed for this normal flow.
 
 ## One-time repository-owner setup
@@ -58,10 +59,18 @@ the version you submit to the store.
 
 Only three-part versions are releases. Every local rebuild raises a fourth part instead, counting
 from the last release (`0.6.14.1`, `0.6.14.2`, …; AGENTS.md), so each build you load still shows a
-new number. To release, set the next three-part version (`0.6.15`) and merge it to master. A master
-push whose version has four parts is checked but releases nothing, with a "No release" warning that
-names the next release version. So release numbers go up one at a time: 0.6.14, 0.6.15, 0.6.16.
-Chrome orders the versions numerically, so `0.6.14.3` is above `0.6.14` and below `0.6.15`.
+new number. A master push whose version has four parts is checked but releases nothing, with a
+"No release" warning that names the next release version. Chrome orders the versions numerically,
+so `0.6.14.3` is above `0.6.14` and below `0.6.15`.
+
+Nobody types a release number. A person decides only *when* to release and *what kind* of release
+it is, by starting Submit to Chrome Web Store and choosing the next patch version (fixes and small
+improvements, the usual) or the next minor version (something users would notice as new). That
+workflow works out the number from master's version and the published releases, commits it to
+master ("Release 0.6.15", the only commit any workflow makes) and calls this workflow on that commit
+to release it. So release numbers go up one at a time: 0.6.14, 0.6.15, 0.6.16, 0.7.0. A major
+version (`1.0.0`) is a statement about the product, so a person sets it in the manifest by hand and
+then runs the submission, which sends a three-part version as it is.
 
 Before checks and packaging, the workflow lists the published (non-draft) releases. It releases only
 when the manifest version is a three-part version higher than all of them, comparing numerically.
@@ -75,8 +84,10 @@ Until 2026-11-18 CI ignored the manifest and released `0.5.0` plus the workflow'
 `v0.5.5`–`v0.5.12` don't match the local builds that showed the same numbers. Before 2026-10-29 the
 workflow was `build-and-release.yml`, releasing up to `v0.4.64`.
 
-Nothing commits back to master, so there is no release-commit loop. Re-running a run whose publish
-step failed resumes its unpublished draft (drafts don't count as published).
+The only commit back to master is the submission's "Release <version>" commit. It is pushed with the
+workflow's own token, which by GitHub's rule starts no other workflow, so there is no release-commit
+loop; the submission runs this workflow on it itself (`workflow_call` with the commit). Re-running a
+run whose publish step failed resumes its unpublished draft (drafts don't count as published).
 
 The publisher pins the release to the checked commit, uploads the ZIP to an unpublished draft,
 verifies its size and hash when supplied by GitHub, then publishes it. Re-running can resume the

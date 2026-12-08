@@ -55,7 +55,7 @@ export async function publishRelease({ repository, commit, version, assetPath, t
 
 if (import.meta.main) {
   try {
-    console.log(`Published release: ${await publishRelease({ repository: process.env.GITHUB_REPOSITORY, commit: process.env.GITHUB_SHA,
+    console.log(`Published release: ${await publishRelease({ repository: process.env.GITHUB_REPOSITORY, commit: process.env.RELEASE_COMMIT || process.env.GITHUB_SHA,
       version: process.env.RELEASE_VERSION, assetPath: process.env.RELEASE_ASSET_PATH, token: process.env.GITHUB_TOKEN,
       runUrl: `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}` })}`);
   } catch (error) { console.error(error.message); process.exitCode = 1; }

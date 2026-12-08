@@ -1,11 +1,21 @@
-# Started by hand: sends master to the Chrome Web Store for review, as the GitHub Release ZIP that
-# Build and Package published for master's manifest version, then tags its commit store-v<version>.
+# Started by hand: releases master and sends it to the Chrome Web Store for review.
+# 1. prepare: master's manifest version is a local build version (0.6.14.23), so it commits the next
+#    release version (0.6.15, or 0.7.0 when asked) to master. A three-part version is used as it is.
+# 2. build: Build and Package checks that commit and publishes its GitHub Release, unless published.
+# 3. submit: uploads that release's ZIP for review, then tags its commit store-v<version>.
 # One-time setup: docs/chrome-web-store.md, "Submitting from GitHub".
 name: Submit to Chrome Web Store
 
 on:
   workflow_dispatch:
     inputs:
+      release:
+        description: 'Release master as'
+        type: choice
+        options:
+          - the next patch version
+          - the next minor version
+        default: the next patch version
       publish:
         description: 'After Google approves it'
         type: choice
@@ -23,8 +33,68 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  submit:
+  prepare:
     if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # the commit that sets the release version
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      commit: ${{ steps.version.outputs.commit }}
+      build: ${{ steps.version.outputs.build }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+
+      - name: Set the release version on master
+        id: version
+        working-directory: extension
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LEVEL: ${{ inputs.release == 'the next minor version' && 'minor' || 'patch' }}
+        run: |
+          tags="$RUNNER_TEMP/published-release-tags.txt"
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --jq '.[] | select(.draft | not) | .tag_name' > "$tags"
+          BEFORE="$(node -p "require('./static-app/manifest.json').version")"
+          VERSION="$(node scripts/storeVersion.mjs "$tags" "$LEVEL")"
+          echo "Master's version: $BEFORE. Releasing and submitting: $VERSION"
+          if [ "$VERSION" != "$BEFORE" ]; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git add static-app/manifest.json
+            git commit -m "Release $VERSION" -m "Set by Submit to Chrome Web Store: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            # Pushed with the workflow's own token, which starts no other workflow; this one builds it.
+            if ! git push origin HEAD:refs/heads/master; then
+              echo "::error title=Master changed::Someone pushed to master while this run was choosing the version, so nothing was released or submitted. Run it again."
+              exit 1
+            fi
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json isDraft --jq 'if .isDraft then error("draft") else "" end' > /dev/null 2>&1; then
+            echo "Release v$VERSION is already published; submitting it."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: prepare
+    if: needs.prepare.outputs.build == 'true'
+    uses: ./.github/workflows/build-and-package.yml
+    with:
+      commit: ${{ needs.prepare.outputs.commit }}
+    secrets: inherit
+    permissions:
+      contents: write # the GitHub Release
+
+  submit:
+    needs: [prepare, build]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: chrome-web-store
@@ -40,16 +110,15 @@ jobs:
         with:
           node-version: '24'
 
-      - name: Download master's release ZIP
+      - name: Download the release ZIP
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          VERSION="$(node -p "require('./extension/static-app/manifest.json').version")"
-          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error title=Not a release version::Master is version $VERSION, a local build version (four parts). Set extension/static-app/manifest.json to the next three-part release version, push it to master and wait for Build and Package to release it."; exit 1; fi
-          echo "Master's version: $VERSION"
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error title=Not a release version::$VERSION is not a release version; nothing was submitted."; exit 1; fi
           if ! gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json isDraft --jq 'if .isDraft then error("draft") else "" end' > /dev/null 2>&1; then
-            echo "::error title=No release yet::Master is version $VERSION, which has no published GitHub Release. Wait for Build and Package to finish on master; if it warned 'No release', raise the version in extension/static-app/manifest.json and push."
+            echo "::error title=No release::Release v$VERSION isn't published (see the build job), so nothing was submitted. Run this workflow again."
             exit 1
           fi
           gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --pattern "photo-cleaner-$VERSION.zip" --dir release

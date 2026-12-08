@@ -8,6 +8,13 @@ on:
     branches: [master]
   pull_request:
   workflow_dispatch:
+  # Submit to Chrome Web Store calls it to check and release the commit that sets the release version.
+  workflow_call:
+    inputs:
+      commit:
+        description: The commit to check and release
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -21,6 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ inputs.commit || github.sha }}
           persist-credentials: false
 
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
@@ -85,6 +93,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ inputs.commit || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -97,5 +106,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ needs.check.outputs.release-version }}
+          RELEASE_COMMIT: ${{ inputs.commit || github.sha }}
           RELEASE_ASSET_PATH: release/photo-cleaner-${{ needs.check.outputs.release-version }}.zip
         run: node extension/scripts/githubRelease.mjs

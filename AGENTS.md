@@ -41,9 +41,10 @@ say so, run `npm run kotlin` (or `npm run full`, which does it).
   parts stay those of the last release. Verify that the built manifest has the same new version and
   report it to the user, so they can click Reload in Chrome's extensions page and confirm the new
   fixes or improvements are loaded.
-- Only a three-part version is a release. Set the next one (`0.6.14.5` → `0.6.15`) only when the
-  user asks to prepare a release; merged to master, it becomes a GitHub release that can be sent to
-  the store. A four-part version on master releases nothing. So the store's versions go up one at a
+- Only a three-part version is a release, and you never set one: the **Submit to Chrome Web Store**
+  workflow does, when the user runs it and chooses the next patch or minor version. It commits
+  "Release 0.6.15" to master, releases and submits it; after pulling that, the next local build is
+  `0.6.15.1`. A four-part version on master releases nothing. So the store's versions go up one at a
   time (`docs/github-releases.md`, "Versioning and retries").
 
 ## Layout

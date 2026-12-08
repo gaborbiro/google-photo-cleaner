@@ -7,7 +7,8 @@ import { appendFileSync, readFileSync } from 'node:fs';
 // Only three-part versions (0.6.15) are releases. A local rebuild raises a fourth part instead
 // (0.6.14.1, 0.6.14.2, …, counting from the last release), so the store's versions go up one at a
 // time while every local build still shows a new number. A four-part version on master releases
-// nothing; set the next three-part version to release (AGENTS.md, docs/github-releases.md).
+// nothing; Submit to Chrome Web Store sets the next three-part version (storeVersion) and releases it
+// (AGENTS.md, docs/github-releases.md).
 
 const part = '(0|[1-9]\\d*)';
 const chromeVersion = new RegExp(`^${part}(\\.${part}){0,3}$`);
@@ -20,6 +21,28 @@ const parse = (version) => {
 };
 const parseRelease = (version) => (typeof version === 'string' && releaseForm.test(version) ? parse(version) : null);
 const compare = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+const highestRelease = (publishedTags) => publishedTags.map((tag) => /^v(.+)$/.exec(tag)?.[1]).map(parseRelease).filter(Boolean)
+  .reduce((a, b) => (!a || compare(b, a) > 0 ? b : a), null);
+
+/**
+ * The version Submit to Chrome Web Store sends. A three-part version is a release already and is sent
+ * as it is (to finish one whose release or submission failed, or a version set by hand, such as 1.0.0).
+ * A local build version becomes the next patch or minor release after its first three parts and after
+ * every published release: 0.6.14.23 → 0.6.15 or 0.7.0. The person submitting chooses which; the
+ * workflow does the arithmetic.
+ */
+export function storeVersion(source, publishedTags, level) {
+  if (!['patch', 'minor'].includes(level)) throw new Error('The release must be the next patch or minor version.');
+  const parts = parse(source);
+  if (!parts) throw new Error('Source manifest version must be a version Chrome accepts: up to four numbers from 0 to 65535.');
+  if (parseRelease(source)) return source;
+  const own = [parts[0], parts[1] ?? 0, parts[2] ?? 0];
+  const highest = highestRelease(publishedTags);
+  const [major, minor, patch] = highest && compare(highest, own) > 0 ? highest : own;
+  const next = level === 'minor' ? [major, minor + 1, 0] : [major, minor, patch + 1];
+  if (next.some((part) => part > 65535)) throw new Error(`The next ${level} version after ${major}.${minor}.${patch} is beyond Chrome's limits.`);
+  return next.join('.');
+}
 
 /**
  * The version to release, or null with the reason when there is nothing new to release: the manifest
@@ -30,11 +53,9 @@ export function releaseVersion(source, publishedTags) {
   if (!parse(source)) throw new Error('Source manifest version must be a version Chrome accepts: up to four numbers from 0 to 65535.');
   const parts = parseRelease(source);
   if (!parts) {
-    const [major, minor, patch] = source.split('.').map(Number);
-    return { version: null, reason: `The source manifest version ${source} is a local build version; no release. To release, set the version in extension/static-app/manifest.json to the next release version, ${major}.${minor ?? 0}.${(patch ?? 0) + 1}.` };
+    return { version: null, reason: `The source manifest version ${source} is a local build version; no release. Submit to Chrome Web Store releases it as the next version, ${storeVersion(source, publishedTags, 'patch')} (or the next minor version).` };
   }
-  const highest = publishedTags.map((tag) => /^v(.+)$/.exec(tag)?.[1]).map(parseRelease).filter(Boolean)
-    .reduce((a, b) => (!a || compare(b, a) > 0 ? b : a), null);
+  const highest = highestRelease(publishedTags);
   if (highest && compare(parts, highest) <= 0) {
     return { version: null, reason: `The source manifest version ${source} is not higher than the last release v${highest.join('.')}; no release. Raise the version in extension/static-app/manifest.json to release.` };
   }

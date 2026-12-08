@@ -1748,6 +1748,10 @@ describe('the Categories tab', () => {
     await vi.waitFor(async () => expect(await decisions()).toEqual([]));
     await shows(root, 'Undone:');
     await vi.waitFor(() => expect(categoryTiles(root)).toHaveLength(3)); // back on the page still open
+    // The banner's × closes it.
+    root.querySelector<HTMLElement>('.categories:not([hidden]) .banner.tone-positive .message-close')!.click();
+    await vi.waitFor(() => expect(root.textContent).not.toContain('Undone:'));
+    expect(categoryTiles(root)).toHaveLength(3);
     // The other tabs follow the undo too.
     await click(root, 'Duplicates');
     await vi.waitFor(() => expect(labels(root)).toEqual(['KEEP · protected (favourite)', 'TRASH', 'TRASH']), { timeout: 3_000 });
@@ -1820,6 +1824,8 @@ describe('the Categories tab', () => {
     const selected = () => categoryTiles(root).map((t) => t.classList.contains('selected'));
     press(' '); // nothing selected: says what to do
     await shows(root, 'Select photos first, then press Space to mark them for the trash.');
+    root.querySelector<HTMLElement>('.categories:not([hidden]) .toast .message-close')!.click(); // its × closes it at once
+    await vi.waitFor(() => expect(root.querySelector('.categories:not([hidden]) .toast')).toBeNull());
     press('ArrowRight'); // nothing selected: the first press selects the first photo
     await vi.waitFor(() => expect(selected()).toEqual([true, false]));
     press('ArrowRight');

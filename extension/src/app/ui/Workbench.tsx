@@ -262,7 +262,12 @@ export interface ToastNotice {
   visibleMs: number;
 }
 
-/** Bottom right; stays while the mouse is over it, so a longer message can be finished. */
+/** A small × that closes a message. */
+export function CloseButton({ label, onClose }: { label: string; onClose: () => void }) {
+  return <button type="button" tabIndex={-1} className="message-close" title={label} aria-label={label} onClick={onClose}>×</button>;
+}
+
+/** Bottom right; stays while the mouse is over it, so a longer message can be finished; × closes it at once. */
 export function Toast({ notice }: { notice: ToastNotice | null }) {
   const [shown, setShown] = useState<ToastNotice | null>(null);
   const [held, setHeld] = useState(false);
@@ -276,7 +281,8 @@ export function Toast({ notice }: { notice: ToastNotice | null }) {
   }, [shown, held]);
   return shown ? (
     <div key={shown.sequence} className={`toast tone-${shown.tone}`} role="status" onMouseEnter={() => setHeld(true)} onMouseLeave={() => setHeld(false)}>
-      {shown.text}
+      <span>{shown.text}</span>
+      <CloseButton label="Close this message" onClose={() => { setShown(null); setHeld(false); }} />
     </div>
   ) : null;
 }

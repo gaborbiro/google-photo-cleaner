@@ -11,7 +11,7 @@ import { viewerKeyWithHide } from '../shared/keys';
 import { ProtectionLine } from '../ui/JobCard';
 import { ScrollFrame, type FramePlace } from '../ui/scrollFrames';
 import { VirtualGrid } from '../ui/VirtualGrid';
-import { BlockedBanner, Confirm, enter, ExpandButton, MarkBox, OrderButtons, SizeButtons, Thumb, TileCaption, tileSizeStyle, Toast, usePinnedHeight, useWorkbenchKeys, Viewer, type Motion } from '../ui/Workbench';
+import { BlockedBanner, CloseButton, Confirm, enter, ExpandButton, MarkBox, OrderButtons, SizeButtons, Thumb, TileCaption, tileSizeStyle, Toast, usePinnedHeight, useWorkbenchKeys, Viewer, type Motion } from '../ui/Workbench';
 import type { EmbeddingStats } from './embeddingStats';
 
 /** A magnifier, for the Like box (Tabler's "search" icon, MIT). */
@@ -215,7 +215,10 @@ function ReviewPage({ page, model, stats, active, protectionText, openSettings, 
         {page.trashed && (
           <div className="banner tone-positive" role="status">
             <span>{page.trashed.text}</span>
-            {page.trashed.canUndo && <button onClick={() => model.undoTrash()}>Undo</button>}
+            <span className="banner-buttons">
+              {page.trashed.canUndo && <button onClick={() => model.undoTrash()}>Undo</button>}
+              <CloseButton label="Close this message" onClose={() => model.dismissTrashed()} />
+            </span>
           </div>
         )}
       </section>

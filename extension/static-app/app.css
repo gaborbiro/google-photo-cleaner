@@ -886,6 +886,13 @@ tr.voted td:last-child { border-radius: 0 4px 4px 0; }
   box-shadow: 0 8px 24px #00000033; animation: toast-in 0.2s ease-out;
 }
 @keyframes toast-in { from { opacity: 0; transform: translateY(12px); } }
+.toast { display: flex; align-items: flex-start; gap: var(--space-3); }
+.banner-buttons { display: inline-flex; align-items: center; gap: var(--space-2); margin-left: auto; }
+.message-close {
+  flex: none; min-height: 28px; width: 28px; padding: 0; font-size: 18px; line-height: 1;
+  border: none; border-radius: 50%; background: transparent; color: var(--pc-muted);
+}
+.message-close:hover:not(:disabled) { background: var(--pc-hover); color: var(--pc-text); }
 
 /* Hidden tabs stay alive but out of sight (the attribute must beat display: flex). */
 [hidden] { display: none !important; }

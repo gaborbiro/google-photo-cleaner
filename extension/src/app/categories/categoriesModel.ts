@@ -1434,6 +1434,14 @@ export class CategoriesModel {
     });
   }
 
+  /** The × on the banner after trashing: the banner goes; the batch can still be restored from the history. */
+  dismissTrashed(): void {
+    const page = this.page;
+    if (!page?.trashed) return;
+    page.trashed = null;
+    this.publish();
+  }
+
   /** Restore, in a fold's "Trashed from here": the whole batch comes back. */
   restore(decisionId: number): void {
     void this.undoBatch(decisionId).then((undone) => {

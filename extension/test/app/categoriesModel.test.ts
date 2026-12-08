@@ -595,6 +595,31 @@ describe('a clutter page', () => {
     expect(tiles(model).find((t) => t.mediaKey === 'r-3')).toMatchObject({ setAside: true, selected: false, note: 'Doesn’t belong' });
     expect(tiles(model).find((t) => t.mediaKey === 'r-4')!.note).toBeNull();
     expect(told).toBe(2);
+    // The banner's ×: it goes, and nothing else changes.
+    model.dismissTrashed();
+    expect(view().page!.trashed).toBeNull();
+    expect(view().page!.count).toBe(30);
+  });
+
+  it('closing the banner after trashing keeps the trashing, which can still be restored', async () => {
+    const { model, fake, view } = await opened();
+    model.openReview('receipts');
+    model.rangeShown(0, 29);
+    model.selectAll();
+    model.markSelected();
+    model.approve();
+    model.enter();
+    await settle();
+    expect(view().page!.trashed).not.toBeNull();
+    model.dismissTrashed();
+    expect(view().page!.trashed).toBeNull();
+    expect(fake.batches[0]!.undone).toBe(false); // closing is not undoing
+    model.undoTrash(); // nothing to undo from: the banner is gone
+    await settle();
+    expect(fake.batches[0]!.undone).toBe(false);
+    model.restore(fake.batches[0]!.decisionId);
+    await settle();
+    expect(fake.batches[0]!.undone).toBe(true);
   });
 
   it('Recently trashed, at the top of the list, holds every trashing still in Google’s trash; a category trashed empty leaves the list', async () => {

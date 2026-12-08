@@ -296,6 +296,25 @@ describe('the pages draw', () => {
     await shows(review, 'Help improve Photo Cleaner?');
   });
 
+  it('Settings: a usage answer the background page doesn’t save is said, and Allow can be pressed again', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const runtime = (globalThis as unknown as { chrome: { runtime: { sendMessage: (request: { kind: string }) => Promise<unknown> } } }).chrome.runtime;
+    const answer = runtime.sendMessage;
+    let refuse = true;
+    runtime.sendMessage = async (request) => (request.kind === 'app-usage-consent' && refuse ? { error: 'not saved' } : answer(request));
+    const review = await open('review', '?account=account-a');
+    await click(review, 'Settings');
+    await click(review, 'Allow usage statistics');
+    await shows(review, 'The usage choice could not be saved. Try again.');
+    expect((await new IndexedDbUsageStore(indexedDB).get()).answer).toBe('unknown');
+    refuse = false;
+    await click(review, 'Allow usage statistics');
+    await shows(review, 'Send optional usage statistics');
+    expect(review.textContent).not.toContain('could not be saved');
+    expect((await new IndexedDbUsageStore(indexedDB).get()).answer).toBe('yes');
+    expect(warn).toHaveBeenCalledWith('Photo Cleaner: the usage choice was not saved', { error: 'not saved' });
+  });
+
   it('popup: allowing usage is saved; reopening remembers it; erase brings back the question after the next scan', async () => {
     await scannedAndAnalysed(indexedDB);
     const root = await open('popup');

@@ -1,47 +1,41 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { CHANGES_CHANNEL } from '../shared/constants';
-import { anyScanFinished, USAGE_CONFIG, USAGE_POLICY, usageView, type UsageAnswer, type UsagePlace, type UsageSurface } from '../shared/usage';
+import type { AppRequest } from '../shared/messages';
+import { USAGE_CONFIG, type UsagePlace, type UsageSurface } from '../shared/usage';
+import { UsageCardModel } from '../shared/usageCardModel';
 import { useAllJobs } from './hooks';
 import { emitUsage, refreshUsageConsent } from '../shared/usageClient';
 import { IndexedDbUsageStore } from '../shared/usageStore';
 
-/** Consent is global; Settings offers it at any time, other places ask once a scan has finished (see [usageView]). */
+/** Consent is global; Settings offers it at any time, other places ask once a scan has finished (see [UsageCardModel]). */
 export function UsageCard({ place = 'setting' }: { place?: UsagePlace }) {
-  const scanFinished = anyScanFinished(useAllJobs());
-  const [answer, setAnswer] = useState<UsageAnswer | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState(false);
-  useEffect(() => {
-    let alive = true;
+  const [model] = useState(() => {
     const store = new IndexedDbUsageStore();
-    const load = () => { void store.get().then((state) => { if (alive) setAnswer(state.answer); }).catch(() => { if (alive) setProblem(true); }); };
-    load();
+    return new UsageCardModel({
+      read: async () => (await store.get()).answer,
+      save: (answer) => chrome.runtime.sendMessage({ kind: 'app-usage-consent', answer } satisfies AppRequest),
+      refreshConsent: refreshUsageConsent,
+      configured: USAGE_CONFIG !== null,
+    }, place);
+  });
+  const view = useSyncExternalStore(model.subscribe, model.getView);
+  const jobs = useAllJobs();
+  useEffect(() => { model.jobsChanged(jobs); }, [model, jobs]);
+  useEffect(() => {
+    void model.load();
     const channel = new BroadcastChannel(CHANGES_CHANNEL);
-    channel.onmessage = (event) => { if (event.data?.kind === 'usage-changed' || event.data?.kind === 'erased') load(); };
-    return () => { alive = false; channel.close(); };
-  }, []);
-  if (answer === null) return null;
-  const view = usageView(answer, USAGE_CONFIG !== null, place, scanFinished);
-  const choose = async (next: 'yes' | 'no') => {
-    setBusy(true);
-    try {
-      const reply = await chrome.runtime.sendMessage({ kind: 'app-usage-consent', answer: next });
-      if (reply?.ok !== true) throw new Error('Usage choice was not saved');
-      setAnswer(next);
-      setProblem(false);
-      await refreshUsageConsent();
-    } catch { setProblem(true); }
-    finally { setBusy(false); }
-  };
+    channel.onmessage = (event) => { model.changed(event.data?.kind); };
+    return () => { channel.close(); };
+  }, [model]);
   if (!view.shown) return null;
-  return <section className="card usage-card" aria-label="Optional usage statistics">
+  return <section className="card usage-card" aria-label={view.label}>
     {view.ask ? <>
       <strong>{view.title}</strong><p>{view.description}</p>
-      <div className="buttons"><button disabled={busy} onClick={() => void choose('yes')}>Allow usage statistics</button>
-        <button disabled={busy} onClick={() => void choose('no')}>No thanks</button></div>
-    </> : <label><input type="checkbox" checked={view.enabled} disabled={busy} onChange={(e) => void choose(e.target.checked ? 'yes' : 'no')} /> {view.setting}</label>}
-    <small>{view.status} <a href={USAGE_POLICY} target="_blank" rel="noreferrer">What is sent</a></small>
-    {problem && <p role="status">The usage choice could not be saved. Try again.</p>}
+      <div className="buttons"><button disabled={view.busy} onClick={() => void model.choose('yes')}>{view.allowLabel}</button>
+        <button disabled={view.busy} onClick={() => void model.choose('no')}>{view.declineLabel}</button></div>
+    </> : <label><input type="checkbox" checked={view.enabled} disabled={view.busy} onChange={(e) => void model.toggle(e.target.checked)} /> {view.settingLabel}</label>}
+    <small>{view.statusText} <a href={view.policyUrl} target="_blank" rel="noreferrer">{view.policyLabel}</a></small>
+    {view.problemText && <p role="status">{view.problemText}</p>}
   </section>;
 }
 

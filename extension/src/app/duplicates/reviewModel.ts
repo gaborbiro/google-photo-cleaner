@@ -9,6 +9,7 @@ import { markStateOf, type MarkState } from '../shared/gridSelection';
 import type { StoredDecision } from './reviewStore';
 import { decisionItems, type Blocked, type DecisionKind, type DuplicateGroup, type GroupMember, type ReviewQueue } from './rules';
 import type { TrashQueueStatus } from './trash';
+import type { SimilarityBreaks } from '../ai/model';
 
 /** When saving or reading the decisions failed (details in the log). */
 import { emitUsage } from '../shared/usageClient';
@@ -31,6 +32,8 @@ export interface LoadedQueue extends Omit<ReviewQueue, 'blocked'> {
   blocked: Exclude<Blocked, 'SCAN_STALE'> | null;
   /** Built from a scan more than a day old: its groups can be reviewed, but nothing approved for the trash until it is checked again. */
   scanOutOfDate: boolean;
+  /** Where the words for how close a photo is to its keeper change, at the detail the library was analysed at. */
+  similarityBreaks: SimilarityBreaks;
 }
 
 export interface ReviewDeps {
@@ -73,7 +76,10 @@ export interface TileView {
   current: boolean;
   /** A photo new to a moment decided before. */
   newBadge: boolean;
+  /** How close it is to the keeper, in words ("Very close"); null for the keeper. */
   similarityText: string | null;
+  /** The exact similarity ("96.2% similar"), shown small and grey beside the words; null for the keeper. */
+  similarityPercentText: string | null;
   reasons: string[];
   caption: string;
   link: string;
@@ -99,6 +105,10 @@ export interface ViewerView {
   selectionText: string;
   tone: Tone;
   link: string;
+  /** How close it is to the keeper, in words ("Very close to the keeper"); null for the keeper. */
+  detailText: string | null;
+  /** The exact similarity, small and grey after [detailText]; null for the keeper. */
+  detailNote: string | null;
   /** The photo's turn for viewing (0, 90, 180 or 270 degrees clockwise); on its side at 90 and 270. */
   rotationDeg: number;
   sideways: boolean;
@@ -186,6 +196,21 @@ function photoTime(ms: number): string {
 
 const percent = (fraction: number) => `${(fraction * 100).toFixed(1)}%`;
 
+export const PRACTICALLY_IDENTICAL = 'Practically identical';
+export const VERY_CLOSE = 'Very close';
+export const SIMILAR_CHECK_IT = 'Similar, check it';
+
+/**
+ * How close a photo is to its keeper, in words: every one is at least the threshold similar, so the lowest word starts there.
+ * Read from the number as shown (one decimal of a percent), so the words always agree with the "% similar" beside them.
+ */
+export function similarityWords(similarity: number, breaks: SimilarityBreaks): string {
+  const shown = Math.round(similarity * 1000) / 1000;
+  if (shown >= breaks.practicallyIdentical) return PRACTICALLY_IDENTICAL;
+  if (shown >= breaks.veryClose) return VERY_CLOSE;
+  return SIMILAR_CHECK_IT;
+}
+
 /** "protected (favourite, in an album)" or "status unknown": why a photo can never be selected. */
 function keepReasonLabel(m: GroupMember): string {
   return m.eligibility === 'PROTECTED' ? `protected (${m.protectionReasons.map((r) => PROTECTION_WORDS[r]).join(', ')})` : 'status unknown';
@@ -235,6 +260,7 @@ export class DuplicatesReview {
   private decided: { group: DuplicateGroup; kind: DecisionKind; wasDeferred: boolean }[] = [];
   private refreshAgain = false;
   private settings: ReviewQueue['settings'] | null = null;
+  private similarityBreaks: SimilarityBreaks | null = null;
   private notAnalysed = 0;
   private notice: Notice | null = null;
   private sequence = 0;
@@ -361,6 +387,7 @@ export class DuplicatesReview {
     this.blocked = queue.blocked;
     this.scanOutOfDate = queue.scanOutOfDate;
     this.settings = queue.settings;
+    this.similarityBreaks = queue.similarityBreaks;
     this.notAnalysed = queue.photosNotAnalysed;
     this.loaded = true;
     this.reportUsageReady();
@@ -805,9 +832,11 @@ export class DuplicatesReview {
         ? `${count(this.totalGroups, 'group', 'groups')} (${n(this.decidedGroups)} decided · ${n(this.pending.length)} to go` +
           (this.deferredIds.size > 0 ? ` · ${n(this.deferredIds.size)} skipped)` : ')')
         : null,
-      // What counts as a duplicate, in the same terms as each photo's "% similar".
-      ruleText: this.settings
+      // What counts as a duplicate, and what each photo's words mean, in the same terms as its "% similar".
+      ruleText: this.settings && this.similarityBreaks
         ? `Photos count as duplicates when they are at least ${percent(this.settings.threshold)} similar and taken within ${this.settings.windowMs / 60_000} minutes of each other. ` +
+          `Each says how close it is to the keeper: ${PRACTICALLY_IDENTICAL.toLowerCase()} from ${percent(this.similarityBreaks.practicallyIdentical)}, ` +
+          `${VERY_CLOSE.toLowerCase()} from ${percent(this.similarityBreaks.veryClose)}, otherwise ${SIMILAR_CHECK_IT.toLowerCase()}. ` +
           'Nothing is trashed without your approval.'
         : null,
       notAnalysedText: loaded && this.blocked === null && this.notAnalysed > 0
@@ -867,7 +896,8 @@ export class DuplicatesReview {
       focused,
       current,
       newBadge,
-      similarityText: m.role === 'KEEPER' ? null : `${percent(m.similarity)} similar`,
+      similarityText: m.role === 'KEEPER' ? null : this.similarityWordsOf(m),
+      similarityPercentText: m.role === 'KEEPER' ? null : `${percent(m.similarity)} similar`,
       reasons: m.reasons,
       caption: photoTime(m.takenAtMs) + (m.pixels !== null ? ` · ${(m.pixels / 1e6).toFixed(1)} MP` : ''),
       link: `https://photos.google.com/photo/${m.mediaKey}`,
@@ -891,8 +921,17 @@ export class DuplicatesReview {
       selectionText,
       tone,
       link: `https://photos.google.com/photo/${m.mediaKey}`,
+      detailText: m.role === 'KEEPER' ? null : `${this.similarityWordsOf(m)} to the keeper`,
+      detailNote: m.role === 'KEEPER' ? null : `${percent(m.similarity)} similar`,
       ...this.rotations.of(m.mediaKey),
     };
+  }
+
+  /** Only asked while a group shows, which comes with the breaks. */
+  private similarityWordsOf(m: GroupMember): string {
+    const breaks = this.similarityBreaks;
+    if (breaks === null) throw new Error('A group shows before the similarity breaks were loaded.');
+    return similarityWords(m.similarity, breaks);
   }
 
   private queueText(): string | null {

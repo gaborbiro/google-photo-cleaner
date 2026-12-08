@@ -660,11 +660,11 @@ function intersect(a: Set<string>, b: Set<string>): Set<string> {
   return new Set([...a].filter((k) => b.has(k)));
 }
 
-/** "Speed check: 5.7 photos/s at detail 140, so your 17,202 photos take about 50 min." */
+/** "Speed check: 5.7 photos a second at detail 140, so your 17,202 photos take about 50 min." */
 export function speedCheckText(rate: number, photos: number, detail: Detail): string {
   const minutes = Math.round(photos / rate / 60);
   const duration = minutes >= 90 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`;
-  const base = `Speed check: ${rate.toFixed(1)} photos/s at detail ${PREFERRED_DETAIL}`;
+  const base = `Speed check: ${rate.toFixed(1)} photos a second at detail ${PREFERRED_DETAIL}`;
   return detail === PREFERRED_DETAIL
     ? `${base}, so your ${photos.toLocaleString('en-GB')} photos take about ${duration}.`
     : `${base}: about ${duration} for your ${photos.toLocaleString('en-GB')} photos, so this library uses detail ${FALLBACK_DETAIL}, about twice as fast and nearly as good.`;

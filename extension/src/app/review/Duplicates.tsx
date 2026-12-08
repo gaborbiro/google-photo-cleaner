@@ -66,7 +66,7 @@ function Tile({ tile, focusPulse, review, stats }: { tile: TileView; focusPulse:
       </div>
       <figcaption>
         <strong>{tile.label}</strong>
-        {tile.similarityText && <span className="mono">{tile.similarityText}</span>}
+        {tile.similarityText && <span className="similarity">{tile.similarityText} <span className="similarity-percent">{tile.similarityPercentText}</span></span>}
         {tile.reasons.length > 0 && <span className="reasons">{tile.reasons.map((r) => <span key={r}>{r}</span>)}</span>}
         <span className="muted mono">{tile.caption}</span>
         <a href={tile.link} target="_blank" rel="noreferrer" tabIndex={-1}>Open in Google Photos <span aria-hidden="true">↗</span></a>

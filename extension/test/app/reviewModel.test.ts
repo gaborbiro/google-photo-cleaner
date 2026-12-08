@@ -15,7 +15,7 @@ import { checkedUsage } from '../../src/app/shared/usage';
 function member(key: string, role: GroupMember['role'], opts: Partial<GroupMember> = {}): GroupMember {
   return {
     mediaKey: key, dedupKey: `d-${key}`, takenAtMs: new Date(2026, 9, 14, 13, 0, 0).getTime(), thumbUrl: `thumb-${key}`, role,
-    similarity: role === 'KEEPER' ? 1 : 0.951, reasons: role === 'KEEPER' ? ['Sharpest'] : ['95.1% similar to the keeper'],
+    similarity: role === 'KEEPER' ? 1 : 0.951, reasons: role === 'KEEPER' ? ['Sharpest'] : ['Blurrier than the keeper'],
     previouslyReviewed: false, selectable: role !== 'REFERENCE', eligibility: role === 'REFERENCE' ? 'PROTECTED' : 'ELIGIBLE',
     protectionReasons: role === 'REFERENCE' ? ['FAVOURITE'] : [], pixels: 12_000_000, ...opts,
   };
@@ -56,6 +56,7 @@ class Fakes implements ReviewDeps {
     return {
       blocked: this.blocked, scanOutOfDate: this.scanOutOfDate, pending, deferredIds: [], totalGroups: this.pending.length, decidedGroups: decided.size,
       analysedAtMs: null, photosAnalysed: 100, photosNotAnalysed: this.notAnalysed, settings: { threshold: 0.915, windowMs: 120_000 },
+      similarityBreaks: { practicallyIdentical: 0.97, veryClose: 0.95 },
     };
   }
 
@@ -139,19 +140,41 @@ describe('the Duplicates review', () => {
     const { view } = await opened();
     expect(view()).toMatchObject({
       groupsText: '2 groups (0 decided · 2 to go)', emptyText: null, blockedText: null, notAnalysedText: null,
-      ruleText: 'Photos count as duplicates when they are at least 91.5% similar and taken within 2 minutes of each other. Nothing is trashed without your approval.',
+      ruleText: 'Photos count as duplicates when they are at least 91.5% similar and taken within 2 minutes of each other. ' +
+        'Each says how close it is to the keeper: practically identical from 97.0%, very close from 95.0%, otherwise similar, check it. ' +
+        'Nothing is trashed without your approval.',
     });
     const g = view().group!;
     expect(g.selectionText).toBe('1 of 3 photos selected for the trash');
     expect(g.warningText).toBeNull();
-    expect(g.tiles.map((t) => [t.label, t.tone, t.similarityText])).toEqual([
-      ['KEEP (recommended)', 'positive', null],
-      ['TRASH', 'negative', '95.1% similar'],
-      ['KEEP · protected (favourite)', 'neutral', '95.1% similar'],
+    expect(g.tiles.map((t) => [t.label, t.tone, t.similarityText, t.similarityPercentText])).toEqual([
+      ['KEEP (recommended)', 'positive', null, null],
+      ['TRASH', 'negative', 'Very close', '95.1% similar'],
+      ['KEEP · protected (favourite)', 'neutral', 'Very close', '95.1% similar'],
     ]);
     expect(g.tiles[0]).toMatchObject({ imageUrl: 'data:thumb-a@400', caption: '14 Oct 2026, 13:00:00 · 12.0 MP', link: 'https://photos.google.com/photo/a', focused: true });
     // The first photo is outlined from the start; only it.
     expect(g.tiles.map((t) => t.focused)).toEqual([true, false, false]);
+  });
+
+  it('says how close each photo is to the keeper in three words, from the breaks of the detail analysed at', async () => {
+    const fakes = new Fakes();
+    fakes.pending = [group('g', member('k', 'KEEPER'), member('same', 'PROPOSED', { similarity: 0.97 }), member('close', 'PROPOSED', { similarity: 0.969 }),
+      member('just', 'PROPOSED', { similarity: 0.95 }), member('shown', 'PROPOSED', { similarity: 0.9496 }), member('below', 'PROPOSED', { similarity: 0.9494 }),
+      member('edge', 'PROPOSED', { similarity: 0.915 }))];
+    const { view } = await opened(fakes);
+    expect(view().group!.tiles.map((t) => [t.similarityText, t.similarityPercentText])).toEqual([
+      [null, null],
+      ['Practically identical', '97.0% similar'],
+      ['Very close', '96.9% similar'],
+      ['Very close', '95.0% similar'],
+      // The words follow the number as shown, so they never disagree with it.
+      ['Very close', '95.0% similar'],
+      ['Similar, check it', '94.9% similar'],
+      ['Similar, check it', '91.5% similar'],
+    ]);
+    // Similarity shows once: the reasons don't repeat it.
+    expect(view().group!.tiles.flatMap((t) => t.reasons).filter((r) => r.includes('similar'))).toEqual([]);
   });
 
   it('says it is finding the groups from the start until they are ready', async () => {
@@ -540,9 +563,13 @@ describe('the Duplicates review', () => {
     const { review, view } = await opened();
     review.openViewer('a');
     await settle();
-    expect(view().viewer).toMatchObject({ imageUrl: 'data:thumb-a@1024', infoText: '1 of 3 · Recommended keeper · 14 Oct 2026, 13:00:00', selectionText: 'Kept (not selected)', tone: 'positive' });
+    expect(view().viewer).toMatchObject({
+      imageUrl: 'data:thumb-a@1024', infoText: '1 of 3 · Recommended keeper · 14 Oct 2026, 13:00:00', selectionText: 'Kept (not selected)', tone: 'positive',
+      detailText: null, detailNote: null,
+    });
     review.viewerStep(1);
-    expect(view().viewer).toMatchObject({ selectionText: 'Selected for the trash', tone: 'negative' });
+    // How close it is to the keeper, in words, with the exact number beside them.
+    expect(view().viewer).toMatchObject({ selectionText: 'Selected for the trash', tone: 'negative', detailText: 'Very close to the keeper', detailNote: '95.1% similar' });
     review.viewerToggle();
     expect(view().viewer!.selectionText).toBe('Kept (not selected)');
     review.viewerStep(5);

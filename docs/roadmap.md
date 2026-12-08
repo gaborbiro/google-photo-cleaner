@@ -120,8 +120,13 @@ packaged app: out of scope.
 
 ### Duplicates and Search
 
-- [ ] Decide how to show similarity in the review: the raw % is hard to read on its own (different
-      meals score 86%)
+- [x] Show similarity in words (2026-12-08): each photo says once how close it is to the keeper,
+      **Practically identical**, **Very close** or **Similar, check it**, with the exact % small and grey.
+      Breaks from the labels, per detail (SIMILARITY_BREAKS in i/model.ts): 0.970 and 0.950 at 140,
+      0.955 and 0.935 at 70. Above the top break no labelled pair was different and about half were the
+      same photo; the lowest band was nearly all other shots of the moment, just above where different
+      photos begin. Rests on 161 labelled pairs (34 above the threshold at 140): more labels in
+      0.90–0.97 would firm it up
 - [x] Kinds of clutter: the Clutter tab ([categories-tab.md](categories-tab.md)), tuned on the developer
       page `dev-clutter.html`. Next steps and later milestones in [cleanup-roadmap.md](cleanup-roadmap.md)
 - [ ] "Add to album…" for search results (a new album or an existing one). A write request, like

@@ -143,7 +143,7 @@ describe('AI analysis', () => {
     expect(progress.some((p) => p.stage === 'model' && p.modelPercent !== null)).toBe(true);
     const last = progress.at(-1)!;
     expect(last).toMatchObject({ photos: 10, analysed: 10, failed: 0, detail: 140 });
-    expect(last.speedCheckText).toContain('10.0 photos/s at detail 140');
+    expect(last.speedCheckText).toContain('10.0 photos a second at detail 140');
     expect(await env.store.settings('account-a')).toMatchObject({ detail: 140, modelKey: modelKey(140) });
     // The speed check's photos are kept: each photo is fingerprinted exactly once.
     expect(embedder.calls.map((c) => c.index).sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);

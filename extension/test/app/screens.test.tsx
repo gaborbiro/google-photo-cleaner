@@ -487,6 +487,11 @@ describe('clicks and keys reach what they should', () => {
     expect(root.querySelector('.duplicates .pinned-bar > .bar-warning')!.textContent).toBe('');
     expect(root.querySelector('.duplicates .bar-row .tone-text-negative')).toBeNull();
     await shows(root, 'A · Select all photos');
+    // How close each photo is to the keeper, once: in words, then the exact number small and grey (2° and 4° from the keeper).
+    expect(dupTiles(root).map((t) => t.querySelector('.similarity')?.textContent ?? null))
+      .toEqual([null, 'Practically identical 99.9% similar', 'Practically identical 99.8% similar']);
+    expect(dupTiles(root)[1]!.querySelector('.similarity .similarity-percent')!.textContent).toBe('99.9% similar');
+    expect(root.querySelector('.duplicates')!.textContent).not.toContain('similar to the keeper');
 
     press('ArrowRight');
     await vi.waitFor(() => expect(focusedTile(dupTiles(root))).toBe(1));
@@ -502,7 +507,8 @@ describe('clicks and keys reach what they should', () => {
     await vi.waitFor(() => expect(labels(root)).toEqual(['KEEP · protected (favourite)', 'TRASH', 'KEEP (your choice)']));
 
     press('Enter');
-    await shows(root, '2 of 3 · Proposed for the trash', 'Selected for the trash');
+    await shows(root, '2 of 3 · Proposed for the trash', 'Selected for the trash', 'Practically identical to the keeper');
+    expect(root.querySelector('.viewer-info .similarity-percent')!.textContent).toBe('99.9% similar');
     press('ArrowRight');
     await shows(root, '3 of 3 · Proposed for the trash');
     await shows(root, 'Kept (not selected)');

@@ -214,6 +214,8 @@ export interface ViewerProps {
     toggleText?: string;
     /** More about the photo (the Categories tab: its closest match); none when null. */
     detailText?: string | null;
+    /** A number behind [detailText], small and grey (Duplicates: the exact similarity); none when null. */
+    detailNote?: string | null;
   };
   onPrevious: () => void;
   onNext: () => void;
@@ -236,7 +238,7 @@ export function Viewer({ viewer, onPrevious, onNext, onToggle, onRotate, onClose
       <div className="viewer-info">
         <span className="mono">{viewer.infoText}</span>
         <strong className={`tone-text-${viewer.tone}`}>{viewer.selectionText}</strong>
-        {viewer.detailText && <span>{viewer.detailText}</span>}
+        {viewer.detailText && <span>{viewer.detailText}{viewer.detailNote && <> <span className="similarity-percent">{viewer.detailNote}</span></>}</span>}
         {viewer.statusText && <span className="muted">{viewer.statusText}</span>}
         {viewer.rotationText && <span className="muted">{viewer.rotationText}</span>}
       </div>

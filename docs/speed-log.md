@@ -7,7 +7,7 @@ fit together (`extension/test/app/analysisSpeed.test.ts`, simulated) and what th
 
 **Before a release** (`docs/extension-manual-checks.md`, step 8): run the analysis on your own library at
 full speed for at least 10 minutes, then add a row for your computer with what the review tab shows in step 2
-(photos/s over the last minute and the "Per photo (ms)" line) and the speed check from Copy diagnostics.
+(photos a second and the "Per photo (ms)" line) and the speed check from Copy diagnostics.
 **More than 10% slower than the last row for the same computer: find out why before releasing** (the
 per-photo line says which step grew).
 

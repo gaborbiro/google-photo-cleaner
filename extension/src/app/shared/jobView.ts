@@ -229,7 +229,7 @@ function analysingView(scan: ScanJob, job: AnalysisJob, nowMs: number, surface: 
     lines.push(`Analysed: ${n(p.newAnalysed)} of ${n(p.newPhotos)} photos` + (p.failed > 0 ? ` · ${n(p.failed)} could not be fetched (tried again next time)` : ''));
   }
   if (job.status === 'running' && p.photosPerSecond !== null) {
-    lines.push(`${p.photosPerSecond.toFixed(1)} photos/s over the last minute` + (p.etaSeconds !== null ? ` · about ${duration(p.etaSeconds)} left` : ''));
+    lines.push(`${p.photosPerSecond.toFixed(1)} photos a second` + (p.etaSeconds !== null ? ` · about ${duration(p.etaSeconds)} left` : ''));
   }
   // Where each photo's time goes: only in the review tab, which has room for it.
   if (surface === 'tab' && job.status === 'running' && p.perPhotoMs !== null) {

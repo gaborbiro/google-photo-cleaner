@@ -183,8 +183,8 @@ object DuplicateGrouper {
             if (isEmpty()) add("Best balance of sharpness, resolution and exposure")
         }
 
+        /** How similar it is to the keeper is not repeated here: the review shows that once, in words. */
         private fun deletionReasons(photo: PhotoFacts, keeper: PhotoFacts, similarity: Double): List<String> = buildList {
-            add("${oneDecimal(similarity * 100)}% similar to the keeper")
             if (isEditedCopyOf(keeper, photo, similarity)) add("Original of the edited copy being kept")
             if (keeper.sharpness > 0 && photo.sharpness < keeper.sharpness * 0.7) add("Blurrier than the keeper")
             val pixels = photo.pixels
@@ -193,7 +193,6 @@ object DuplicateGrouper {
                 add("Lower resolution (${oneDecimal(pixels / 1e6)} MP vs ${oneDecimal(keeperPixels / 1e6)} MP)")
             }
             if (photo.clipped > keeper.clipped + 0.05) add("More over- or under-exposed")
-            if (size == 1) add("Near-identical shot")
         }
 
         private fun referenceReasons(photo: PhotoFacts): List<String> = when (photo.eligibility) {

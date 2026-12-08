@@ -49,3 +49,28 @@ export function chooseDetail(photosPerSecondAtPreferred: number, photosToAnalyse
  *   no more; the desktop's 0.925 (used before) found 75.6%.
  */
 export const DUPLICATE_THRESHOLD: Record<Detail, number> = { 140: 0.915, 70: 0.915 };
+
+/**
+ * Where the words for how close a photo is to its keeper change: "Practically identical" from
+ * [practicallyIdentical] up, "Very close" from [veryClose], "Similar, check it" from the threshold.
+ * They only change the word shown, never what is grouped or proposed. From the same labels as the
+ * threshold, scored again on 2026-12-08 (dev-calibration.html; 161 of the 180 pairs still had both
+ * photos, 24 same, 47 near-duplicate, 90 different):
+ * - 140, practically identical from 0.970: the lowest step above every pair labelled different; the
+ *   26 pairs there were all duplicates, half of them the same photo. Very close from 0.950: 22 of 23
+ *   were duplicates (the one different pair at 0.968), 7 the same photo. From the threshold to 0.950
+ *   all 11 were duplicates, but only 1 the same photo: mostly other shots of the moment, and just under
+ *   the threshold 3 of 7 pairs were different photos.
+ * - 70 runs lower (no different pair above 0.911), so its breaks are where its words hold the same
+ *   kinds of pairs as at 140. Practically identical from 0.955: 23 pairs, all duplicates, 13 the same
+ *   photo. Very close from 0.935: 23 pairs, all duplicates, 7 the same photo. From the threshold to
+ *   0.935: 13 pairs, all duplicates, 2 the same photo; just under the threshold 2 of 3 were different.
+ */
+export interface SimilarityBreaks {
+  practicallyIdentical: number;
+  veryClose: number;
+}
+export const SIMILARITY_BREAKS: Record<Detail, SimilarityBreaks> = {
+  140: { practicallyIdentical: 0.97, veryClose: 0.95 },
+  70: { practicallyIdentical: 0.955, veryClose: 0.935 },
+};

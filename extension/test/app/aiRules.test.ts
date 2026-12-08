@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { decidePace } from '../../src/app/ai/gentle';
-import { chooseDetail, modelKey } from '../../src/app/ai/model';
+import { chooseDetail, DUPLICATE_THRESHOLD, modelKey, SIMILARITY_BREAKS } from '../../src/app/ai/model';
 import { mostSimilar } from '../../src/app/ai/similar';
 import { speedCheckText } from '../../src/app/ai/analysis';
 
@@ -24,7 +24,7 @@ describe('choosing the detail', () => {
   });
 
   it('says what the speed check found, in plain words', () => {
-    expect(speedCheckText(5.7, 17_202, 140)).toBe('Speed check: 5.7 photos/s at detail 140, so your 17,202 photos take about 50 min.');
+    expect(speedCheckText(5.7, 17_202, 140)).toBe('Speed check: 5.7 photos a second at detail 140, so your 17,202 photos take about 50 min.');
     expect(speedCheckText(1.5, 50_000, 70)).toContain('so this library uses detail 70');
   });
 });
@@ -44,6 +44,15 @@ describe('gentle mode', () => {
 
   it('goes at full speed when nobody is using the computer', () => {
     expect(decidePace({ fullSpeed: false, onBattery: false, userActive: false }, 400)).toEqual({ kind: 'go' });
+  });
+});
+
+describe('the words for how close a photo is to its keeper', () => {
+  it.each([140, 70] as const)('at detail %i they start above the threshold, in order', (detail) => {
+    const { veryClose, practicallyIdentical } = SIMILARITY_BREAKS[detail];
+    expect(DUPLICATE_THRESHOLD[detail]).toBeLessThan(veryClose);
+    expect(veryClose).toBeLessThan(practicallyIdentical);
+    expect(practicallyIdentical).toBeLessThan(1);
   });
 });
 

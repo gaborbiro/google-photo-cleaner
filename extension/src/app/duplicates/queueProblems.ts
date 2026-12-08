@@ -1,8 +1,9 @@
-// What went wrong in the trash queue, for the banner above the review tab's tabs. The queue is shared by
-// Duplicates, Clutter and Search, so its problems show whichever tab is open, not inside one of them.
+// What went wrong in the trash queue, and whether it checks for new photos first, for the banner above the review
+// tab's tabs. The queue is shared by Duplicates, Clutter and Search, so this shows whichever tab is open, not inside one of them.
 
 import { INCOMPATIBLE_TEXT } from '../shared/googleProblems';
 import { count } from '../shared/format';
+import type { TrashQueueStatus } from './trash';
 
 /** What the trash queue's saved jobs say went wrong (read by trashQueueProblems in session.ts). */
 export interface TrashQueueProblems {
@@ -19,6 +20,9 @@ export interface TrashQueueProblems {
 export const NO_QUEUE_PROBLEMS: TrashQueueProblems = { stopped: false, failed: 0, failedReason: null, restoreFailing: 0, restoreReason: null };
 
 export const QUEUE_STOPPED_TEXT = `Photos waiting for the trash were not moved. ${INCOMPATIBLE_TEXT}`;
+/** Queued photos wait while the queue's own check for new photos runs (trash.ts): Google Photos must stay open. */
+export const checkingFirstText = (photos: number) =>
+  `Checking for new photos before moving ${count(photos, 'photo', 'photos')} to the trash. Keep Google Photos open until they're in the trash.`;
 export const QUEUE_UNREADABLE_TEXT = "The trash queue could not be read, so what it is doing isn't shown. Reload this tab to try again.";
 
 /** "(Google Photos accepted the request, but the photo is not in its trash)", without a doubled full stop. */
@@ -33,6 +37,8 @@ export interface QueueProblemsView {
 export class QueueProblemsModel {
   private readonly listeners = new Set<() => void>();
   private problems: TrashQueueProblems = NO_QUEUE_PROBLEMS;
+  /** Photos queued while the queue checks for new photos first; 0 when it isn't. */
+  private checkingFirst = 0;
   private unreadable = false;
   private view: QueueProblemsView = { lines: [] };
 
@@ -43,9 +49,10 @@ export class QueueProblemsModel {
 
   getView = (): QueueProblemsView => this.view;
 
-  /** The problems were read. */
-  set(problems: TrashQueueProblems): void {
+  /** The problems and the queue's status were read. */
+  set(problems: TrashQueueProblems, status: Pick<TrashQueueStatus, 'counts' | 'checkingFirst'>): void {
     this.problems = problems;
+    this.checkingFirst = status.checkingFirst ? status.counts.QUEUED ?? 0 : 0;
     this.unreadable = false;
     this.publish();
   }
@@ -61,6 +68,7 @@ export class QueueProblemsModel {
     this.view = {
       lines: [
         ...(this.unreadable ? [QUEUE_UNREADABLE_TEXT] : []),
+        ...(this.checkingFirst > 0 ? [checkingFirstText(this.checkingFirst)] : []),
         ...(p.stopped ? [QUEUE_STOPPED_TEXT] : []),
         ...(p.failed > 0 ? [`${count(p.failed, 'photo', 'photos')} could not be moved to the trash${reasonOf(p.failedReason)}.`] : []),
         ...(p.restoreFailing > 0

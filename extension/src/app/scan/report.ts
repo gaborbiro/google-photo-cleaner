@@ -42,7 +42,9 @@ export interface Classification {
       runStatusReason: string | null;
       startedAtMs: number;
       finishedAtMs: number | null;
-      phases: { name: string; completed: boolean; pages: number; entries: number; duplicates: number }[];
+      /** When the full read behind the albums' contents started: [startedAtMs], or earlier for a quick refresh. */
+      albumsReadAtMs: number;
+      phases:{ name: string; completed: boolean; pages: number; entries: number; duplicates: number }[];
       albumsListed: number;
       albumsFullyRead: number;
       /** Albums whose entries can't be trusted: any one makes the coverage incomplete. */
@@ -57,8 +59,20 @@ export interface Classification {
   items: { mediaKey: string; dedupKey: string; mediaType: StoredMediaType | null; eligibility: Eligibility; protectionReasons: string[]; unknownReasons: UnknownReason[] }[];
 }
 
-/** How old a scan may be before it no longer proves what is protected (the shared rules' limit: a day). */
+/**
+ * How old a scan may be before it no longer proves what is protected (the shared rules' limit: a day). Its album
+ * contents count from the start of the full read that read them, which a quick refresh carries over (quickRefresh.ts).
+ */
 export const SCAN_MAX_AGE_MS = defaultMaxAgeMs();
+
+/**
+ * Why a scan is out of date, in the user's words. True whenever it is, unless the clock moved back: a scan's albums
+ * are read in full no later than it finishes, so one that finished more than a day ago read them more than a day ago too.
+ */
+export const ALBUMS_READ_TOO_LONG_AGO = 'your albums were last read in full more than a day ago';
+/** What happens to photos trashed while the scan is out of date (the trash queue starts the check, duplicates/trash.ts). */
+export const TRASH_WAITS_FOR_CHECK =
+  'Photos you trash wait in the queue while Photo Cleaner checks for new photos by itself (a few minutes), then go to the trash. Keep Google Photos open until then.';
 
 /**
  * Applies the shared protection rules to a snapshot, with the user's protection [choices] and the photos the user
@@ -203,10 +217,12 @@ export function reportView(classification: Classification): ReportView {
   const [title, tone]: [string, Tone] = !coverage.isComplete
     ? [`No photo can be trashed: ${listed(blocking)}`, 'bad']
     : coverage.isStale
-      ? ['The last scan is more than a day old: no photo can be trashed until you check for new photos', 'warn']
+      ? [`The scan is out of date: ${ALBUMS_READ_TOO_LONG_AGO}. No photo can be trashed until you check for new photos`, 'warn']
       : ['Protection coverage complete', 'good'];
   const coverageLines = [
     `Scan started ${time(coverage.startedAtMs)}` + (coverage.finishedAtMs !== null ? `, finished ${time(coverage.finishedAtMs)}` : ', not finished'),
+    // A quick refresh (quickRefresh.ts): what album a photo is in is as old as the full read it carried albums from.
+    ...(coverage.albumsReadAtMs < coverage.startedAtMs ? [`Unchanged albums carried over from the full read started ${time(coverage.albumsReadAtMs)}`] : []),
     ...(coverage.runStatusReason ? [`Last stop: ${coverage.runStatusReason}`] : []),
     ...coverage.phases.map((p) =>
       `${PHASE_LABELS[p.name] ?? p.name}: ${count(p.entries, 'entry', 'entries')} in ${count(p.pages, 'page', 'pages')}` +
@@ -226,7 +242,7 @@ export function reportView(classification: Classification): ReportView {
   };
   const albumLine = (i: AlbumIssue) => `Album “${i.albumTitle ?? 'untitled'}” ${issueKinds[i.kind]}: ${i.detail}`;
   const diagnosticLines = [
-    `Blocking trashing: ${blocking.length > 0 ? listed(blocking) : 'nothing'}${coverage.isStale ? '; the scan is also more than a day old' : ''}`,
+    `Blocking trashing: ${blocking.length > 0 ? listed(blocking) : 'nothing'}${coverage.isStale ? '; the scan is also out of date' : ''}`,
     ...coverage.albumIssues.map((i, index) => `Album issue ${index + 1} (blocks): ${albumFactsLine(i, issueKinds)}`),
     ...coverage.albumWarnings.map((i, index) => `Album note ${index + 1} (doesn't block): ${albumFactsLine(i, issueKinds)}`),
     ...reasonLines(classification),

@@ -9,8 +9,9 @@
 //   and then. So a photo kept after it was queued is refused by the next batch's check.
 // - Only a completed scan run is kept, and a completed run is never changed afterwards: a new scan
 //   is a new run (scan/session.ts), and the data comes from the same read as the run it is keyed on.
-// - The shared rules read the time only to say whether the scan is out of date. That is asked of
-//   them again on every use (with the run alone); once it is, the kept classification is dropped.
+// - The shared rules read the time only to say whether the scan is out of date (from its finish and
+//   from when its albums were read in full, both on the run). That is asked of them again on every
+//   use (with the run alone); once it is, the kept classification is dropped.
 
 import type { IndexedDbPreferences, ProtectionChoices } from '../shared/preferences';
 import type { IndexedDbInventoryStore } from './inventoryStore';

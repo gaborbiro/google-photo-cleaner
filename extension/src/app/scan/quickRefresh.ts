@@ -4,16 +4,26 @@
 // list). An album's contents are carried over from the previous completed read when Google reports the same
 // item count and the same modified time for it, and that read had it complete and matching its count. Tried
 // on a real library (2026-12-07, refreshAudit.ts): photos added, a photo swapped with the count unchanged, a
-// photo added to a friend's shared album; the modified time changed every time.
+// photo added to a friend's shared album; the modified time changed every time. Again on 2026-12-08: a photo
+// added to an album from the phone app was noticed (82 albums listed, 81 carried over, 1 album page read).
 //
-// What it rests on is Google's modified time, so a full read comes back once the last one is
-// [FULL_READ_EVERY_MS] old, and every full read checks what a quick refresh would have missed
-// (refreshAudit.ts, in Copy diagnostics).
+// What it rests on is Google's modified time, and the evidence for it is still thin. So nothing is trashed on
+// album contents from a full read that started more than a day ago: the shared rules date a scan's album
+// contents from the full read behind them ([ScanRun.fullReadStartedAtMs]) and call the scan out of date with
+// the same freshness limit as its finish. A quick refresh builds only on a full read less than
+// [FULL_READ_EVERY_MS] old, that same limit, so a scan too old to trash from is always followed by a full read.
+// (A quick refresh late in the day can leave a scan that goes out of date soon after; the owner accepted that.)
+// Every full read checks what a quick refresh would have missed (refreshAudit.ts, in Copy diagnostics). Decided
+// on 2026-12-08 (docs/roadmap.md).
 
 import type { AlbumRecord, AlbumStatus, ScanRun } from './model';
+import { SCAN_MAX_AGE_MS } from './report';
 
-/** How old the last full read may be before a refresh reads everything again. */
-export const FULL_READ_EVERY_MS = 7 * 86_400_000;
+/**
+ * How old the last full read may be before a refresh reads everything again: the shared rules' freshness limit,
+ * so a quick refresh never builds on album contents already too old to trash from.
+ */
+export const FULL_READ_EVERY_MS = SCAN_MAX_AGE_MS;
 
 /** What a quick refresh carries albums over from. */
 export interface RefreshBasis {

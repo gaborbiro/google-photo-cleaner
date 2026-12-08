@@ -5,7 +5,7 @@ import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it } from 'vitest';
 import { IndexedDbReviewStore } from '../../src/app/duplicates/reviewStore';
-import { processTrashQueue, recoverInterrupted, type TrashQueueDeps, type TrashTarget } from '../../src/app/duplicates/trash';
+import { CHECKING_FIRST_TEXT, processTrashQueue, readTrashQueueStatus, recoverInterrupted, type TrashQueueDeps, type TrashTarget } from '../../src/app/duplicates/trash';
 import type { Classification } from '../../src/app/scan/report';
 import { classifyLatest, fakeDedupKey, fakeItem, FakePhotos, FakeTrash, newStore, NOW, scan } from './fakes';
 
@@ -163,12 +163,31 @@ describe('review decisions and the trash queue', () => {
     expect(await review.jobs('account-a', ['QUEUED'])).toHaveLength(1);
   });
 
-  it('an out-of-date library scan holds the queue', async () => {
-    const { review, deps, rescan } = await setup();
+  it('an out-of-date library scan holds the queue, which starts a check for new photos itself; reading its status starts none', async () => {
+    const { review, trash, deps, rescan } = await setup();
+    let checks = 0;
+    const checking = { ...deps, checkForNewPhotos: async () => { checks++; } };
     await review.recordDecision('account-a', 'g1', 'APPROVED', [item(1)], members(0, 1), NOW);
     await rescan(NOW + 25 * 3_600_000);
-    expect((await processTrashQueue(deps)).waitingReason).toBe('Waiting: the library scan is out of date. Check for new photos to continue.');
+    expect(await readTrashQueueStatus(checking)).toEqual({ counts: { QUEUED: 1 }, waitingReason: CHECKING_FIRST_TEXT, checkingFirst: true });
+    expect(checks).toBe(0);
+    expect(await processTrashQueue(checking)).toEqual({ counts: { QUEUED: 1 }, waitingReason: CHECKING_FIRST_TEXT, checkingFirst: true });
+    expect(checks).toBe(1);
+    expect(await trash.inTrash('account-a', [fakeDedupKey(1)])).toEqual(new Map([[fakeDedupKey(1), false]]));
+    // Without a way to start one (no background page), it only waits.
+    expect((await processTrashQueue(deps)).checkingFirst).toBe(true);
     expect(await review.jobs('account-a', ['QUEUED'])).toHaveLength(1);
+  });
+
+  it('an unfinished scan that is not running holds the queue without starting a check: it stays as the user or the problem left it', async () => {
+    const { review, deps, rescan } = await setup();
+    let checks = 0;
+    await review.recordDecision('account-a', 'g1', 'APPROVED', [item(1)], members(0, 1), NOW);
+    await rescan(NOW, { stopEarly: true });
+    expect(await processTrashQueue({ ...deps, checkForNewPhotos: async () => { checks++; } })).toEqual({
+      counts: { QUEUED: 1 }, waitingReason: 'Waiting: the library scan is unfinished. Finish it to continue.', checkingFirst: false,
+    });
+    expect(checks).toBe(0);
   });
 
   it('failures are recorded per photo', async () => {

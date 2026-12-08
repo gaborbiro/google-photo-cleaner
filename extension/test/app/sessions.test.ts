@@ -10,13 +10,15 @@ import { modelKey } from '../../src/app/ai/model';
 import { FACE_MODEL } from '../../src/app/ai/faces';
 import { duplicateMoments, duplicatesStores, refreshReviewSummary, reviewDeps, trashQueueDeps, trashQueuePass, trashQueueProblems } from '../../src/app/duplicates/session';
 import { INCOMPATIBLE_TEXT } from '../../src/app/shared/googleProblems';
-import { processTrashQueue } from '../../src/app/duplicates/trash';
+import { CHECKING_FIRST_TEXT, processTrashQueue } from '../../src/app/duplicates/trash';
 import { searchDeps, searchStores } from '../../src/app/search/session';
 import type { PlaceInfo } from '../../src/app/categories/categoriesModel';
 import { IndexedDbChoicesStore } from '../../src/app/categories/choices';
 import { categoriesDeps, type CategoriesStores } from '../../src/app/categories/session';
 import { AXIS_LIST, STARTING_AXIS_SETTINGS } from '../../src/app/search/clutterAxes';
 import { ALL_PROTECTED } from '../../src/app/shared/preferences';
+import { ScanStats } from '../../src/app/shared/runStats';
+import { SourceError } from '../../src/app/scan/source';
 import { fakeDedupKey, fakeItem, FakeGoogle, FakePhotos, NOW, scan } from './fakes';
 
 /** A unit vector at [degrees]: photos 3° apart are 99.9% similar. */
@@ -87,16 +89,30 @@ describe('Search sweeps: checked again just before anything is queued', () => {
     expect(await stores.review.activeDecisions('account-a')).toMatchObject([{ items: [{ mediaKey: 'lib-3' }] }]);
   });
 
-  it('refuses when the scan is out of date, which can still be searched', async () => {
-    const { stores } = await library();
-    const dayLater = searchDeps('account-a', stores, () => NOW + 25 * 60 * 60 * 1000);
+  // Changed on 2026-12-08 at the owner's wish: it used to refuse. What it protects stays: nothing reaches the trash
+  // before a fresh scan says it may.
+  it('on a scan out of date, which can still be searched, a sweep is queued; the queue checks for new photos and sends only what the fresh scan allows', async () => {
+    const { stores, source, duplicates, google } = await library();
+    const DAY_LATER = NOW + 25 * 60 * 60 * 1000;
+    const dayLater = searchDeps('account-a', stores, () => DAY_LATER, () => {});
     const old = await dayLater.loadLibrary();
     expect(old).toMatchObject({ blocked: null, scanOutOfDate: true });
     expect(old.photos.get('lib-3')!.eligible).toBe(true);
     expect(old.photos.get('lib-0')!.eligible).toBe(false); // the favourite stays protected
-    await expect(dayLater.sweep(['lib-3'])).rejects.toThrow(/more than a day old/);
-    expect(await stores.review.activeDecisions('account-a')).toEqual([]);
-    expect(await searchDeps('account-a', stores, () => NOW).loadLibrary()).toMatchObject({ blocked: null, scanOutOfDate: false });
+    expect(await dayLater.sweep(['lib-0', 'lib-3', 'lib-4'])).toEqual({ queued: ['lib-3', 'lib-4'], leftOut: ['lib-0'] });
+    // The queue sends nothing on the old scan: it starts a check for new photos.
+    let checks = 0;
+    const pass = () => trashQueuePass('account-a', duplicates, () => DAY_LATER, async () => { checks++; });
+    expect(await pass()).toMatchObject({ counts: { QUEUED: 2 }, checkingFirst: true });
+    expect(checks).toBe(1);
+    expect(google.trash.size).toBe(0);
+    // The check finds lib-4 favourited since: it is never sent.
+    source.library[4] = fakeItem(4, { isFavourite: true });
+    source.favourites = [source.library[0]!, source.library[4]!];
+    await scan(source, stores.inventory, { nowMs: DAY_LATER });
+    expect(await pass()).toMatchObject({ counts: { COMPLETED: 1, BLOCKED: 1 }, checkingFirst: false });
+    expect([...google.trash]).toEqual([fakeDedupKey(3)]);
+    expect(checks).toBe(1);
   });
 
   it('each photo comes with the quality the scan measured beside its fingerprint (2026-12-04, for Accidental shots)', async () => {
@@ -174,12 +190,17 @@ describe('the Categories tab trashes a batch: checked again just before anything
     expect(await categories.trash(RECEIPTS, ['lib-0'])).toMatchObject({ queued: ['lib-0'], leftOut: [] });
   });
 
-  it('refuses when the scan is out of date; nothing is recorded', async () => {
-    const { categoryStores, stores } = await withCategories();
-    const dayLater = categoriesOf(categoryStores, () => NOW + 25 * 60 * 60 * 1000);
+  // Changed on 2026-12-08 at the owner's wish: it used to refuse.
+  it('on a scan out of date, a batch is queued as that scan had it; the queue checks for new photos before sending any', async () => {
+    const { categoryStores, duplicates, google } = await withCategories();
+    const DAY_LATER = NOW + 25 * 60 * 60 * 1000;
+    const dayLater = categoriesOf(categoryStores, () => DAY_LATER);
     expect(await dayLater.loadLibrary()).toMatchObject({ blocked: null, scanOutOfDate: true });
-    await expect(dayLater.trash(RECEIPTS, ['lib-3'])).rejects.toThrow(/more than a day old/);
-    expect(await stores.review.activeDecisions('account-a')).toEqual([]);
+    expect(await dayLater.trash(RECEIPTS, ['lib-0', 'lib-3'])).toMatchObject({ queued: ['lib-3'], leftOut: ['lib-0'] });
+    let checks = 0;
+    expect(await trashQueuePass('account-a', duplicates, () => DAY_LATER, async () => { checks++; })).toMatchObject({ counts: { QUEUED: 1 }, checkingFirst: true });
+    expect(checks).toBe(1);
+    expect(google.trash.size).toBe(0);
   });
 
   it('undo or restore by batch: only that batch, and the queue brings its photos back', async () => {
@@ -206,12 +227,101 @@ describe('Duplicates from a scan more than a day old', () => {
     expect(members.filter((m) => m.selectable).map((m) => m.mediaKey).sort()).toEqual(['lib-1', 'lib-2']);
   });
 
-  it('the trash queue still waits for a fresh scan', async () => {
+  it('an approval is recorded, and the trash queue still waits for a fresh scan, checking for new photos first', async () => {
     const { stores, duplicates, google } = await library();
-    await stores.review.recordDecision('account-a', 'g', 'APPROVED', [{ mediaKey: 'lib-1', dedupKey: fakeDedupKey(1) }], ['lib-1'], NOW);
-    const pass = await trashQueuePass('account-a', duplicates, () => NOW + 25 * 60 * 60 * 1000);
-    expect(pass.waitingReason).toBe('Waiting: the library scan is out of date. Check for new photos to continue.');
+    const DAY_LATER = NOW + 25 * 60 * 60 * 1000;
+    const review = reviewDeps('account-a', duplicates, () => DAY_LATER, () => {});
+    const group = (await review.loadQueue()).pending[0]!;
+    await review.record(group, 'APPROVED', [{ mediaKey: 'lib-1', dedupKey: fakeDedupKey(1) }]);
+    expect(await stores.review.activeDecisions('account-a')).toMatchObject([{ kind: 'APPROVED', items: [{ mediaKey: 'lib-1' }] }]);
+    const pass = await trashQueuePass('account-a', duplicates, () => DAY_LATER);
+    expect(pass).toMatchObject({ waitingReason: CHECKING_FIRST_TEXT, checkingFirst: true });
     expect(google.trash.size).toBe(0);
+  });
+});
+
+describe('after a quick refresh, trashing rests on the full read its albums come from (2026-12-08)', () => {
+  const HOUR = 3_600_000;
+  const RECEIPTS: PlaceInfo = { id: 'receipts', label: 'Receipts and invoices', about: 'Receipts.', kind: 'clutter' };
+  /** A day after the full read at NOW, but only 13 hours after the check at [CHECKED_AT]. */
+  const DAY_AFTER_FULL_READ = NOW + 24 * HOUR + 1;
+  const CHECKED_AT = NOW + 11 * HOUR;
+
+  /** [library], checked again 11 hours on: a quick refresh, its unchanged albums carried over from the full read at NOW. */
+  async function refreshed() {
+    const lib = await library();
+    await scan(lib.source, lib.stores.inventory, { nowMs: CHECKED_AT });
+    expect(await lib.stores.inventory.latestRun('account-a')).toMatchObject({ status: 'COMPLETED', startedAtMs: CHECKED_AT, basisRunId: expect.any(Number), fullReadStartedAtMs: NOW });
+    return lib;
+  }
+
+  // Changed on 2026-12-08 at the owner's wish: these used to refuse. Now they queue, and the queue checks for new photos first.
+  it('Search: a sweep a day after the full read, though checked 13 hours ago, is queued and waits for a check for new photos', async () => {
+    const { stores, duplicates, google } = await refreshed();
+    expect(await searchDeps('account-a', stores, () => DAY_AFTER_FULL_READ - 2).loadLibrary()).toMatchObject({ blocked: null, scanOutOfDate: false });
+    const later = searchDeps('account-a', stores, () => DAY_AFTER_FULL_READ, () => {});
+    const library = await later.loadLibrary();
+    expect(library).toMatchObject({ blocked: null, scanOutOfDate: true });
+    expect(library.photos.get('lib-3')!.eligible).toBe(true); // shown as it was when it finished
+    expect(await later.sweep(['lib-3'])).toMatchObject({ queued: ['lib-3'] });
+    expect(await trashQueuePass('account-a', duplicates, () => DAY_AFTER_FULL_READ)).toMatchObject({ checkingFirst: true });
+    expect(google.trash.size).toBe(0);
+  });
+
+  it('Clutter: a batch is queued the same and waits', async () => {
+    const { stores, factory, duplicates, google } = await refreshed();
+    const categoryStores: CategoriesStores = { ...stores, choices: new IndexedDbChoicesStore(factory) };
+    const later = categoriesDeps('account-a', categoryStores, {
+      list: { categories: AXIS_LIST.categories.filter((c) => c.id === 'receipts'), exceptions: [] },
+      settings: STARTING_AXIS_SETTINGS.raw,
+      fingerprints: async () => new Map(),
+    }, () => DAY_AFTER_FULL_READ, () => {});
+    expect(await later.loadLibrary()).toMatchObject({ blocked: null, scanOutOfDate: true });
+    expect(await later.trash(RECEIPTS, ['lib-3'])).toMatchObject({ queued: ['lib-3'] });
+    expect(await trashQueuePass('account-a', duplicates, () => DAY_AFTER_FULL_READ)).toMatchObject({ checkingFirst: true });
+    expect(google.trash.size).toBe(0);
+  });
+
+  it('Duplicates: the groups are shown as the scan finished, protected photos still protected', async () => {
+    const { duplicates } = await refreshed();
+    const old = await reviewDeps('account-a', duplicates, () => DAY_AFTER_FULL_READ).loadQueue();
+    expect(old).toMatchObject({ blocked: null, scanOutOfDate: true });
+    expect(old.pending[0]!.members.find((m) => m.mediaKey === 'lib-0')).toMatchObject({ selectable: false, eligibility: 'PROTECTED' });
+  });
+
+  it('a check paused and resumed more than a day after the full read is out of date as soon as it finishes, and still shown as it finished', async () => {
+    const { source, stores, duplicates, google } = await library();
+    source.failure = (op) => (op === 'albums' ? new SourceError('SESSION', 'signed out', 401) : null);
+    expect((await scan(source, stores.inventory, { nowMs: NOW + HOUR })).outcome.kind).toBe('paused');
+    source.failure = () => null;
+    const resumedAt = NOW + 26 * HOUR;
+    expect((await scan(source, stores.inventory, { nowMs: resumedAt })).outcome).toEqual({ kind: 'completed' });
+    expect(await stores.inventory.latestRun('account-a')).toMatchObject({ finishedAtMs: resumedAt, fullReadStartedAtMs: NOW });
+    const queue = await reviewDeps('account-a', duplicates, () => resumedAt).loadQueue();
+    expect(queue).toMatchObject({ blocked: null, scanOutOfDate: true });
+    expect(queue.pending[0]!.members.filter((m) => m.selectable).map((m) => m.mediaKey).sort()).toEqual(['lib-1', 'lib-2']);
+    const search = searchDeps('account-a', stores, () => resumedAt, () => {});
+    expect(await search.loadLibrary()).toMatchObject({ blocked: null, scanOutOfDate: true });
+    expect(await search.sweep(['lib-3'])).toMatchObject({ queued: ['lib-3'] });
+    expect(await trashQueuePass('account-a', duplicates, () => resumedAt)).toMatchObject({ checkingFirst: true });
+    expect(google.trash.size).toBe(0);
+  });
+
+  it('the trash queue: a photo approved after the check waits, starts a check itself, and goes once a check has read every album again', async () => {
+    const { stores, duplicates, google, source } = await refreshed();
+    expect(await searchDeps('account-a', stores, () => CHECKED_AT, () => {}).sweep(['lib-3'])).toMatchObject({ queued: ['lib-3'] });
+    let checks = 0;
+    const pass = await trashQueuePass('account-a', duplicates, () => DAY_AFTER_FULL_READ, async () => { checks++; });
+    expect(pass).toMatchObject({ waitingReason: CHECKING_FIRST_TEXT, checkingFirst: true });
+    expect(checks).toBe(1);
+    expect(google.trash.size).toBe(0);
+    // Check for new photos: a full read now, so the queue carries on.
+    const stats = new ScanStats();
+    await scan(source, stores.inventory, { stats, nowMs: DAY_AFTER_FULL_READ });
+    expect(stats.stats.read?.kind).toBe('full read');
+    const after = await trashQueuePass('account-a', duplicates, () => DAY_AFTER_FULL_READ + 60_000);
+    expect(after.waitingReason).toBeNull();
+    expect([...google.trash]).toEqual([fakeDedupKey(3)]);
   });
 });
 
@@ -409,7 +519,7 @@ describe('the trash queue checks batches against one classification per scan and
     await lib.search.sweep(['lib-3', 'lib-4']);
     await pass();
     clock.ms = NOW + 25 * 60 * 60 * 1000;
-    expect((await pass()).waitingReason).toBe('Waiting: the library scan is out of date. Check for new photos to continue.');
+    expect(await pass()).toMatchObject({ waitingReason: CHECKING_FIRST_TEXT, checkingFirst: true });
     expect([...lib.google.trash]).toEqual([fakeDedupKey(3)]);
   });
 
@@ -420,7 +530,8 @@ describe('the trash queue checks batches against one classification per scan and
     await pass();
     await lib.stores.inventory.createRun('account-a', NOW);
     const snapshots = vi.spyOn(lib.duplicates.inventory, 'snapshot');
-    for (let i = 0; i < 2; i++) expect((await pass()).waitingReason).toBe('Waiting: the library scan is unfinished. Finish it to continue.');
+    // A scan being read is a check for new photos under way: the banner says the photos wait for it.
+    for (let i = 0; i < 2; i++) expect(await pass()).toMatchObject({ waitingReason: CHECKING_FIRST_TEXT, checkingFirst: true });
     expect(snapshots).toHaveBeenCalledTimes(2);
     expect([...lib.google.trash]).toEqual([fakeDedupKey(3)]);
   });

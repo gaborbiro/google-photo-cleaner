@@ -126,6 +126,27 @@ describe('the background page', () => {
     await vi.waitFor(() => expect(sentKinds(sendMessage).at(-1)).toBe('app-engine-idle'), { timeout: 5_000 });
   }, 10_000);
 
+  it('queued trash work on a scan out of date starts a check for new photos there, and sends nothing meanwhile (2026-12-08)', async () => {
+    await scan(new FakePhotos([fakeItem(0), fakeItem(1)]), new IndexedDbInventoryStore(indexedDB));
+    vi.spyOn(Date, 'now').mockReturnValue(NOW + 25 * 3_600_000); // its albums were read in full more than a day ago
+    const review = new IndexedDbReviewStore(indexedDB);
+    await review.recordDecision('account-a', 'group-a', 'APPROVED', [{ mediaKey: 'lib-1', dedupKey: fakeDedupKey(1) }], ['lib-0', 'lib-1'], NOW);
+    const { chrome, sendMessage } = offscreenChrome((message) => {
+      if (message.kind !== 'app-run-op') return undefined;
+      if (message.op === 'status') return { ok: true, data: { accountFingerprint: 'account-a' } };
+      return new Promise(() => {}); // the check reads on
+    });
+    vi.stubGlobal('chrome', chrome);
+    const jobs = new IndexedDbJobStore(indexedDB);
+
+    await import('../../src/app/engine/main');
+
+    await vi.waitFor(async () => expect(await jobs.get(jobId('library-scan', 'account-a'))).toMatchObject({ status: 'running', startedAtMs: NOW + 25 * 3_600_000 }), { timeout: 5_000 });
+    await vi.waitFor(() => expect(sentKinds(sendMessage)).toContain('listLibraryPage'), { timeout: 5_000 });
+    expect(sentKinds(sendMessage)).not.toContain('moveToTrash');
+    expect(await review.jobs('account-a', ['QUEUED'])).toHaveLength(1);
+  }, 10_000);
+
   it('when the AI fails part-way through an analysis, it keeps the job running, logs the problem and asks for a fresh page', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const items = Array.from({ length: 60 }, (_, i) => fakeItem(i));

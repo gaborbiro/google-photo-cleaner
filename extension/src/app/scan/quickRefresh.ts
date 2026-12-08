@@ -11,18 +11,19 @@
 // album contents from a full read that started more than a day ago: the shared rules date a scan's album
 // contents from the full read behind them ([ScanRun.fullReadStartedAtMs]) and call the scan out of date with
 // the same freshness limit as its finish. A quick refresh builds only on a full read less than
-// [FULL_READ_EVERY_MS] old, half that limit: a checked library stays trashable for at least half a day, and a
-// scan too old to trash from is always followed by a full read. Every full read checks what a quick refresh
-// would have missed (refreshAudit.ts, in Copy diagnostics). Decided on 2026-12-08 (docs/roadmap.md).
+// [FULL_READ_EVERY_MS] old, that same limit, so a scan too old to trash from is always followed by a full read.
+// (A quick refresh late in the day can leave a scan that goes out of date soon after; the owner accepted that.)
+// Every full read checks what a quick refresh would have missed (refreshAudit.ts, in Copy diagnostics). Decided
+// on 2026-12-08 (docs/roadmap.md).
 
 import type { AlbumRecord, AlbumStatus, ScanRun } from './model';
 import { SCAN_MAX_AGE_MS } from './report';
 
 /**
- * How old the last full read may be before a refresh reads everything again: half the shared rules' freshness
- * limit, so a quick refresh never builds on album contents that are, or soon will be, too old to trash from.
+ * How old the last full read may be before a refresh reads everything again: the shared rules' freshness limit,
+ * so a quick refresh never builds on album contents already too old to trash from.
  */
-export const FULL_READ_EVERY_MS = SCAN_MAX_AGE_MS / 2;
+export const FULL_READ_EVERY_MS = SCAN_MAX_AGE_MS;
 
 /** What a quick refresh carries albums over from. */
 export interface RefreshBasis {

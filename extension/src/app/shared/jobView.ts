@@ -4,7 +4,6 @@
 // are saved as two jobs, each resumable; here they become two visible steps with one button.
 
 import { MODEL_DOWNLOAD_BYTES } from '../ai/model';
-import { FULL_READ_EVERY_MS } from '../scan/quickRefresh';
 import { ALBUMS_READ_TOO_LONG_AGO, SCAN_MAX_AGE_MS, type ReportView } from '../scan/report';
 import { diagnosticsText } from './diagnostics';
 import { feedbackView, type FeedbackView } from './feedback';
@@ -168,14 +167,6 @@ function scanStale(scan: ScanJob, nowMs: number): boolean {
   return scan.status === 'finished' && albumsTooOld(scan, nowMs);
 }
 
-/**
- * A finished photo list, still up to date, whose next check will be a full read (quickRefresh.ts): it takes longer.
- * Out of date always means a full read next, which [STALE_TEXT] says itself.
- */
-function nextCheckFull(scan: ScanJob, nowMs: number): boolean {
-  return scan.status === 'finished' && !scanStale(scan, nowMs) && nowMs - albumsReadAtMs(scan) >= FULL_READ_EVERY_MS;
-}
-
 /** The photo list is out of date and the analysis is neither running nor finished: the next step is a fresh read. */
 function staleMidAnalysis(scan: ScanJob | null, analysis: AnalysisJob | null, nowMs: number): boolean {
   return scan !== null && scanStale(scan, nowMs) && (analysis === null || (analysis.status !== 'running' && analysis.status !== 'finished'));
@@ -185,9 +176,7 @@ function staleMidAnalysis(scan: ScanJob | null, analysis: AnalysisJob | null, no
 const STALE_TEXT =
   `Out of date: ${ALBUMS_READ_TOO_LONG_AGO}. Check for new photos before anything can be trashed; it reads every album again, so it takes a little longer.`;
 const STALE_MID_ANALYSIS_TEXT =
-  `Out of date, so nothing can be trashed yet: ${ALBUMS_READ_TOO_LONG_AGO}. Check for new photos reads your photos and every album again; the analysis then carries on where it was.`;
-/** A finished Scan whose next check won't be a quick refresh (quickRefresh.ts), so it takes longer. */
-const NEXT_CHECK_FULL_TEXT = 'The next check reads every album again, so it takes a little longer';
+  `Out of date, so nothing can be trashed yet: ${ALBUMS_READ_TOO_LONG_AGO}. The “Check for new photos” button reads your photos and every album again; the analysis then carries on where it was.`;
 
 /** Stage 1: reading the photo list (the library scan). */
 function readingView(scan: ScanJob, fullSpeed: boolean, nowMs: number): ScanSummary {
@@ -238,7 +227,6 @@ function analysingView(scan: ScanJob, job: AnalysisJob, nowMs: number, surface: 
         count(p.photos, 'photo', 'photos') +
           (p.failed > 0 ? ` · ${n(p.failed)} could not be read (tried again next time)` : stale ? '' : ' · ready to review'),
         checkedText(finishedAt, nowMs),
-        ...(nextCheckFull(scan, nowMs) ? [NEXT_CHECK_FULL_TEXT] : []),
       ],
       notice: stale ? STALE_TEXT : null,
       // A repeat Scan only re-reads the list of photos (minutes) and analyses the new ones; nothing is analysed twice.
@@ -332,7 +320,7 @@ function scanSteps(scan: ScanJob | null, analysis: AnalysisJob | null, summary: 
       problemLines: scanStopped && !libraryReady ? problemLine(scan) : [],
       diagnostics: scanStopped || scanStalled,
       // Once read, the report supplies the final counts; don't keep the live counters above it.
-      lines: libraryReady ? (nextCheckFull(scan, nowMs) ? [NEXT_CHECK_FULL_TEXT] : []) : library?.lines ?? [],
+      lines: libraryReady ? [] : library?.lines ?? [],
       indeterminate: scan?.status === 'running' && !scanStalled,
       notice: stale ? (staleMidAnalysis(scan, analysis, nowMs) ? STALE_MID_ANALYSIS_TEXT : STALE_TEXT) : scanStalled ? NOT_RESPONDING_TEXT : scan?.progress.notice ?? null,
       noticeAction: summary.target === 'library-scan' && (stale || scan?.resumeWhenPhotosOpen === true) ? summaryAction : null,

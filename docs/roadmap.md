@@ -90,7 +90,7 @@ Scan button runs both in order.
   trashed with Restore.
   Since then (2026-12-07): Google Photos' own screenshots are in the Screenshots tag; every page
   opens with nothing selected, and Space marks photos for the trash.
-- Check for new photos (2026-12-07): within half a day of the last full read it reads again only the
+- Check for new photos (2026-12-07): within a day of the last full read it reads again only the
   albums Google reports changed (a quick refresh), and the analysis works from the scan's photo list
   instead of reading the library a second time.
   Trashing needs a full read (decided 2026-12-08): nothing is trashed on album contents from a full
@@ -100,9 +100,9 @@ Scan button runs both in order.
   the evidence is thin, and safety outweighs the cost. Measured on the owner's library, 82 albums:
   a full read took 2 min 7 s, a quick refresh 1 min 19 s; album contents were 90 pages, about 50 s.
   With hundreds of albums a full read could take minutes, which is acceptable before trashing. A
-  quick refresh builds only on a full read less than half a day old, so a checked library stays
-  trashable for at least half a day and an out-of-date one is always followed by a full read; the
-  quick refresh stays useful within the day (browsing, the analysis, checking again). Every full
+  quick refresh builds only on a full read less than a day old, the same limit, so an out-of-date
+  library is always followed by a full read (one checked late in the day goes out of date soon
+  after: accepted); the quick refresh stays useful within the day (browsing, the analysis, checking again). Every full
   read still checks what a quick refresh would have missed (Copy diagnostics, "Quick refresh check").
   Rejected: going back to full reads after a missed album, reported through usage statistics; only
   shortening the week.

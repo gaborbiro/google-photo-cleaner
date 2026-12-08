@@ -1340,7 +1340,7 @@ describe('clicks and keys reach what they should', () => {
     expect(requests('app-wake-engine').length).toBeGreaterThan(0);
   });
 
-  it('a check whose albums come from a full read over a day old is out of date, though it finished 14 hours ago; half a day on, the next check reads every album', async () => {
+  it('a check whose albums come from a full read over a day old is out of date, though it finished 14 hours ago', async () => {
     const hour = 3_600_000;
     const inventory = new IndexedDbInventoryStore(indexedDB);
     const source = new FakePhotos(Array.from({ length: 6 }, (_, i) => fakeItem(i)));
@@ -1355,20 +1355,18 @@ describe('clicks and keys reach what they should', () => {
       const analysed = reportProgress(startAnalysisJob('account-a', at, null, NO_ANALYSIS), { ...NO_ANALYSIS, stage: 'analysing', photos: 6, analysed: 6, detail: 140 }, at);
       await jobs.update(jobId('analysis', 'account-a'), () => endJob(analysed, 'completed', null, at));
     };
+    // Within the day of the full read, a quick refresh is up to date.
+    await checked(20, 2);
+    const fresh = await open('review', '?account=account-a');
+    await shows(fresh, 'Scan (done)', 'Scan complete', '0 unknown');
+    for (const r of roots.splice(0)) r.unmount();
+    vi.resetModules();
+
+    // (The full read 25 hours ago is "before" the last read: the clock moved back, so it reads in full.)
     await checked(25, 14);
     const root = await open('review', '?account=account-a');
     await shows(root, 'Scan (out of date)', 'Scan out of date', 'Out of date: your albums were last read in full more than a day ago', 'it reads every album again',
       'Checked yesterday', '6 unknown', 'scan out of date');
-    expect(root.textContent).not.toContain('The next check reads every album again');
-    for (const r of roots.splice(0)) r.unmount();
-    vi.resetModules();
-
-    await checked(13, 2);
-    const fresh = await open('review', '?account=account-a');
-    await shows(fresh, 'Scan (done)', 'Scan complete', 'The next check reads every album again, so it takes a little longer', '0 unknown');
-    for (const r of roots.splice(0)) r.unmount();
-    vi.resetModules();
-    await shows(await open('popup'), 'Scan complete', 'The next check reads every album again, so it takes a little longer');
   });
 
   it('popup and panel: a stopped scan offers Copy diagnostics too', async () => {

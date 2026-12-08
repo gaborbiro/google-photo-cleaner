@@ -95,13 +95,12 @@ and copy the console (right-click the page → Inspect → Console).
    again, then step 2 carries on without redoing photos already analysed.
    With the photo list more than a day old, Duplicates still shows its groups with a banner: **F**
    and **S** work, **D** refuses until **Check for new photos** has run.
-   Within half a day of the last full read, **Check for new photos** is a quick refresh: it reads album
+   Within a day of the last full read, **Check for new photos** is a quick refresh: it reads album
    contents again only for albums that changed. Add a photo to one album, and in another swap a photo
    for a different one (the count stays the same), then press it: Copy diagnostics shows
    "Quick refresh: N unchanged albums carried over" for that run, and with album protection on, both
-   new photos are protected. Half a day after the last full read (set the clock ahead), step 1 says
-   "The next check reads every album again", and the next check's run says "Full read" and is
-   followed by a "Quick refresh check" whose **MISSED** is 0.
+   new photos are protected. Once the last full read is a day old (set the clock ahead), the run says
+   "Full read" and is followed by a "Quick refresh check" whose **MISSED** is 0.
    Trashing rests on the full read, not the quick refresh: do a full read, a quick refresh a few
    hours later, then set the clock to a day after the full read. The Scan tab says "Scan out of
    date" ("your albums were last read in full more than a day ago"), although it was checked that

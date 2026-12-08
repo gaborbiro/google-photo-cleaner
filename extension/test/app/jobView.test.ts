@@ -163,7 +163,7 @@ describe('one Scan in two stages', () => {
     expect(view).toMatchObject({ title: 'Scan paused', tone: 'caution', action: 'restart', actionLabel: 'Check for new photos', target: 'library-scan', tabStatus: 'out of date' });
     expect(view.steps[0]).toMatchObject({
       state: 'stale',
-      notice: 'Out of date, so nothing can be trashed yet: your albums were last read in full more than a day ago. Check for new photos reads your photos and every album again; the analysis then carries on where it was.',
+      notice: 'Out of date, so nothing can be trashed yet: your albums were last read in full more than a day ago. The “Check for new photos” button reads your photos and every album again; the analysis then carries on where it was.',
     });
     expect(view.steps[1]).toMatchObject({ state: 'paused', notice: 'Google may have changed something.' });
     // The same when it stopped, or never started.
@@ -294,14 +294,7 @@ describe('one Scan in two stages', () => {
     // Checked a minute ago; the albums it carried over unchanged were read in full 11 hours earlier.
     const refreshed = endJob(reportProgress(startScanJob('acc1', NOW - 60_000), { ...NO_PROGRESS, albumsReadAtMs: NOW - 11 * hour }, NOW - 30_000), 'completed', null, NOW);
     expect(scanView(refreshed, done, NOW, 'tab')).toMatchObject({ title: 'Scan complete', lines: ['17,202 photos · ready to review', 'Checked today 21:40'] });
-    // Half a day after the full read, the next check reads every album again: it says so.
-    expect(scanView(refreshed, done, NOW + hour, 'tab')).toMatchObject({
-      title: 'Scan complete',
-      lines: ['17,202 photos · ready to review', 'Checked today 21:40', 'The next check reads every album again, so it takes a little longer'],
-    });
-    // The Scan tab says it on step 1, which otherwise leaves the counts to the protection report.
-    expect(scanView(refreshed, done, NOW + hour, 'tab').steps[0].lines).toEqual(['The next check reads every album again, so it takes a little longer']);
-    expect(scanView(refreshed, done, NOW, 'tab').steps[0].lines).toEqual([]);
+    expect(scanView(refreshed, done, NOW + 13 * hour, 'tab').title).toBe('Scan complete');
     // A day after the full read, though checked only 13 hours ago, it no longer proves what is protected.
     const view = scanView(refreshed, done, NOW + 13 * hour + 1, 'tab');
     expect(view).toMatchObject({ title: 'Scan out of date', tabStatus: 'out of date', notice: STALE_NOTICE, lines: ['17,202 photos', 'Checked yesterday 21:40'] });

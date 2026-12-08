@@ -1,4 +1,4 @@
-// Quick refreshes (scan/quickRefresh.ts): a read within half a day of the last full read reads again only the
+// Quick refreshes (scan/quickRefresh.ts): a read within a day of the last full read reads again only the
 // albums Google reports changed, carries the others over, and still protects what is in them. Through the
 // real scan, with a pretend Google Photos.
 
@@ -28,7 +28,7 @@ async function readAgain(change: (photos: ReturnType<typeof standardAccount>) =>
 const albumReads = (calls: string[]) => [...new Set(calls.filter((c) => c.startsWith('album:')))];
 
 describe('a quick refresh', () => {
-  it('within half a day of the full read, reads everything but the contents of albums that did not change, and still protects them', async () => {
+  it('within a day of the full read, reads everything but the contents of albums that did not change, and still protects them', async () => {
     const { photos, store, stats, outcome, classification } = await readAgain(() => {});
     expect(outcome).toEqual({ kind: 'completed' });
     expect(albumReads(photos.calls)).toEqual([]);
@@ -97,19 +97,19 @@ describe('a quick refresh', () => {
 });
 
 describe('the full read behind quick refreshes', () => {
-  it('comes back once the last full read is half a day old, through a chain of quick refreshes', async () => {
+  it('comes back once the last full read is a day old, through a chain of quick refreshes', async () => {
     const photos = standardAccount();
     const store = newStore();
     await scan(photos, store);
-    for (const hours of [2, 11]) {
+    for (const hours of [2, 23]) {
       const stats = new ScanStats();
       await scan(photos, store, { stats, nowMs: NOW + hours * HOUR });
       expect(stats.stats.read).toMatchObject({ kind: 'quick refresh', fullReadStartedAtMs: NOW });
     }
     photos.calls.length = 0;
     const full = new ScanStats();
-    await scan(photos, store, { stats: full, nowMs: NOW + 12 * HOUR });
-    expect(full.stats.read).toEqual({ kind: 'full read', fullReadStartedAtMs: NOW + 12 * HOUR, albumsCarried: 0 });
+    await scan(photos, store, { stats: full, nowMs: NOW + DAY });
+    expect(full.stats.read).toEqual({ kind: 'full read', fullReadStartedAtMs: NOW + DAY, albumsCarried: 0 });
     expect(albumReads(photos.calls).sort()).toEqual(['album:A', 'album:B']);
   });
 
@@ -127,7 +127,7 @@ describe('the full read behind quick refreshes', () => {
   });
 
   it('dates what can be trashed from itself: a day after it started, nothing is trashed until a check reads every album again', async () => {
-    // Checked 11 hours after the full read: a quick refresh, fresh by its own finish for another day.
+    // Checked 11 hours after the full read: a quick refresh, though fresh by its own finish for another day.
     const { photos, store, classification } = await readAgain(() => {}, 11 * HOUR);
     expect(classification.report.coverage).toMatchObject({ isStale: false, albumsReadAtMs: NOW });
     expect(eligibleIndexes(classification)).toEqual([0, 6, 7, 8, 9]);
@@ -165,14 +165,13 @@ describe('the full read behind quick refreshes', () => {
 describe('the rules of a quick refresh', () => {
   const run = (over: Partial<ScanRun> = {}): ScanRun => ({ id: 7, accountFingerprint: 'a', startedAtMs: NOW, finishedAtMs: NOW + 1, status: 'COMPLETED', statusReason: null, ...over });
 
-  it('builds only on a completed read whose full read is less than half a day old', () => {
-    // Half the shared rules' freshness limit: what a quick refresh carries over stays trashable for half a day or more,
-    // and a scan out of date is always followed by a full read.
-    expect(FULL_READ_EVERY_MS).toBe(SCAN_MAX_AGE_MS / 2);
+  it('builds only on a completed read whose full read is less than a day old', () => {
+    // The shared rules' freshness limit: a scan out of date is always followed by a full read.
+    expect(FULL_READ_EVERY_MS).toBe(SCAN_MAX_AGE_MS);
     expect(refreshBasis(null, NOW)).toBeNull();
     expect(refreshBasis(run(), NOW + 6 * HOUR)).toEqual({ runId: 7, fullReadStartedAtMs: NOW });
     expect(refreshBasis(run({ fullReadStartedAtMs: NOW - 3 * HOUR }), NOW + 6 * HOUR)).toEqual({ runId: 7, fullReadStartedAtMs: NOW - 3 * HOUR });
-    expect(refreshBasis(run({ fullReadStartedAtMs: NOW - 3 * HOUR }), NOW + 9 * HOUR)).toBeNull();
+    expect(refreshBasis(run({ fullReadStartedAtMs: NOW - 3 * HOUR }), NOW + 21 * HOUR)).toBeNull();
     expect(refreshBasis(run(), NOW + FULL_READ_EVERY_MS - 1)).not.toBeNull();
     expect(refreshBasis(run(), NOW + FULL_READ_EVERY_MS)).toBeNull();
     expect(refreshBasis(run({ status: 'PAUSED' }), NOW + 6 * HOUR)).toBeNull();

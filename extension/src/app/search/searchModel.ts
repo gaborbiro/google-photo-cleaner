@@ -783,6 +783,20 @@ export class SearchModel {
 
   // --- thumbnails and the viewer ---
 
+  /**
+   * A Google Photos tab signed in to this account answers again (the user opened Google Photos or signed in): the
+   * thumbnails that failed meanwhile ("open Google Photos") are fetched again, for the results and examples still shown.
+   * A tile that stays in view is not seen coming into view again, so it would not ask by itself.
+   */
+  photosReachable(): void {
+    if (this.thumbErrors.size === 0) return;
+    const failed = new Set(this.thumbErrors.keys());
+    this.thumbErrors.clear();
+    const shown = [...this.shown.map((hit) => hit.mediaKey), ...(this.query?.more ?? []), ...(this.query?.less ?? [])];
+    for (const mediaKey of new Set(shown)) if (failed.has(mediaKey)) this.tileVisible(mediaKey);
+    this.publish();
+  }
+
   /** A tile came into view: its thumbnail (or a sharper one) is fetched, a few at a time. */
   tileVisible(mediaKey: string): void {
     if (!this.thumbWanted(mediaKey) || this.loading.has(mediaKey)) return;

@@ -381,6 +381,17 @@ export class DuplicatesReview {
     this.publish();
   }
 
+  /**
+   * A Google Photos tab signed in to this account answers again (the user opened Google Photos or signed in): the
+   * previews that failed meanwhile ("open Google Photos") are tried again. A failed preview is otherwise not asked for twice.
+   */
+  photosReachable(): void {
+    if (this.previewErrors.size === 0) return;
+    this.previewErrors.clear();
+    this.publish();
+    this.preload();
+  }
+
   /** Previews for the current group and the next two, so deciding never waits on the network. */
   private preload(): void {
     for (const group of this.pending.slice(0, 3)) for (const m of group.members) void this.loadPreview(m);

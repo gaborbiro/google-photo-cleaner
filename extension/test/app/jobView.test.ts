@@ -468,6 +468,15 @@ describe('the review tab', () => {
     expect(reviewPageView({ ...input, analysis: undefined }).backgroundIdle).toBe(false);
     expect(reviewPageView({ ...input, selected: null }).backgroundIdle).toBe(false);
   });
+
+  it('can fetch previews only while a Google Photos tab signed in to the account shown answers', () => {
+    const input = { selected: 'acc1', signedIn: null, jobs: [], scan: null, analysis: null, choices: ALL_PROTECTED, nowMs: NOW, version: '0.4.14', localBuild: false };
+    expect(reviewPageView(input).photosReachable).toBe(false);
+    expect(reviewPageView({ ...input, signedIn: { fingerprint: 'acc1', email: null } }).photosReachable).toBe(true);
+    // Another account's tab can't fetch this one's previews.
+    expect(reviewPageView({ ...input, signedIn: { fingerprint: 'acc2', email: null } }).photosReachable).toBe(false);
+    expect(reviewPageView({ ...input, selected: null, signedIn: { fingerprint: 'acc1', email: null } }).photosReachable).toBe(false);
+  });
 });
 
 describe('the popup and the panel', () => {

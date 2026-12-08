@@ -40,6 +40,8 @@ class Fakes implements ReviewDeps {
   sizeMemory = memorySizeMemory();
   /** The size of every preview asked for, in order. */
   previewSizes: number[] = [];
+  /** No Google Photos tab: every preview fails as it does then. */
+  noPhotosTab = false;
 
   async groupsLeft(count: number) {
     this.groupsLeftReported.push(count);
@@ -68,7 +70,7 @@ class Fakes implements ReviewDeps {
 
   async preview(thumbUrl: string, sizePx: number) {
     this.previewSizes.push(sizePx);
-    if (thumbUrl === 'thumb-no-tab') throw new SourceError('NO_PHOTOS_TAB', 'no Photos tab');
+    if (this.noPhotosTab || thumbUrl === 'thumb-no-tab') throw new SourceError('NO_PHOTOS_TAB', 'no Photos tab');
     if (thumbUrl === 'thumb-changed') throw new SourceError('BAD_REQUEST', 'Preview host not allowed');
     return `data:${thumbUrl}@${sizePx}`;
   }
@@ -597,6 +599,32 @@ describe('the Duplicates review', () => {
     review.setQueueStatus({ counts: { QUEUED: 1, COMPLETED: 3, RESTORED: 1 }, waitingReason: null });
     expect(view().queueText).toBe('Trash queue: 1 queued · 3 in trash · 0 blocked · 0 failed · 0 cancelled · 1 restored');
     expect(view().queueProblemLines).toEqual([]);
+  });
+
+  it('previews that failed without Google Photos come once a Google Photos tab answers, for this group and the next', async () => {
+    const fakes = new Fakes();
+    fakes.noPhotosTab = true;
+    const { review, view } = await opened(fakes);
+    expect(view().group!.tiles.map((t) => t.error)).toEqual(Array(3).fill('Preview unavailable: open Google Photos'));
+    // Google Photos is opened, but nothing says so yet: a failed preview is not asked for again on its own, not even by +.
+    fakes.noPhotosTab = false;
+    const asked = fakes.previewSizes.length;
+    review.resize(1);
+    await settle();
+    expect(fakes.previewSizes.length).toBe(asked);
+    // The page learns that a tab signed in to the account answers.
+    review.photosReachable();
+    await settle();
+    expect(view().group!.tiles.map((t) => [t.imageUrl !== null, t.error])).toEqual(Array(3).fill([true, null]));
+    // The next group's previews came too, so deciding doesn't wait.
+    review.keep();
+    await settle();
+    expect(view().group!.tiles.map((t) => [t.imageUrl !== null, t.error])).toEqual(Array(2).fill([true, null]));
+    // With nothing failed, it asks for nothing.
+    const after = fakes.previewSizes.length;
+    review.photosReachable();
+    await settle();
+    expect(fakes.previewSizes.length).toBe(after);
   });
 
   it('says what went wrong in the trash queue: failed photos, failing restores, a stop, a queue that could not be read', async () => {

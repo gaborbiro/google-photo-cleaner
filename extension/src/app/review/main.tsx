@@ -120,6 +120,14 @@ function Review() {
   useEffect(() => {
     categories?.backgroundIdle(backgroundIdle);
   }, [categories, backgroundIdle]);
+  // Previews that failed without Google Photos (or signed out) are tried again once a tab signed in to the account answers.
+  const { photosReachable } = page;
+  useEffect(() => {
+    if (!photosReachable) return;
+    duplicates?.photosReachable();
+    search?.photosReachable();
+    categories?.photosReachable();
+  }, [duplicates, search, categories, photosReachable]);
   // All three record decisions in the same trash queue: what one decides, the others show.
   useEffect(() => {
     if (duplicates === null || search === null || categories === null) return;
@@ -206,8 +214,8 @@ function Review() {
           {opened.has('duplicates') && duplicates && stats && (
             <Duplicates review={duplicates} stats={stats} active={tab === 'duplicates'} refreshKey={refreshKey} protectionText={page.protectionText} openScan={() => open('scan')} openSettings={openSettings} onSearchLike={searchLike} />
           )}
-          {opened.has('categories') && categories && (
-            <Categories model={categories} active={tab === 'categories'} tabsSlot={pageTabsSlot} openTab={() => open('categories')} protectionText={page.protectionText} openScan={() => open('scan')} openSettings={openSettings} />
+          {opened.has('categories') && categories && stats && (
+            <Categories model={categories} stats={stats} active={tab === 'categories'} tabsSlot={pageTabsSlot} openTab={() => open('categories')} protectionText={page.protectionText} openScan={() => open('scan')} openSettings={openSettings} />
           )}
           {opened.has('search') && search && stats && <Search model={search} stats={stats} active={tab === 'search'} protectionText={page.protectionText} openScan={() => open('scan')} openSettings={openSettings} />}
           {opened.has('scan') && (

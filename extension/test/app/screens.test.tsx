@@ -95,7 +95,11 @@ function pretendExtension() {
         if (request.kind === 'app-account') return typeof account === 'function' ? account() : account;
         if (request.kind === 'app-erase-all') return typeof eraseAnswer === 'function' ? eraseAnswer() : eraseAnswer;
         if (request.kind === 'app-open-photos') return { tabId: PHOTOS_TAB };
-        if (request.kind === 'app-run-op' && request.op === 'fetchPreview') return { ok: true, data: { contentType: 'image/jpeg', base64: 'AAAA' } };
+        if (request.kind === 'app-run-op' && request.op === 'fetchPreview') {
+          // Previews come through a Google Photos tab signed in to the account, as the background page fetches them.
+          if (typeof account !== 'function' && 'account' in account && account.account === null) return { ok: false, error: { kind: 'NO_PHOTOS_TAB', message: 'no Photos tab' } };
+          return { ok: true, data: { contentType: 'image/jpeg', base64: 'AAAA' } };
+        }
         if (request.kind === 'app-run-op' && (request.op === 'listTrashPage' || request.op === 'moveToTrash' || request.op === 'restoreFromTrash')) {
           return google.run(request.account!, request.op, request.params ?? {});
         }
@@ -916,6 +920,19 @@ describe('clicks and keys reach what they should', () => {
     expect(location.hash).toBe('');
   });
 
+  it('Duplicates opened without Google Photos: its previews come once Google Photos is opened and the tab is back in front', async () => {
+    await scannedAndAnalysed(indexedDB);
+    account = NO_TAB;
+    const root = await open('review', '?account=account-a#duplicates');
+    await vi.waitFor(() => expect(labels(root)).toHaveLength(3), { timeout: 3_000 });
+    await shows(root, 'Preview unavailable: open Google Photos');
+    await click(root, 'Open Google Photos');
+    account = SIGNED_IN;
+    window.dispatchEvent(new Event('focus')); // back on the review tab, which asks again who is signed in
+    await vi.waitFor(() => expect(dupTiles(root).map((t) => t.querySelector('img') !== null)).toEqual([true, true, true]), { timeout: 3_000 });
+    expect(root.textContent).not.toContain('Preview unavailable');
+  });
+
   it('Duplicates: says what went wrong in the trash queue, in the shared words when Google answered unexpectedly', async () => {
     await scannedAndAnalysed(indexedDB);
     const reviewStore = new IndexedDbReviewStore(indexedDB);
@@ -1408,6 +1425,35 @@ describe('the Categories tab', () => {
     await vi.waitFor(() => expect(fold(root, 'Receipts')?.classList.contains('focused')).toBe(true));
     expect(categoryTiles(root)).toHaveLength(0);
     expect(pageTabs(root)).toEqual(['Receipts ×']); // the page stays open in its tab
+  });
+
+  it('Stats for nerds works on Clutter\'s photos: the list\'s previews, the review page and the large view', async () => {
+    const root = await categoriesShown();
+    const statsShownFor = async (image: HTMLElement) => {
+      const menu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+      image.dispatchEvent(menu);
+      expect(menu.defaultPrevented).toBe(false); // Chrome's own menu stays
+      for (const listener of runtimeListeners) listener({ kind: 'app-show-embedding-stats', tabId: 99 }, { id: 'photo-cleaner' });
+      await shows(root, 'Stats for nerds', 'Full embedding vector');
+      root.querySelector<HTMLButtonElement>('button[aria-label="Close Stats for nerds"]')!.click();
+      await vi.waitFor(() => expect(root.querySelector('#embedding-vector')).toBeNull());
+    };
+    press('Enter');
+    await vi.waitFor(() => expect(fold(root, 'Receipts')).toBeDefined());
+    press('ArrowDown');
+    await vi.waitFor(() => expect(fold(root, 'Receipts')!.classList.contains('focused')).toBe(true));
+    press('ArrowRight');
+    await vi.waitFor(() => expect(fold(root, 'Receipts')!.querySelectorAll('.fold-photo img')).toHaveLength(3));
+    await statsShownFor(fold(root, 'Receipts')!.querySelector<HTMLElement>('.fold-photo img')!);
+
+    await click(fold(root, 'Receipts')!, 'Review');
+    await vi.waitFor(() => expect(categoryTiles(root)[0]?.querySelector('img')).toBeTruthy());
+    await statsShownFor(categoryTiles(root)[0]!.querySelector<HTMLElement>('img')!);
+
+    press('ArrowRight'); // selects the first photo
+    press('Enter');
+    await vi.waitFor(() => expect(root.querySelector('.viewer-photo img')).toBeTruthy());
+    await statsShownFor(root.querySelector<HTMLElement>('.viewer-photo img')!);
   });
 
   it('the magnifier after the order opens the Like box in its place, cursor in it; Esc in it or × closes it, the page stays', async () => {

@@ -774,10 +774,25 @@ export class CategoriesModel {
     }
     const at = this.foldOrder().indexOf(id);
     if (at >= 0) this.listFocus = at;
-    // Only a category's or tag's fold has previews: not "A few more" nor a fold of trashings.
-    if (open && this.groups.has(id)) {
-      for (const key of this.previewKeys(id)) this.thumbs.want(key, this.library?.photos.get(key)?.thumbUrl ?? null, this.size.current.previewPx);
-    }
+    if (open) this.wantFold(id);
+    this.publish();
+  }
+
+  /** The thumbnails of an open fold's previews. Only a category's or tag's fold has previews: not "A few more" nor a fold of trashings. */
+  private wantFold(id: string): void {
+    if (!this.groups.has(id)) return;
+    for (const key of this.previewKeys(id)) this.thumbs.want(key, this.library?.photos.get(key)?.thumbUrl ?? null, this.size.current.previewPx);
+  }
+
+  /**
+   * A Google Photos tab signed in to this account answers again (the user opened Google Photos or signed in): the
+   * thumbnails that failed meanwhile ("open Google Photos") are fetched again where they are shown.
+   */
+  photosReachable(): void {
+    if (!this.thumbs.forgetErrors()) return;
+    // An open page covers the list, and asking for its thumbnails drops the others waiting.
+    if (this.page) this.wantShown(this.page);
+    else for (const id of this.openFolds) this.wantFold(id);
     this.publish();
   }
 
@@ -893,6 +908,8 @@ export class CategoriesModel {
     this.leaving();
     this.activeId = null;
     this.regroup();
+    // The open folds' thumbnails that were dropped while a page showed, or failed meanwhile, are fetched again.
+    for (const id of this.openFolds) this.wantFold(id);
     const at = page ? this.foldOrder().indexOf(page.info.id) : -1;
     if (at >= 0) this.listFocus = at;
     this.publish();

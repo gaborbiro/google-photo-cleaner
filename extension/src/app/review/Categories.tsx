@@ -12,6 +12,7 @@ import { ProtectionLine } from '../ui/JobCard';
 import { ScrollFrame, type FramePlace } from '../ui/scrollFrames';
 import { VirtualGrid } from '../ui/VirtualGrid';
 import { BlockedBanner, Confirm, enter, ExpandButton, MarkBox, OrderButtons, SizeButtons, Thumb, TileCaption, tileSizeStyle, Toast, usePinnedHeight, useWorkbenchKeys, Viewer, type Motion } from '../ui/Workbench';
+import type { EmbeddingStats } from './embeddingStats';
 
 /** A magnifier, for the Like box (Tabler's "search" icon, MIT). */
 function SearchIcon() {
@@ -41,13 +42,13 @@ function LockIcon() {
 }
 
 /** A glimpse of the category only: the photos can't be clicked; Review is where they are seen and chosen. */
-function PreviewRow({ label, tiles }: { label: string; tiles: PreviewTile[] }) {
+function PreviewRow({ label, tiles, stats }: { label: string; tiles: PreviewTile[]; stats: EmbeddingStats }) {
   return (
     <div className="fold-preview">
       <span className="muted small">{label}</span>
       <div className="fold-photos">
         {tiles.map((t) => (
-          <div key={t.mediaKey} className={t.className} title={t.title}>
+          <div key={t.mediaKey} className={t.className} title={t.title} onContextMenu={() => stats.pointAt(t.mediaKey)}>
             <Thumb imageUrl={t.imageUrl} error={t.error} />
             {t.locked && <LockIcon />}
             {t.note && <span className="tile-note">{t.note}</span>}
@@ -105,7 +106,7 @@ function HistoryPanel({ history, model }: { history: HistoryView | null; model: 
   );
 }
 
-function Fold({ fold, model, onReview }: { fold: FoldView; model: CategoriesModel; onReview: (id: string) => void }) {
+function Fold({ fold, model, stats, onReview }: { fold: FoldView; model: CategoriesModel; stats: EmbeddingStats; onReview: (id: string) => void }) {
   return (
     <section className={fold.className}>
       <button className="fold-head" tabIndex={-1} aria-expanded={fold.open} onClick={() => model.toggleFold(fold.id)}>
@@ -116,8 +117,8 @@ function Fold({ fold, model, onReview }: { fold: FoldView; model: CategoriesMode
       {fold.open && (
         <div className="fold-body">
           <p className="muted small">{fold.about}</p>
-          {fold.folds.map((f) => <Fold key={f.id} fold={f} model={model} onReview={onReview} />)}
-          {fold.previews.map((row) => <PreviewRow key={row.label} label={row.label} tiles={row.tiles} />)}
+          {fold.folds.map((f) => <Fold key={f.id} fold={f} model={model} stats={stats} onReview={onReview} />)}
+          {fold.previews.map((row) => <PreviewRow key={row.label} label={row.label} tiles={row.tiles} stats={stats} />)}
           {fold.canReview && <button tabIndex={-1} className="primary" onClick={() => onReview(fold.id)}>Review</button>}
         </div>
       )}
@@ -126,19 +127,19 @@ function Fold({ fold, model, onReview }: { fold: FoldView; model: CategoriesMode
 }
 
 /** "Probably clutter", or the other categories, with their folds. */
-function Section({ section, model, onReview }: { section: SectionView | null; model: CategoriesModel; onReview: (id: string) => void }) {
+function Section({ section, model, stats, onReview }: { section: SectionView | null; model: CategoriesModel; stats: EmbeddingStats; onReview: (id: string) => void }) {
   if (!section) return null;
   return (
     <section className="category-section">
       <h2>{section.title}</h2>
       <p className="muted">{section.intro}</p>
-      {section.folds.map((f) => <Fold key={f.id} fold={f} model={model} onReview={onReview} />)}
+      {section.folds.map((f) => <Fold key={f.id} fold={f} model={model} stats={stats} onReview={onReview} />)}
     </section>
   );
 }
 
-function ReviewPage({ page, model, active, protectionText, openSettings, tilePx, canShrink, canGrow }: {
-  page: ReviewPageView; model: CategoriesModel; active: boolean; protectionText: string | null; openSettings: () => void; tilePx: number; canShrink: boolean; canGrow: boolean;
+function ReviewPage({ page, model, stats, active, protectionText, openSettings, tilePx, canShrink, canGrow }: {
+  page: ReviewPageView; model: CategoriesModel; stats: EmbeddingStats; active: boolean; protectionText: string | null; openSettings: () => void; tilePx: number; canShrink: boolean; canGrow: boolean;
 }) {
   const bar = useRef<HTMLElement>(null);
   const like = useRef<HTMLInputElement>(null);
@@ -230,7 +231,7 @@ function ReviewPage({ page, model, active, protectionText, openSettings, tilePx,
           const t = model.tileAt(i);
           return (
             <figure key={t.mediaKey} className={t.className}>
-              <div className="search-tile-image" title={t.title} onClick={(e) => model.tileClicked(i, e.shiftKey, e.ctrlKey || e.metaKey)}>
+              <div className="search-tile-image" title={t.title} onContextMenu={() => stats.pointAt(t.mediaKey)} onClick={(e) => model.tileClicked(i, e.shiftKey, e.ctrlKey || e.metaKey)}>
                 <Thumb imageUrl={t.imageUrl} error={t.error} />
                 {t.locked && <LockIcon />}
                 {t.note && <span className="tile-note">{t.note}</span>}
@@ -297,8 +298,8 @@ function PageTab({ tab, model, onShow }: { tab: PageTabView; model: CategoriesMo
  * the main tab row, right after "Categories", where the tabs of the open categories always are (the user, 2026-12-06);
  * [openTab] brings this tab forward when one of them is clicked from another.
  */
-export function Categories({ model, active, tabsSlot, openTab, protectionText, openScan, openSettings }: {
-  model: CategoriesModel; active: boolean; tabsSlot: HTMLElement | null; openTab: () => void; protectionText: string | null; openScan: () => void; openSettings: () => void;
+export function Categories({ model, stats, active, tabsSlot, openTab, protectionText, openScan, openSettings }: {
+  model: CategoriesModel; stats: EmbeddingStats; active: boolean; tabsSlot: HTMLElement | null; openTab: () => void; protectionText: string | null; openScan: () => void; openSettings: () => void;
 }) {
   const view = useSyncExternalStore(model.subscribe, model.getView);
   const page = view.page;
@@ -387,7 +388,7 @@ export function Categories({ model, active, tabsSlot, openTab, protectionText, o
       )}
       <ScrollFrame key={opening} className="category-content" active={active} place={placeOf(opening)} frameRef={content}>
         {page ? (
-          <ReviewPage key={page.id} page={page} model={model} active={active} protectionText={protectionText} openSettings={openSettings} tilePx={view.tilePx} canShrink={view.canShrink} canGrow={view.canGrow} />
+          <ReviewPage key={page.id} page={page} model={model} stats={stats} active={active} protectionText={protectionText} openSettings={openSettings} tilePx={view.tilePx} canShrink={view.canShrink} canGrow={view.canGrow} />
         ) : (
           <div className="category-list">
             <div className="head-row list-head">
@@ -400,19 +401,19 @@ export function Categories({ model, active, tabsSlot, openTab, protectionText, o
             <BlockedBanner text={view.blockedText} openScan={openScan} />
             {view.coverageText && <p className="muted">{view.coverageText}</p>}
             {view.emptyText && <p className="muted">{view.emptyText}</p>}
-            <Section section={view.clutter} model={model} onReview={openPage} />
+            <Section section={view.clutter} model={model} stats={stats} onReview={openPage} />
             {view.chipsText && (
               <div className="tag-chips">
                 <span className="muted">{view.chipsText}</span>
                 {view.chips.map((c) => <button key={c.id} tabIndex={-1} className="chip" onClick={() => openPage(c.id)}>{c.text}</button>)}
               </div>
             )}
-            <Section section={view.other} model={model} onReview={openPage} />
+            <Section section={view.other} model={model} stats={stats} onReview={openPage} />
           </div>
         )}
       </ScrollFrame>
       {view.viewer && (
-        <Viewer viewer={view.viewer} onContextPhoto={() => {}} onPrevious={() => model.viewerStep(-1)} onNext={() => model.viewerStep(1)} onToggle={() => model.viewerToggle()} onRotate={(d) => model.viewerRotate(d)} onClose={() => model.viewerClose()} />
+        <Viewer viewer={view.viewer} onContextPhoto={(mediaKey) => stats.pointAt(mediaKey)} onPrevious={() => model.viewerStep(-1)} onNext={() => model.viewerStep(1)} onToggle={() => model.viewerToggle()} onRotate={(d) => model.viewerRotate(d)} onClose={() => model.viewerClose()} />
       )}
       <Toast notice={view.notice} />
     </div>

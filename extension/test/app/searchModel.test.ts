@@ -714,6 +714,27 @@ describe('Search & sweep', () => {
     await settle();
     expect(view().tiles[0]).toMatchObject({ imageUrl: 'data:thumb-box1', error: null });
   });
+
+  it('thumbnails that failed without Google Photos come once a Google Photos tab answers, though their tiles stayed in view', async () => {
+    const { model, view, fakes } = await searched();
+    const noTab = new SourceError('NO_PHOTOS_TAB', 'no Photos tab');
+    fakes.failingPreviews.set('thumb-box1', noTab);
+    fakes.failingPreviews.set('thumb-box2', noTab);
+    model.tileVisible('box1');
+    model.tileVisible('box2');
+    model.tileVisible('tub');
+    await settle();
+    await settle();
+    expect(view().tiles.slice(0, 2).map((t) => t.error)).toEqual(['Preview unavailable: open Google Photos', 'Preview unavailable: open Google Photos']);
+    fakes.failingPreviews.clear();
+    fakes.previews.length = 0;
+    model.photosReachable();
+    await settle();
+    await settle();
+    expect(view().tiles.slice(0, 2)).toMatchObject([{ imageUrl: 'data:thumb-box1', error: null }, { imageUrl: 'data:thumb-box2', error: null }]);
+    // Only the failed ones were asked for again.
+    expect(fakes.previews.sort()).toEqual(['thumb-box1@200', 'thumb-box2@200']);
+  });
 });
 
 describe('what Search says never appears', () => {

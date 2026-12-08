@@ -513,6 +513,11 @@ export interface ReviewPageView {
    * opened): the jobs have loaded, and no library scan or analysis is running or about to start ([backgroundBusy]).
    */
   backgroundIdle: boolean;
+  /**
+   * A Google Photos tab signed in to the account shown answers, so previews can be fetched. When it turns true (the
+   * user opened Google Photos, or signed in), the work tabs try again the previews that failed meanwhile.
+   */
+  photosReachable: boolean;
 }
 
 /** How long after a finished scan the analysis it starts may take to show as running. */
@@ -585,6 +590,7 @@ export function reviewPageView(input: {
     refreshKey: scan === undefined || analysis === undefined || choices === undefined ? null
       : `${scan?.finishedAtMs ?? '-'}:${analysis?.finishedAtMs ?? '-'}:${JSON.stringify(choices)}`,
     backgroundIdle: selected !== null && scan !== undefined && analysis !== undefined && !backgroundBusy(scan, analysis, nowMs),
+    photosReachable: selected !== null && signedIn?.fingerprint === selected,
   };
 }
 

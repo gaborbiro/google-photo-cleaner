@@ -34,6 +34,13 @@ export class Thumbnails {
     this.pump();
   }
 
+  /** Forgets the thumbnails that failed, so they are fetched when wanted again; whether there were any. */
+  forgetErrors(): boolean {
+    const any = this.errors.size > 0;
+    this.errors.clear();
+    return any;
+  }
+
   /** Forgets what is waiting (the photos it was for are no longer shown); what is on its way still arrives. */
   dropWaiting(): void {
     for (const w of this.waiting.splice(0)) this.loading.delete(w.mediaKey);

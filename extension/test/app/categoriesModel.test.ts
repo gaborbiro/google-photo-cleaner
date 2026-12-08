@@ -8,6 +8,7 @@ import { CategoriesModel, RECENTLY_TRASHED, trashedFromHereId, FEW, SAMPLE_SHOWN
 import type { Choice, NewChoice } from '../../src/app/categories/choices';
 import { HARD_TO_SAY, type Place } from '../../src/app/categories/places';
 import { memorySizeMemory } from '../../src/app/shared/photoSize';
+import { SourceError } from '../../src/app/scan/source';
 import { ALL_PROTECTED } from '../../src/app/shared/preferences';
 
 const NOW = new Date(2026, 11, 4, 12).getTime();
@@ -45,6 +46,8 @@ class FakeCategories {
   /** Photos made protected since the page opened: left out of a trashing. */
   protectedNow = new Set<string>();
   failChoices = false;
+  /** No Google Photos tab: every thumbnail fails as it does then. */
+  noPhotosTab = false;
   sorts = 0;
   /** How often the library was read. */
   loads = 0;
@@ -124,7 +127,10 @@ class FakeCategories {
       },
       batches: async () => this.batches.map((b) => ({ ...b })),
       embedQuery: async () => Float32Array.from([1, 0]),
-      preview: async (thumbUrl) => `data:${thumbUrl}`,
+      preview: async (thumbUrl) => {
+        if (this.noPhotosTab) throw new SourceError('NO_PHOTOS_TAB', 'no Photos tab');
+        return `data:${thumbUrl}`;
+      },
       sizeMemory: memorySizeMemory(),
       now: () => NOW,
       random: () => this.random(),
@@ -772,6 +778,37 @@ describe('order and moving around', () => {
     await settle();
     // Nothing outside the drawn places is fetched.
     expect(model.tileAt(1)).toMatchObject({ mediaKey: 'f-2', imageUrl: null });
+  });
+
+  it('thumbnails that failed without Google Photos come once a Google Photos tab answers: on a review page, then in the list', async () => {
+    const { model, view, fake } = await opened();
+    fake.noPhotosTab = true;
+    model.listOpen(); // Receipts' fold, with its previews
+    model.openReview('food');
+    model.rangeShown(0, 1);
+    await settle();
+    expect([model.tileAt(0).error, model.tileAt(1).error]).toEqual(['Preview unavailable: open Google Photos', 'Preview unavailable: open Google Photos']);
+    fake.noPhotosTab = false;
+    model.photosReachable();
+    await settle();
+    expect([model.tileAt(0), model.tileAt(1)]).toMatchObject([{ imageUrl: 'data:thumb:f-0', error: null }, { imageUrl: 'data:thumb:f-1', error: null }]);
+    // The list's open fold had failed too, before the page opened; it is fetched again when the list comes back.
+    model.showList();
+    await settle();
+    expect(view().clutter!.folds[0]!.previews[0]!.tiles[0]).toMatchObject({ imageUrl: 'data:thumb:r-0', error: null });
+    // On the list itself: a fold opened without Google Photos fills once a tab answers.
+    fake.noPhotosTab = true;
+    model.listMove(1);
+    model.listOpen(); // A few more
+    model.listMove(1);
+    model.listOpen(); // Parking signs
+    await settle();
+    const parking = () => view().clutter!.folds[1]!.folds[0]!.previews[0]!.tiles[0]!;
+    expect(parking()).toMatchObject({ imageUrl: null, error: 'Preview unavailable: open Google Photos' });
+    fake.noPhotosTab = false;
+    model.photosReachable();
+    await settle();
+    expect(parking()).toMatchObject({ imageUrl: 'data:thumb:k-0', error: null });
   });
 
   it('the magnifier opens the Like box in place of the order; × closes it, emptied, back to the order before', async () => {

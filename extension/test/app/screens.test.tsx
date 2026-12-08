@@ -95,7 +95,11 @@ function pretendExtension() {
         if (request.kind === 'app-account') return typeof account === 'function' ? account() : account;
         if (request.kind === 'app-erase-all') return typeof eraseAnswer === 'function' ? eraseAnswer() : eraseAnswer;
         if (request.kind === 'app-open-photos') return { tabId: PHOTOS_TAB };
-        if (request.kind === 'app-run-op' && request.op === 'fetchPreview') return { ok: true, data: { contentType: 'image/jpeg', base64: 'AAAA' } };
+        if (request.kind === 'app-run-op' && request.op === 'fetchPreview') {
+          // Previews come through a Google Photos tab signed in to the account, as the background page fetches them.
+          if (typeof account !== 'function' && 'account' in account && account.account === null) return { ok: false, error: { kind: 'NO_PHOTOS_TAB', message: 'no Photos tab' } };
+          return { ok: true, data: { contentType: 'image/jpeg', base64: 'AAAA' } };
+        }
         if (request.kind === 'app-run-op' && (request.op === 'listTrashPage' || request.op === 'moveToTrash' || request.op === 'restoreFromTrash')) {
           return google.run(request.account!, request.op, request.params ?? {});
         }
@@ -914,6 +918,19 @@ describe('clicks and keys reach what they should', () => {
     location.hash = 'settings';
     await vi.waitFor(() => expect(root.querySelector('.settings-tab')?.hasAttribute('hidden')).toBe(false));
     expect(location.hash).toBe('');
+  });
+
+  it('Duplicates opened without Google Photos: its previews come once Google Photos is opened and the tab is back in front', async () => {
+    await scannedAndAnalysed(indexedDB);
+    account = NO_TAB;
+    const root = await open('review', '?account=account-a#duplicates');
+    await vi.waitFor(() => expect(labels(root)).toHaveLength(3), { timeout: 3_000 });
+    await shows(root, 'Preview unavailable: open Google Photos');
+    await click(root, 'Open Google Photos');
+    account = SIGNED_IN;
+    window.dispatchEvent(new Event('focus')); // back on the review tab, which asks again who is signed in
+    await vi.waitFor(() => expect(dupTiles(root).map((t) => t.querySelector('img') !== null)).toEqual([true, true, true]), { timeout: 3_000 });
+    expect(root.textContent).not.toContain('Preview unavailable');
   });
 
   it('Duplicates: says what went wrong in the trash queue, in the shared words when Google answered unexpectedly', async () => {

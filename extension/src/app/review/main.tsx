@@ -120,6 +120,14 @@ function Review() {
   useEffect(() => {
     categories?.backgroundIdle(backgroundIdle);
   }, [categories, backgroundIdle]);
+  // Previews that failed without Google Photos (or signed out) are tried again once a tab signed in to the account answers.
+  const { photosReachable } = page;
+  useEffect(() => {
+    if (!photosReachable) return;
+    duplicates?.photosReachable();
+    search?.photosReachable();
+    categories?.photosReachable();
+  }, [duplicates, search, categories, photosReachable]);
   // All three record decisions in the same trash queue: what one decides, the others show.
   useEffect(() => {
     if (duplicates === null || search === null || categories === null) return;

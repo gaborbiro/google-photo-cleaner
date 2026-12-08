@@ -42,7 +42,7 @@ export function useTrashQueueStatus(account: string | null, review: DuplicatesRe
         ([status, found]) => {
           if (!alive) return;
           review.setQueueStatus(status, found.stopped);
-          problems.set(found);
+          problems.set(found, status);
         },
         (error: unknown) => {
           console.error('Photo Cleaner: could not read the trash queue', error);

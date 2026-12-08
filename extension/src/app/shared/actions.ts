@@ -20,6 +20,23 @@ export async function startScan(store: JobStore, send: Send, account: string, no
   return saved;
 }
 
+/**
+ * The trash queue's own "Check for new photos": photos wait in the queue on a scan out of date, so a check starts
+ * without the user pressing the button. Only over a finished scan (or none): a scan running is already the check,
+ * and one paused or failed stays as the user or the problem left it. Returns whether a check started; the caller
+ * then makes sure the background page runs it.
+ */
+export async function checkForNewPhotosForQueue(store: JobStore, account: string, nowMs: number): Promise<boolean> {
+  let started = false;
+  await store.update(jobId('library-scan', account), (current) => {
+    if (current !== null && current.status !== 'finished') return current;
+    started = true;
+    return startScanJob(account, nowMs);
+  });
+  if (started) emitUsage({ name: 'scan_requested', params: { attempt_kind: 'refresh' } });
+  return started;
+}
+
 /** Analyse again (e.g. after a failure); photos already analysed are skipped. */
 export async function startAnalysis(store: JobStore, send: Send, account: string, nowMs: number): Promise<Job | null> {
   const saved = await store.update(jobId('analysis', account), (previous) =>

@@ -10,12 +10,16 @@ import { accountAnswer, markScanning, panelOptions, panelTab, photosTabOf, reque
 import { ALL_PROTECTED } from '../../src/app/shared/preferences';
 
 const NOW = new Date(2026, 9, 14, 21, 40).getTime();
+/** Step 1's notice on a finished Scan that is out of date. */
+const STALE_NOTICE =
+  'Out of date: your albums were last read in full more than a day ago. Check for new photos before anything can be trashed; it reads every album again, so it takes a little longer.';
 
 describe('one Scan in two stages', () => {
   // Running, with the background page saying it still has them in hand (see the not-responding test).
   const reading = markAlive(reportProgress(
     startScanJob('acc1', 0),
-    { ...NO_PROGRESS, phase: 'LIBRARY', libraryEntries: 12_500, albumsListed: 0, libraryReachedMs: new Date(2021, 4, 3).getTime() },
+    // A full read that started 10 minutes before it finished, which dates its album contents.
+    { ...NO_PROGRESS, phase: 'LIBRARY', libraryEntries: 12_500, albumsListed: 0, libraryReachedMs: new Date(2021, 4, 3).getTime(), albumsReadAtMs: NOW - 10 * 60_000 },
     1_000,
   ), NOW);
   const scanned = endJob(reading, 'completed', null, NOW);
@@ -157,7 +161,10 @@ describe('one Scan in two stages', () => {
     const paused = endJob(analysing, 'paused', 'Google may have changed something.', NOW);
     const view = scanView(scanned, paused, dayLater, 'tab');
     expect(view).toMatchObject({ title: 'Scan paused', tone: 'caution', action: 'restart', actionLabel: 'Check for new photos', target: 'library-scan', tabStatus: 'out of date' });
-    expect(view.steps[0]).toMatchObject({ state: 'stale', notice: 'More than a day old, so nothing can be trashed yet. Check for new photos reads it again; the analysis then carries on where it was.' });
+    expect(view.steps[0]).toMatchObject({
+      state: 'stale',
+      notice: 'Out of date, so nothing can be trashed yet: your albums were last read in full more than a day ago. The “Check for new photos” button reads your photos and every album again; the analysis then carries on where it was.',
+    });
     expect(view.steps[1]).toMatchObject({ state: 'paused', notice: 'Google may have changed something.' });
     // The same when it stopped, or never started.
     expect(scanView(scanned, endJob(analysing, 'failed', 'Broken.', NOW), dayLater, 'tab')).toMatchObject({ actionLabel: 'Check for new photos', target: 'library-scan' });
@@ -166,7 +173,7 @@ describe('one Scan in two stages', () => {
     expect(scanView(scanned, paused, NOW + 60_000, 'tab')).toMatchObject({ action: 'resume', target: 'analysis' });
     expect(scanView(scanned, markAlive(analysing, dayLater), dayLater, 'tab')).toMatchObject({ action: 'pause', target: 'analysis' });
     // A finished analysis keeps its own wording.
-    expect(scanView(scanned, endJob(analysing, 'completed', null, NOW), dayLater, 'tab').steps[0].notice).toBe('More than a day old: check for new photos before anything can be trashed.');
+    expect(scanView(scanned, endJob(analysing, 'completed', null, NOW), dayLater, 'tab').steps[0].notice).toBe(STALE_NOTICE);
   });
 
   it('a paused or stopped stage 1 is resumed or started again', () => {
@@ -274,11 +281,33 @@ describe('one Scan in two stages', () => {
     expect(scanView(scanned, done, NOW + 2 * 86_400_000, 'tab')).toMatchObject({
       title: 'Scan out of date',
       lines: ['17,202 photos', 'Checked 2 days ago'],
-      notice: 'More than a day old: check for new photos before anything can be trashed.',
+      notice: STALE_NOTICE,
       actionLabel: 'Check for new photos',
     });
     expect(scanView(scanned, done, NOW + 2 * 86_400_000, 'tab').steps[0].noticeAction)
       .toEqual({ action: 'restart', actionLabel: 'Check for new photos', target: 'library-scan' });
+  });
+
+  it('a quick refresh finished now is out of date once the full read it carried albums from is more than a day old', () => {
+    const done = endJob(reportProgress(analysing, { ...analysing.progress, analysed: 17_202 }, 2), 'completed', null, NOW);
+    const hour = 3_600_000;
+    // Checked a minute ago; the albums it carried over unchanged were read in full 11 hours earlier.
+    const refreshed = endJob(reportProgress(startScanJob('acc1', NOW - 60_000), { ...NO_PROGRESS, albumsReadAtMs: NOW - 11 * hour }, NOW - 30_000), 'completed', null, NOW);
+    expect(scanView(refreshed, done, NOW, 'tab')).toMatchObject({ title: 'Scan complete', lines: ['17,202 photos · ready to review', 'Checked today 21:40'] });
+    expect(scanView(refreshed, done, NOW + 13 * hour, 'tab').title).toBe('Scan complete');
+    // A day after the full read, though checked only 13 hours ago, it no longer proves what is protected.
+    const view = scanView(refreshed, done, NOW + 13 * hour + 1, 'tab');
+    expect(view).toMatchObject({ title: 'Scan out of date', tabStatus: 'out of date', notice: STALE_NOTICE, lines: ['17,202 photos', 'Checked yesterday 21:40'] });
+    expect(view.steps[0].state).toBe('stale');
+    expect(launchButton({ account: 'acc1', groupsToReview: 3, atMs: NOW + 1, protection: ALL_PROTECTED }, refreshed, done, ALL_PROTECTED, NOW + 13 * hour + 1))
+      .toEqual({ text: 'Open in tab', tab: null });
+  });
+
+  it('a scan saved before it recorded when its albums were read is dated from its start', () => {
+    const done = endJob(reportProgress(analysing, { ...analysing.progress, analysed: 17_202 }, 2), 'completed', null, NOW);
+    const older = endJob(reportProgress(startScanJob('acc1', NOW - 60_000), NO_PROGRESS, NOW - 30_000), 'completed', null, NOW);
+    expect(scanView(older, done, NOW + 86_400_000 - 60_000, 'tab').title).toBe('Scan complete');
+    expect(scanView(older, done, NOW + 86_400_000 - 59_000, 'tab').title).toBe('Scan out of date');
   });
 
   it('a photo list read without an analysis yet offers to analyse', () => {
@@ -380,7 +409,7 @@ describe('the Scan card', () => {
 });
 
 describe('the review tab', () => {
-  const finishedScan = (account: string) => endJob(startScanJob(account, 0), 'completed', null, NOW);
+  const finishedScan = (account: string) => endJob(startScanJob(account, NOW - 60_000), 'completed', null, NOW);
 
   it('shows the account in its address, else the one signed in', () => {
     expect(reviewAccount('acc2', { fingerprint: 'acc1' })).toBe('acc2');
@@ -530,7 +559,7 @@ describe("the background's answer to Open Google Photos", () => {
 });
 
 describe("the popup's and the panel's button to the review tab", () => {
-  const scanned = endJob(startScanJob('acc1', 0), 'completed', null, NOW);
+  const scanned = endJob(startScanJob('acc1', NOW - 60_000), 'completed', null, NOW);
   const summary = { account: 'acc1', groupsToReview: 1_731, atMs: NOW + 1_000, protection: ALL_PROTECTED };
   const toLast = { text: 'Open in tab', tab: null };
 

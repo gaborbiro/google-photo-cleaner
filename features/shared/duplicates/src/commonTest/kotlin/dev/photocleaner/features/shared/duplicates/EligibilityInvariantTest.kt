@@ -94,10 +94,14 @@ class EligibilityInvariantTest {
                     },
                 )
             }
-            val stale = random.nextInt(8) == 0
-            val finishedAtMs = if (status == RunStatus.COMPLETED) NOW - if (stale) 2 * DAY_MS else 60_000 else null
+            val finishedOld = random.nextInt(8) == 0
+            // A quick refresh whose album contents were carried over from a full read two days old.
+            val albumsOld = random.nextInt(8) == 0
+            val stale = finishedOld || albumsOld
+            val finishedAtMs = if (status == RunStatus.COMPLETED) NOW - if (finishedOld) 2 * DAY_MS else 60_000 else null
+            val startedAtMs = (finishedAtMs ?: NOW) - 60_000
             val snapshot = InventorySnapshot(
-                run = ScanRun(1, "account-a", NOW - 3 * DAY_MS, finishedAtMs, status, null),
+                run = ScanRun(1, "account-a", startedAtMs, finishedAtMs, status, null, fullReadStartedAtMs = if (albumsOld) NOW - 2 * DAY_MS - 60_000 else null),
                 cursors = listOf(ScanPhase.LIBRARY, ScanPhase.FAVOURITES, ScanPhase.ARCHIVE, ScanPhase.ALBUM_LIST)
                     .filter { it !in unfinished || random.nextBoolean() } // an unfinished phase may have no cursor at all
                     .map { PhaseCursor(it, "", null, 1, 0, 0, completed = it !in unfinished) },

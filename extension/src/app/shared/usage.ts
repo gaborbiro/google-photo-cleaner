@@ -33,7 +33,8 @@ const schema = {
   model_ready: { feature: ['analysis', 'search'], duration_bucket: durations },
   analysis_progress: { milestone: ['first', '25', '50', '75'] },
   analysis_finished: { result: ['complete', 'with_skips', 'no_work'], duration_bucket: durations },
-  duplicates_ready: { state: ['usable', 'empty', 'blocked'] },
+  /** Duplicates, shown, has built its queue; `blocked_reason` says why it is blocked, `none` when it isn't. */
+  duplicates_ready: { state: ['usable', 'empty', 'blocked'], blocked_reason: ['none', 'not_scanned', 'unfinished_scan'] },
   /** The Clutter tab, shown, has sorted the photos: usable when a "Probably clutter" category has photos. */
   categories_ready: { state: ['usable', 'empty', 'blocked'] },
   review_progress: { milestone: ['1', '10', '50'], decision: ['approve', 'keep', 'later'] },

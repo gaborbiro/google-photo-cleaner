@@ -66,7 +66,7 @@ in a real packaged extension; no live GA configuration was available during auto
 Create event-scoped custom dimensions for the fields needed in reports: `schema_version`,
 `extension_version`, `setup_state`, `surface`, `source_surface`, `target_surface`, `result`, `feature`,
 `reason`, `actor`, `duration_bucket`, `attempt_kind`, `work_kind`, `state`, `milestone`, `decision`,
-`search_kind`, `action`, `source`. Register before collecting production data. Do not register
+`search_kind`, `action`, `source`, `blocked_reason` (Duplicates' blocked reason, since 0.6.14.17). Register before collecting production data. Do not register
 client/session IDs or local receipt keys as custom dimensions.
 
 Use the seven funnels in [usage-events.md](usage-events.md). Filter each step by its event and fixed

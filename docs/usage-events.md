@@ -106,7 +106,7 @@ fixed milestone labels or coarse ranges; only protocol identity/session/timestam
 | `model_load_started` / `model_ready` | Actual model load begins/succeeds; `feature` = analysis/search, `duration_bucket` on ready. Cached files still need initialization. |
 | `analysis_progress` | New work reaches first photo, 25%, 50%, 75%; fixed `milestone`. Never one event per photo. |
 | `analysis_finished` | Completed outcome; `work_kind`, `duration_bucket`, `result` = complete/with_skips/no_work. Completion does not claim every photo succeeded. |
-| `duplicates_ready` | Active view builds its queue; `state` = usable/empty/blocked, fixed `blocked_reason`. |
+| `duplicates_ready` | Active view builds its queue; `state` = usable/empty/blocked, `blocked_reason` = not_scanned/unfinished_scan, or none when not blocked (since 0.6.14.17). Sent again when only the reason changes. A scan more than a day old is not blocked (groups can be reviewed), so it is usable or empty. |
 | `categories_ready` | The Clutter tab, shown, has sorted the photos (once per showing, and again when it changes); `state` = usable (a "Probably clutter" category has photos)/empty/blocked (no finished scan). With `duplicates_ready` and `search_results`, the "something to clean" step. |
 | `review_progress` | Saved actions in this local review visit reach 1/10/50; `milestone`, `decision` = approve/keep/later. |
 | `search_submitted` / `search_results` | Accepted search action/latest result; `search_kind` = text/like/examples; result `state` = usable/empty/blocked and `duration_bucket`. No query text or example identifiers. |

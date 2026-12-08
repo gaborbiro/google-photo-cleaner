@@ -139,6 +139,8 @@ const BLOCKED_TEXT: Record<NonNullable<LoadedQueue['blocked']>, string> = {
   NOT_SCANNED: 'The library has not been scanned yet. Start a scan from the Scan tab or the Photo Cleaner panel in Google Photos.',
   SCAN_UNFINISHED: 'The library scan is unfinished, so no photo can be proposed. Finish it on the Scan tab.',
 };
+/** Why Duplicates is blocked, in the usage statistics' words (shared/usage.ts). */
+const USAGE_BLOCKED_REASON = { NOT_SCANNED: 'not_scanned', SCAN_UNFINISHED: 'unfinished_scan' } as const satisfies Record<NonNullable<LoadedQueue['blocked']>, string>;
 const SCAN_OUT_OF_DATE_TEXT = 'The library scan is more than a day old. You can review the groups, but to trash photos, check for new photos on the Scan tab first: it re-reads the list of your photos (about 2–3 minutes) and only looks at new ones.';
 const SCAN_OUT_OF_DATE_APPROVE = 'Nothing was moved to the trash: the library scan is more than a day old. Check for new photos on the Scan tab, then try again.';
 
@@ -208,9 +210,12 @@ export class DuplicatesReview {
   private reportUsageReady(): void {
     if (!this.usageActive || !this.loaded) return;
     const state = this.blocked ? 'blocked' : this.pending.length > 0 ? 'usable' : 'empty';
-    if (state === this.usageReady) return;
-    this.usageReady = state;
-    emitUsage({ name: 'duplicates_ready', params: { state } });
+    const blockedReason = this.blocked === null ? 'none' : USAGE_BLOCKED_REASON[this.blocked];
+    // Again when only the reason changes: a scan started meanwhile turns "not scanned" into "unfinished".
+    const ready = `${state}:${blockedReason}`;
+    if (ready === this.usageReady) return;
+    this.usageReady = ready;
+    emitUsage({ name: 'duplicates_ready', params: { state, blocked_reason: blockedReason } });
   }
   private readonly listeners = new Set<() => void>();
   private readonly decisionListeners = new Set<() => void>();

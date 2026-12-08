@@ -10,6 +10,7 @@ import { memorySizeMemory } from '../../src/app/shared/photoSize';
 import { ROTATED_TEXT } from '../../src/app/shared/viewRotation';
 import { SourceError } from '../../src/app/scan/source';
 import * as usage from '../../src/app/shared/usageClient';
+import { checkedUsage } from '../../src/app/shared/usage';
 
 function member(key: string, role: GroupMember['role'], opts: Partial<GroupMember> = {}): GroupMember {
   return {
@@ -89,6 +90,38 @@ async function opened(fakes = new Fakes()) {
 }
 
 describe('the Duplicates review', () => {
+  it('says once per showing whether there are groups, and why it is blocked when it is', async () => {
+    const events: { name: string }[] = [];
+    vi.spyOn(usage, 'emitUsage').mockImplementation((event) => void events.push(event));
+    const ready = () => events.filter((e) => e.name === 'duplicates_ready');
+    try {
+      const fakes = new Fakes();
+      fakes.blocked = 'NOT_SCANNED';
+      const { review } = await opened(fakes);
+      expect(ready()).toEqual([]); // never while the tab is hidden
+      review.setUsageActive(true);
+      expect(ready()).toEqual([{ name: 'duplicates_ready', params: { state: 'blocked', blocked_reason: 'not_scanned' } }]);
+      review.show();
+      await settle();
+      expect(ready()).toHaveLength(1); // the same answer isn't said twice
+      // A scan started meanwhile: still blocked, for another reason.
+      fakes.blocked = 'SCAN_UNFINISHED';
+      review.show();
+      await settle();
+      expect(ready()[1]).toEqual({ name: 'duplicates_ready', params: { state: 'blocked', blocked_reason: 'unfinished_scan' } });
+      fakes.blocked = null;
+      review.show();
+      await settle();
+      expect(ready()[2]).toEqual({ name: 'duplicates_ready', params: { state: 'usable', blocked_reason: 'none' } });
+      fakes.pending = [];
+      review.show();
+      await settle();
+      expect(ready()[3]).toEqual({ name: 'duplicates_ready', params: { state: 'empty', blocked_reason: 'none' } });
+      // Every one of them passes the usage statistics' vocabulary.
+      for (const event of ready()) expect(checkedUsage(event)).toEqual(event);
+    } finally { vi.restoreAllMocks(); }
+  });
+
   it('groups that cannot be built are said, and counted as a failure in the usage statistics', async () => {
     const events: unknown[] = [];
     vi.spyOn(usage, 'emitUsage').mockImplementation((event) => void events.push(event));

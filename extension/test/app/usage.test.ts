@@ -337,6 +337,12 @@ describe('privacy vocabulary and view', () => {
     expect(checkedUsage({ name: 'surface_view', params: { surface: 'categories' } })).not.toBeNull();
     expect(checkedUsage({ name: 'categories_ready', params: { state: 'usable' } })).not.toBeNull();
     expect(checkedUsage({ name: 'categories_ready', params: { state: 'many' } })).toBeNull();
+    // Duplicates says why it is blocked, always in our own words, and always says it (none when it isn't).
+    expect(checkedUsage({ name: 'duplicates_ready', params: { state: 'blocked', blocked_reason: 'unfinished_scan' } })).not.toBeNull();
+    expect(checkedUsage({ name: 'duplicates_ready', params: { state: 'usable', blocked_reason: 'none' } })).not.toBeNull();
+    expect(checkedUsage({ name: 'duplicates_ready', params: { state: 'blocked', blocked_reason: 'SCAN_STALE' } })).toBeNull();
+    expect(checkedUsage({ name: 'duplicates_ready', params: { state: 'blocked', blocked_reason: 'signed_out' } })).toBeNull();
+    expect(checkedUsage({ name: 'duplicates_ready', params: { state: 'usable' } })).toBeNull();
   });
 
   it('counts a setup as new when reporting began before it, so a later yes still tells new from existing', () => {

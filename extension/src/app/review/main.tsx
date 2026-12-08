@@ -214,8 +214,8 @@ function Review() {
           {opened.has('duplicates') && duplicates && stats && (
             <Duplicates review={duplicates} stats={stats} active={tab === 'duplicates'} refreshKey={refreshKey} protectionText={page.protectionText} openScan={() => open('scan')} openSettings={openSettings} onSearchLike={searchLike} />
           )}
-          {opened.has('categories') && categories && (
-            <Categories model={categories} active={tab === 'categories'} tabsSlot={pageTabsSlot} openTab={() => open('categories')} protectionText={page.protectionText} openScan={() => open('scan')} openSettings={openSettings} />
+          {opened.has('categories') && categories && stats && (
+            <Categories model={categories} stats={stats} active={tab === 'categories'} tabsSlot={pageTabsSlot} openTab={() => open('categories')} protectionText={page.protectionText} openScan={() => open('scan')} openSettings={openSettings} />
           )}
           {opened.has('search') && search && stats && <Search model={search} stats={stats} active={tab === 'search'} protectionText={page.protectionText} openScan={() => open('scan')} openSettings={openSettings} />}
           {opened.has('scan') && (

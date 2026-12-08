@@ -1427,6 +1427,35 @@ describe('the Categories tab', () => {
     expect(pageTabs(root)).toEqual(['Receipts ×']); // the page stays open in its tab
   });
 
+  it('Stats for nerds works on Clutter\'s photos: the list\'s previews, the review page and the large view', async () => {
+    const root = await categoriesShown();
+    const statsShownFor = async (image: HTMLElement) => {
+      const menu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+      image.dispatchEvent(menu);
+      expect(menu.defaultPrevented).toBe(false); // Chrome's own menu stays
+      for (const listener of runtimeListeners) listener({ kind: 'app-show-embedding-stats', tabId: 99 }, { id: 'photo-cleaner' });
+      await shows(root, 'Stats for nerds', 'Full embedding vector');
+      root.querySelector<HTMLButtonElement>('button[aria-label="Close Stats for nerds"]')!.click();
+      await vi.waitFor(() => expect(root.querySelector('#embedding-vector')).toBeNull());
+    };
+    press('Enter');
+    await vi.waitFor(() => expect(fold(root, 'Receipts')).toBeDefined());
+    press('ArrowDown');
+    await vi.waitFor(() => expect(fold(root, 'Receipts')!.classList.contains('focused')).toBe(true));
+    press('ArrowRight');
+    await vi.waitFor(() => expect(fold(root, 'Receipts')!.querySelectorAll('.fold-photo img')).toHaveLength(3));
+    await statsShownFor(fold(root, 'Receipts')!.querySelector<HTMLElement>('.fold-photo img')!);
+
+    await click(fold(root, 'Receipts')!, 'Review');
+    await vi.waitFor(() => expect(categoryTiles(root)[0]?.querySelector('img')).toBeTruthy());
+    await statsShownFor(categoryTiles(root)[0]!.querySelector<HTMLElement>('img')!);
+
+    press('ArrowRight'); // selects the first photo
+    press('Enter');
+    await vi.waitFor(() => expect(root.querySelector('.viewer-photo img')).toBeTruthy());
+    await statsShownFor(root.querySelector<HTMLElement>('.viewer-photo img')!);
+  });
+
   it('the magnifier after the order opens the Like box in its place, cursor in it; Esc in it or × closes it, the page stays', async () => {
     const root = await categoriesShown();
     press('Enter');

@@ -312,10 +312,9 @@ our data: the signed-in Google Photos tab shows and searches the photos themselv
       favourites, the decision history (the account is a scrambled code). Same threat and the same
       decision: accepted and disclosed
 - [x] Photo links: the inventory stores each photo's preview address (`thumbUrl`). They stop working
-      after a few hours (a computer that slept overnight was refused, 2026-11-27). **Disclosed**: the
-      policy says anyone who gets one in time may be able to open that preview. Whether they open
-      without being signed in is being checked in an incognito window; if they don't, soften the
-      policy's sentence
+      after a few hours (a computer that slept overnight was refused, 2026-11-27), and a fresh one
+      that opened in signed-in Chrome was refused in an incognito window (2026-12-08). **Disclosed**
+      as such in the policy. Not checked: whether one opens for a different signed-in Google account
 - [x] Optional thumbnail cache: decided against (see above). If it is ever reconsidered: off unless
       the user turns it on, deleted after review, covered by the erase button
 - [x] Model download from Hugging Face shows them the user's IP address and that they use the app.

@@ -4,7 +4,7 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it, vi } from 'vitest';
-import { GoogleTrash, MAX_SENDS_PER_PHOTO, REST_AFTER_RATE_LIMIT_MS } from '../../src/app/duplicates/googleTrash';
+import { GoogleTrash, MAX_SENDS_PER_PHOTO, REST_AFTER_RATE_LIMIT_MS, REST_AFTER_UNREADABLE_TRASH_MS, UNREADABLE_TRASH_WAIT } from '../../src/app/duplicates/googleTrash';
 import { IndexedDbReviewStore } from '../../src/app/duplicates/reviewStore';
 import { processTrashQueue, readTrashQueueStatus, type TrashQueueDeps } from '../../src/app/duplicates/trash';
 import { INCOMPATIBLE_TEXT } from '../../src/app/shared/googleProblems';
@@ -215,6 +215,29 @@ describe('the trash queue with the real trash', () => {
     await processTrashQueue(deps);
     await processTrashQueue(deps);
     expect(google.trash.has(fakeDedupKey(1))).toBe(true);
+  });
+
+  it('when the trash cannot be read after a restore, the queue rests a minute, saying so, then finishes the restore', async () => {
+    const { review, google, deps, later } = await setup();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await review.recordDecision('account-a', 'g1', 'APPROVED', [target(1)], ['lib-0', 'lib-1'], NOW);
+    await processTrashQueue(deps);
+    await review.undoLast('account-a', NOW);
+    // As behind a VPN that blocks it: the restore goes through, but the trash can't be listed.
+    google.unreadable = true;
+    await processTrashQueue(deps);
+    expect(await review.jobs('account-a', ['RESTORE_REQUESTED'])).toMatchObject([{ lastError: "Couldn't check Google Photos' trash afterwards" }]);
+    const calls = google.calls.length;
+    expect((await processTrashQueue(deps)).waitingReason).toBe(UNREADABLE_TRASH_WAIT);
+    later(REST_AFTER_UNREADABLE_TRASH_MS - 1);
+    await processTrashQueue(deps);
+    expect(google.calls).toHaveLength(calls);
+    // The trash loads again: the next pass after the rest confirms the photo is back.
+    google.unreadable = false;
+    later(1);
+    await processTrashQueue(deps);
+    expect(await review.jobs('account-a', ['RESTORED'])).toHaveLength(1);
+    warn.mockRestore();
   });
 
   it('undo restores a photo already in the real trash', async () => {

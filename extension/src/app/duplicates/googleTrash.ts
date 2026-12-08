@@ -5,8 +5,9 @@
 // answered: a request can fail after doing its work, or succeed without it. A photo whose request
 // failed for a passing reason is "uncertain": the trash queue checks it again on its next pass and
 // sends it again if it isn't in the trash, up to MAX_SENDS_PER_PHOTO times; after that it has failed,
-// saying why, instead of being sent without end. While Google is limiting requests, or no Photos tab
-// is signed in to the account, the queue waits instead of trying every two seconds.
+// saying why, instead of being sent without end. While Google is limiting requests, no Photos tab
+// is signed in to the account, or Google's trash could not be read, the queue waits instead of trying
+// every two seconds.
 
 import { MAX_TRASH_BATCH, type OpError, type OpResult, type PageOp } from '../../shared/protocol';
 import { INCOMPATIBLE_TEXT, isIncompatible, logGoogleProblem } from '../shared/googleProblems';
@@ -20,6 +21,9 @@ const MAX_TRASH_PAGES = 400;
 /** How long the queue rests after Google limited requests, or when no Photos tab was signed in to the account. */
 export const REST_AFTER_RATE_LIMIT_MS = 60_000;
 export const REST_WITHOUT_PHOTOS_MS = 15_000;
+/** How long the queue rests after Google Photos' trash could not be read (see [GoogleTrash.inTrash]). */
+export const REST_AFTER_UNREADABLE_TRASH_MS = 60_000;
+export const UNREADABLE_TRASH_WAIT = "Waiting: Google Photos' trash could not be read; trying again in a minute.";
 /**
  * How many requests may leave the same photo where it was, each failing for a reason that is tried
  * again straight away (RETRIED_AT_ONCE), before it counts as failed. Counted while this page runs (the
@@ -56,8 +60,21 @@ export class GoogleTrash implements TrashService {
     return this.change(account, targets, 'restoreFromTrash', false);
   }
 
-  /** Reads Google's trash until every key is found, or to its end. Throws when it can't be read. */
+  /**
+   * Reads Google's trash until every key is found, or to its end. Throws when it can't be read; then the
+   * queue rests a minute (unless a longer rest already applies): a trash that just failed to load, as
+   * behind a VPN that blocks it, rarely loads two seconds later, and each try reads it from the start.
+   */
   async inTrash(account: string, dedupKeys: string[]): Promise<Map<string, boolean>> {
+    try {
+      return await this.readTrash(account, dedupKeys);
+    } catch (error) {
+      if (!(error instanceof StopTrashQueue) && this.waitingReason() === null) this.rest(REST_AFTER_UNREADABLE_TRASH_MS, UNREADABLE_TRASH_WAIT);
+      throw error;
+    }
+  }
+
+  private async readTrash(account: string, dedupKeys: string[]): Promise<Map<string, boolean>> {
     const wanted = new Set(dedupKeys);
     const found = new Set<string>();
     let token: string | null = null;

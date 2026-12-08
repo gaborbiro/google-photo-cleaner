@@ -3,6 +3,7 @@
 
 import { Fragment, type RefObject, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { gridKey } from '../duplicates/keys';
+import type { QueueProblemsModel } from '../duplicates/queueProblems';
 import { DuplicatesReview, type DuplicatesView, type TileView } from '../duplicates/reviewModel';
 import { trashQueueProblems, trashQueueStatus } from '../duplicates/session';
 import { onJobsChanged } from '../shared/store';
@@ -28,19 +29,24 @@ function useTopRowInView(groupId: string | null, bar: RefObject<HTMLElement | nu
 }
 
 /**
- * Reads the background trash queue's status for sweeps from Search as well as Duplicates' decisions, and what
- * went wrong in it; when it can't be read, the review says so.
+ * Reads the background trash queue's status for sweeps from Search and Clutter as well as Duplicates' decisions,
+ * for the Duplicates counts, and what went wrong in it, for the banner above the tabs; when it can't be read,
+ * the banner says so.
  */
-export function useTrashQueueStatus(account: string | null, review: DuplicatesReview | null): void {
+export function useTrashQueueStatus(account: string | null, review: DuplicatesReview | null, problems: QueueProblemsModel): void {
   useEffect(() => {
     if (account === null || review === null) return;
     let alive = true;
     const load = () => {
       void Promise.all([trashQueueStatus(account), trashQueueProblems(account)]).then(
-        ([status, problems]) => { if (alive) review.setQueueStatus(status, problems); },
+        ([status, found]) => {
+          if (!alive) return;
+          review.setQueueStatus(status, found.stopped);
+          problems.set(found);
+        },
         (error: unknown) => {
           console.error('Photo Cleaner: could not read the trash queue', error);
-          if (alive) review.queueStatusFailed();
+          if (alive) problems.readFailed();
         },
       );
     };
@@ -50,7 +56,7 @@ export function useTrashQueueStatus(account: string | null, review: DuplicatesRe
       alive = false;
       stop();
     };
-  }, [account, review]);
+  }, [account, review, problems]);
 }
 
 function Tile({ tile, focusPulse, review, stats }: { tile: TileView; focusPulse: number; review: DuplicatesReview; stats: EmbeddingStats }) {
@@ -94,7 +100,6 @@ function Status({ view, protectionText, openScan, openSettings }: { view: Duplic
       {view.notAnalysedText && <span className="warn">{view.notAnalysedText}</span>}
       {view.queueText && <span className="muted">{view.queueText}</span>}
       {view.queueWaitingText && <span className="warn">{view.queueWaitingText}</span>}
-      {view.queueProblemLines.map((line) => <span key={line} className="warn queue-problem" role="alert">{line}</span>)}
     </section>
   );
 }

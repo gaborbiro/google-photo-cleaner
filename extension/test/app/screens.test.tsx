@@ -958,7 +958,7 @@ describe('clicks and keys reach what they should', () => {
     expect(root.textContent).not.toContain('Preview unavailable');
   });
 
-  it('Duplicates: says what went wrong in the trash queue, in the shared words when Google answered unexpectedly', async () => {
+  it('says what went wrong in the trash queue above the tabs, whichever is open, in the shared words when Google answered unexpectedly', async () => {
     await scannedAndAnalysed(indexedDB);
     const reviewStore = new IndexedDbReviewStore(indexedDB);
     const decide = (i: number) => reviewStore.recordDecision('account-a', `elsewhere-${i}`, 'APPROVED', [{ mediaKey: `lib-${i}`, dedupKey: fakeDedupKey(i) }], [`lib-${i}`], NOW);
@@ -966,8 +966,10 @@ describe('clicks and keys reach what they should', () => {
     const [failed] = await reviewStore.jobs('account-a', ['QUEUED']);
     await reviewStore.transition(failed!.id, 'QUEUED', 'SENDING', null, NOW);
     await reviewStore.transition(failed!.id, 'SENDING', 'FAILED', 'Google Photos accepted the request, but the photo is not in its trash', NOW);
-    const root = await open('review', '?account=account-a#duplicates');
+    // Shown on Clutter too, never opening Duplicates.
+    const root = await open('review', '?account=account-a#categories');
     await shows(root, '1 photo could not be moved to the trash (Google Photos accepted the request, but the photo is not in its trash).');
+    expect(root.querySelector('header .queue-problems')).not.toBeNull();
     expect(root.textContent).not.toContain('no longer understands');
 
     // The background page stops the queue at an answer it can't use; the open tab hears of it.
@@ -975,7 +977,12 @@ describe('clicks and keys reach what they should', () => {
     const { INCOMPATIBLE_TEXT } = await import('../../src/app/shared/googleProblems');
     await reviewStore.stopTrashWork('account-a', INCOMPATIBLE_TEXT, NOW);
     await shows(root, `Photos waiting for the trash were not moved. ${INCOMPATIBLE_TEXT}`, '1 photo could not be moved to the trash');
-    expect(root.querySelectorAll('.queue-problem')).toHaveLength(2);
+    expect(root.querySelectorAll('.queue-problems strong')).toHaveLength(2);
+    // The same banner on Duplicates; not again among its counts.
+    await click(root, 'Duplicates');
+    await vi.waitFor(() => expect(labels(root)).toHaveLength(3), { timeout: 3_000 });
+    expect(root.querySelectorAll('.queue-problems strong')).toHaveLength(2);
+    expect(root.querySelector('.status-lines')!.textContent).not.toContain('could not be moved');
   });
 
   it('review tab: listens for tabs asked for in the address once, however often it draws', async () => {

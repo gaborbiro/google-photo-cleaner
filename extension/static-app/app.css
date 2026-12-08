@@ -157,6 +157,8 @@ body.review .card.utility { padding: var(--space-4) var(--space-5); }
   padding: 10px 14px; border-radius: var(--radius-control); border: 1px solid var(--tone); border-left-width: 3px;
   background: color-mix(in srgb, var(--tone) 9%, var(--pc-surface));
 }
+/* The trash queue's problems, above the review tab's tabs: one warning a line. */
+.queue-problems { flex-direction: column; align-items: flex-start; gap: 4px; }
 
 /* --- Surface headers (popup, panel, review) --- */
 

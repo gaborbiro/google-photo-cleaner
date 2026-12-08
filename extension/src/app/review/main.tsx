@@ -13,6 +13,7 @@ import { browserTabMemory, ReviewTabs } from '../shared/reviewTabs';
 import { LOCAL_BUILD } from '../shared/version';
 import { extensionVersion, openPhotos, useAccount, useAllJobs, useAnalysisJob, useProtectionChoices, useReport, useScanJob, useSpinningTabIcon, useStartOverWhenErased } from '../ui/hooks';
 import { ProtectionLine, ScanCard, StorageProblem } from '../ui/JobCard';
+import { QueueProblemsModel } from '../duplicates/queueProblems';
 import { DuplicatesReview } from '../duplicates/reviewModel';
 import { reviewDeps } from '../duplicates/session';
 import { SearchModel } from '../search/searchModel';
@@ -107,7 +108,10 @@ function Review() {
       if (show) chrome.runtime.onMessage.removeListener(show);
     };
   }, [stats]);
-  useTrashQueueStatus(selected, duplicates);
+  // What went wrong in the trash queue that Duplicates, Clutter and Search share: above the tabs, whichever is open.
+  const queueProblems = useMemo(() => new QueueProblemsModel(), [selected]);
+  const { lines: queueProblemLines } = useSyncExternalStore(queueProblems.subscribe, queueProblems.getView);
+  useTrashQueueStatus(selected, duplicates, queueProblems);
   useEffect(() => {
     if (refreshKey !== null) {
       search?.libraryChanged();
@@ -180,6 +184,11 @@ function Review() {
           <button onClick={() => void openPhotos()}>Open Google Photos <span aria-hidden="true">↗</span></button>
         </div>
         <StorageProblem />
+        {queueProblemLines.length > 0 && (
+          <section className="banner tone-caution queue-problems" role="alert">
+            {queueProblemLines.map((line) => <strong key={line}>{line}</strong>)}
+          </section>
+        )}
         {ERASED && (
           <section className="card tone-good">
             <strong>Photo Cleaner's data has been erased from this computer.</strong>

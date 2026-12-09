@@ -8,12 +8,15 @@
 <meta property="og:type" content="website">
 <meta property="og:title" content="Your Google storage is full.">
 <meta property="og:description" content="Photo Cleaner finds near-copies and clutter in your Google Photos library and clears them in a few clicks. A Chrome extension; the AI runs on your own computer.">
-<meta property="og:image" content="https://gaborbiro.github.io/google-photo-cleaner/og.jpg">
+<meta property="og:image" content="https://gaborbiro.github.io/google-photos-cleaner/og.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="icon-32.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<link rel="preload" href="fonts/outfit.woff2" as="font" type="font/woff2" crossorigin>
 <style>
+/* Fonts are served from this site, so a visit sends nothing to Google. Licence: fonts/OFL.txt */
+@font-face{font-family:Inter;src:url(fonts/inter.woff2) format("woff2");font-weight:400 600;font-display:swap}
+@font-face{font-family:Outfit;src:url(fonts/outfit.woff2) format("woff2");font-weight:500 800;font-display:swap}
+@font-face{font-family:"JetBrains Mono";src:url(fonts/jetbrains-mono.woff2) format("woff2");font-weight:500;font-display:swap}
 /* VOICE occasion: a short film you scroll through, from "storage full" to relief
    IDEA one desktop Chrome window, the product's real home: the library, the warning, then Photo Cleaner at work beside it
    PICTURE the browser window, pinned while you scroll: photos burst into copies, get thrown in the trash, clutter burns, the library ends tidy
@@ -233,7 +236,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 24px;justify-content:space-bet
 <footer>
   <div class="wrap">
     <span>Photo Cleaner is independent and not affiliated with Google. Google Photos is a trademark of Google LLC. Photos and figures on this page are illustrations.</span>
-    <span><a href="privacy.html">Privacy policy</a> · <a href="https://github.com/gaborbiro/google-photo-cleaner/issues">Report a problem</a></span>
+    <span><a href="privacy.html">Privacy policy</a> · <a href="https://github.com/gaborbiro/google-photos-cleaner/issues">Report a problem</a></span>
   </div>
 </footer>
 

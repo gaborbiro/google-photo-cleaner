@@ -17,7 +17,7 @@ import { ViewRotations } from '../shared/viewRotation';
 import { clearSelection, clickAt, moveBy, newSelection, SELECT_HELP, selectAllOf, markStateOf, type GridSelection, type MarkState } from '../shared/gridSelection';
 import type { ProtectionChoices } from '../shared/preferences';
 import type { LocationField } from '../scan/model';
-import { ALBUMS_READ_TOO_LONG_AGO, TRASH_WAITS_FOR_CHECK } from '../scan/report';
+import { SCAN_OUT_OF_DATE_TEXT } from '../scan/report';
 import type { Quality } from '../ai/quality';
 import { rankSearch, type SearchHit } from './rules';
 
@@ -190,7 +190,6 @@ const BLOCKED_TEXT: Record<SearchBlocked, string> = {
   NOT_SCANNED: 'The library has not been scanned yet. Start a scan on the Scan tab.',
   SCAN_UNFINISHED: 'The library scan is unfinished, so no photo can be trashed. Finish it on the Scan tab.',
 };
-const SCAN_OUT_OF_DATE_TEXT = `The library scan is out of date: ${ALBUMS_READ_TOO_LONG_AGO}. ${TRASH_WAITS_FOR_CHECK}`;
 
 /**
  * The explanation above the search field. Which photos never appear follows the account's protection

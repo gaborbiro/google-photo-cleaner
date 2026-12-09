@@ -73,6 +73,8 @@ export const ALBUMS_READ_TOO_LONG_AGO = 'your albums were last read in full more
 /** What happens to photos trashed while the scan is out of date (the trash queue starts the check, duplicates/trash.ts). */
 export const TRASH_WAITS_FOR_CHECK =
   'Photos you trash wait in the queue while Photo Cleaner checks for new photos by itself (a few minutes), then go to the trash. Keep Google Photos open until then.';
+/** The banner of every tab that trashes (Duplicates, Clutter, Search) while the scan is out of date. */
+export const SCAN_OUT_OF_DATE_TEXT = `The library scan is out of date: ${ALBUMS_READ_TOO_LONG_AGO}. ${TRASH_WAITS_FOR_CHECK}`;
 
 /**
  * Applies the shared protection rules to a snapshot, with the user's protection [choices] and the photos the user

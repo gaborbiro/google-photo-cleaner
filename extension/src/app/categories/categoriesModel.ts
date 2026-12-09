@@ -16,6 +16,7 @@ import { markedText, markOrUnmark, toggleMark } from '../shared/marking';
 import type { ProtectionChoices } from '../shared/preferences';
 import { ACTION_FAILED, KEPT_NOTE, LAST_COPY_NOTE, STOP_KEEPING } from '../duplicates/reviewModel';
 import { TILE_SIZES, type SearchBlocked } from '../search/searchModel';
+import { SCAN_OUT_OF_DATE_TEXT } from '../scan/report';
 import type { NewChoice } from './choices';
 import type { KeptBy } from '../shared/kept';
 import { HARD_TO_SAY, type Place } from './places';
@@ -1767,7 +1768,7 @@ export class CategoriesModel {
     return {
       workingText: this.loadingText ?? (!this.started || (library === null && this.failure === null) ? 'Reading your library…' : null),
       failureText: this.failure,
-      blockedText: library?.blocked ? BLOCKED_TEXT[library.blocked] : null,
+      blockedText: library?.blocked ? BLOCKED_TEXT[library.blocked] : library?.scanOutOfDate ? SCAN_OUT_OF_DATE_TEXT : null,
       coverageText: ready && analysed < library!.photosInLibrary
         ? `Sorted ${n(analysed)} of ${n(library!.photosInLibrary)} photos. The rest aren’t analysed yet: Check for new photos on the Scan tab analyses them, and categories grow as they are.`
         : null,

@@ -11,7 +11,7 @@ import { decisionItems, type Blocked, type DecisionKind, type DuplicateGroup, ty
 import type { TrashQueueStatus } from './trash';
 import type { SimilarityBreaks } from '../ai/model';
 import type { KeptBy } from '../shared/kept';
-import { ALBUMS_READ_TOO_LONG_AGO, TRASH_WAITS_FOR_CHECK } from '../scan/report';
+import { SCAN_OUT_OF_DATE_TEXT } from '../scan/report';
 
 /** When saving or reading the decisions failed (details in the log). */
 import { emitUsage } from '../shared/usageClient';
@@ -160,7 +160,6 @@ const BLOCKED_TEXT: Record<NonNullable<LoadedQueue['blocked']>, string> = {
 };
 /** Why Duplicates is blocked, in the usage statistics' words (shared/usage.ts). */
 const USAGE_BLOCKED_REASON = { NOT_SCANNED: 'not_scanned', SCAN_UNFINISHED: 'unfinished_scan' } as const satisfies Record<NonNullable<LoadedQueue['blocked']>, string>;
-const SCAN_OUT_OF_DATE_TEXT = `The library scan is out of date: ${ALBUMS_READ_TOO_LONG_AGO}. ${TRASH_WAITS_FOR_CHECK}`;
 
 const PROTECTION_WORDS = { FAVOURITE: 'favourite', IN_ALBUM: 'in an album', ARCHIVED: 'archived', KEPT_BY_YOU: 'kept by you' } as const;
 const PROTECTION_PHRASES = { FAVOURITE: 'a favourite', IN_ALBUM: 'in an album', ARCHIVED: 'archived', KEPT_BY_YOU: 'kept by you' } as const;

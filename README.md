@@ -4,11 +4,13 @@
 
 A Chrome extension for large photo libraries. Review similar shots, choose what to keep, or describe the photos you want to find. Photo Cleaner moves only the photos you approve to Google Photos' trash, and Undo restores them.
 
-[Privacy policy](https://gaborbiro.github.io/google-photos-cleaner/privacy.html) · [Project roadmap](docs/roadmap.md) · [Report an issue](https://github.com/gaborbiro/google-photos-cleaner/issues)
+[Website](https://gaborbiro.github.io/google-photos-cleaner/) · [Privacy policy](https://gaborbiro.github.io/google-photos-cleaner/privacy.html) · [Project roadmap](docs/roadmap.md) · [Report an issue](https://github.com/gaborbiro/google-photos-cleaner/issues)
 
 [![Build and Package](https://github.com/gaborbiro/google-photos-cleaner/actions/workflows/build-and-package.yml/badge.svg)](https://github.com/gaborbiro/google-photos-cleaner/actions/workflows/build-and-package.yml)
 
 ## See it in action
+
+The [website](https://gaborbiro.github.io/google-photos-cleaner/) tells the story in one scroll: a full library, then duplicates and clutter cleared until there is room again. The screenshots below show the real extension.
 
 ### Review duplicates
 

@@ -60,7 +60,7 @@ say so, run `npm run kotlin` (or `npm run full`, which does it).
 | `extension/src/page/`, `extension/src/content/relay.ts`, `extension/src/shared/` | The page script's operations on Google Photos (`trashOps.ts` holds the only writes), its relay, and their messages |
 | `features/shared/protection`, `features/shared/duplicates` | **Shared rules** (Kotlin Multiplatform, JVM and JS): what is protected, duplicate grouping, keeper choice, the review queue, calibration maths. Tests in `features/shared/duplicates/src/commonTest` |
 | `repositories/*/domain` | The models the shared rules read (multiplatform) |
-| `site/` | The privacy policy page, published by `.github/workflows/publish-website.yml` |
+| `site/` | The website: the landing page (`index.html`, its photo renders in `p/` and self-hosted fonts in `fonts/`) and the privacy policy, published by `.github/workflows/publish-website.yml` to https://gaborbiro.github.io/google-photos-cleaner/ |
 | `spikes/` | Experiments from phase 1; not part of the product |
 | `tools/test-audit/` | Replays recorded faults to check the tests catch them (`docs/test-audit.md`) |
 

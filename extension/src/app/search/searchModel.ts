@@ -17,7 +17,6 @@ import { ViewRotations } from '../shared/viewRotation';
 import { clearSelection, clickAt, moveBy, newSelection, SELECT_HELP, selectAllOf, markStateOf, type GridSelection, type MarkState } from '../shared/gridSelection';
 import type { ProtectionChoices } from '../shared/preferences';
 import type { LocationField } from '../scan/model';
-import { SCAN_OUT_OF_DATE_TEXT } from '../scan/report';
 import type { Quality } from '../ai/quality';
 import { rankSearch, type SearchHit } from './rules';
 
@@ -906,7 +905,7 @@ export class SearchModel {
       trashButtonText: `Trash marked (${n(this.marked.size)})`,
       markState: this.grid.selected.size === 0 ? null : markStateOf([...this.grid.selected], this.marked),
       hiddenText: this.query && hiddenParts.length > 0 ? hiddenParts.join(' · ') : null,
-      blockedText: this.library?.blocked ? BLOCKED_TEXT[this.library.blocked] : this.library?.scanOutOfDate ? SCAN_OUT_OF_DATE_TEXT : null,
+      blockedText: this.library?.blocked ? BLOCKED_TEXT[this.library.blocked] : null,
       sort: this.sort,
       sortButtons: SORTS.map((s) => ({ ...s, selected: s.id === this.sort })),
       tilePx: this.size.current.tilePx,

@@ -1016,12 +1016,14 @@ describe('clicks and keys reach what they should', () => {
     expect(root.querySelector('.status-lines')!.textContent).not.toContain('could not be moved');
   });
 
+  // 2026-12-09: no warning before anything is queued (the owner's wish); the banner above the tabs speaks once photos wait.
   it('Duplicates on a scan more than a day old: D queues, and the banner says the photos wait for a check for new photos, with Google Photos open (2026-12-08)', async () => {
     await scannedAndAnalysed(indexedDB);
     vi.setSystemTime(NOW + 25 * 3_600_000);
     const root = await open('review', '?account=account-a#duplicates');
     await vi.waitFor(() => expect(dupTiles(root)).toHaveLength(3), { timeout: 3_000 });
-    await shows(root, 'Photos you trash wait in the queue while Photo Cleaner checks for new photos by itself');
+    expect(root.textContent).not.toContain('The library scan is out of date');
+    expect(root.querySelector('header .queue-problems')?.textContent ?? '').not.toContain('Checking for new photos');
     press('d');
     await shows(root, 'Checking for new photos before moving', "Keep Google Photos open until they're in the trash.");
     expect(root.querySelector('header .queue-problems')!.textContent).toContain('Checking for new photos before moving');

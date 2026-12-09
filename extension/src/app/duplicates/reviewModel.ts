@@ -11,7 +11,6 @@ import { decisionItems, type Blocked, type DecisionKind, type DuplicateGroup, ty
 import type { TrashQueueStatus } from './trash';
 import type { SimilarityBreaks } from '../ai/model';
 import type { KeptBy } from '../shared/kept';
-import { SCAN_OUT_OF_DATE_TEXT } from '../scan/report';
 
 /** When saving or reading the decisions failed (details in the log). */
 import { emitUsage } from '../shared/usageClient';
@@ -234,7 +233,6 @@ export class DuplicatesReview {
   private totalGroups = 0;
   private decidedGroups = 0;
   private blocked: LoadedQueue['blocked'] = null;
-  private scanOutOfDate = false;
   private problem: string | null = null;
   private loaded = false;
   private busy = false;
@@ -370,7 +368,6 @@ export class DuplicatesReview {
     this.totalGroups = queue.totalGroups;
     this.decidedGroups = queue.decidedGroups;
     this.blocked = queue.blocked;
-    this.scanOutOfDate = queue.scanOutOfDate;
     this.settings = queue.settings;
     this.similarityBreaks = queue.similarityBreaks;
     this.kept = queue.kept;
@@ -853,7 +850,7 @@ export class DuplicatesReview {
         ? `${count(this.notAnalysed, 'photo is', 'photos are')} not analysed yet, so a moment you have decided on may come back with a photo you haven’t seen. ` +
           'Check for new photos on the Scan tab to analyse them.'
         : null,
-      blockedText: this.blocked ? BLOCKED_TEXT[this.blocked] : this.scanOutOfDate ? SCAN_OUT_OF_DATE_TEXT : null,
+      blockedText: this.blocked ? BLOCKED_TEXT[this.blocked] : null,
       emptyText: loaded && this.blocked === null && group === null ? 'No groups left to review.' : null,
       problemText: this.problem,
       queueText: this.queueText(),

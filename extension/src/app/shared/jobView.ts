@@ -130,6 +130,9 @@ export function documentTitle(view: ScanView): string {
 /** Where a Scan is shown: the popup, the panel inside Google Photos, or the review tab. */
 export type ScanSurface = 'popup' | 'panel' | 'tab';
 
+/** The finished Scan's action: reads the photo list again and analyses the new photos. */
+const CHECK_FOR_NEW_PHOTOS = 'Check for new photos';
+
 /** The account's Scan: what it is doing, how far it is and the one button the user needs next. */
 export function scanView(scan: ScanJob | null, analysis: AnalysisJob | null, nowMs: number, surface: ScanSurface): ScanView {
   const summary = scanSummary(scan, analysis, nowMs, surface);
@@ -144,7 +147,7 @@ function scanSummary(scan: ScanJob | null, analysis: AnalysisJob | null, nowMs: 
     : analysingView(scan, analysis, nowMs, surface);
   // Resuming the analysis on an old photo list would never let anything be trashed: read it again first.
   return staleMidAnalysis(scan, analysis, nowMs)
-    ? { ...summary, tone: 'caution', action: 'restart', actionLabel: 'Check for new photos', target: 'library-scan', tabStatus: 'out of date' }
+    ? { ...summary, tone: 'caution', action: 'restart', actionLabel: CHECK_FOR_NEW_PHOTOS, target: 'library-scan', tabStatus: 'out of date' }
     : summary;
 }
 
@@ -231,7 +234,7 @@ function analysingView(scan: ScanJob, job: AnalysisJob, nowMs: number, surface: 
       notice: stale ? STALE_TEXT : null,
       // A repeat Scan only re-reads the list of photos (minutes) and analyses the new ones; nothing is analysed twice.
       action: 'restart',
-      actionLabel: 'Check for new photos',
+      actionLabel: CHECK_FOR_NEW_PHOTOS,
       target: 'library-scan',
       tabStatus: stale ? 'out of date' : 'done',
     };
@@ -404,8 +407,8 @@ export interface ScanCardView extends Omit<ScanView, 'steps'> {
   /** The title's button; not shown when a step's warning carries the same action. */
   actionShown: boolean;
   /**
-   * Highlighted when it is the step the user needs next. Not for Pause, nor for the routine "Check for new
-   * photos" on a scan that is complete and up to date: there it stays quiet, and the way to review leads.
+   * The card's action is highlighted, on the title or in a step's warning, when the user must act for anything to go
+   * on. Not for Pause, nor ever for Check for new photos: when trashing needs a fresh check, the trash queue starts it.
    */
   actionPrimary: boolean;
 }
@@ -425,7 +428,7 @@ export function scanCardView(scan: ScanJob | null, analysis: AnalysisJob | null,
     ...view,
     steps: [card(view.steps[0]), card(view.steps[1])],
     actionShown: !view.steps.some((step) => step.noticeAction !== null),
-    actionPrimary: view.action !== 'pause' && view.tabStatus !== 'done',
+    actionPrimary: view.action !== 'pause' && view.actionLabel !== CHECK_FOR_NEW_PHOTOS,
   };
 }
 

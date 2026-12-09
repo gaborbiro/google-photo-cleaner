@@ -511,9 +511,12 @@ export const STARTING_AXIS_SETTINGS: Record<Scoring, AxisSettings> = {
     // finds faces as the developer page does (ai/faceModel.ts), so it sorts as the page does.
     faces: { weight: 1.5, fullAt: 0.01, minCertainty: 0.75, minSize: 0.01, maxCut: 0.3, minFacing: 0, notAgainst: ['cards', 'memes', 'documents', 'whiteboards'] },
     tagStoppers: {},
-    // Off until measured on the whole library (2026-12-08): on the labels (lab ql01) it took Accidental shots from 8 right,
-    // 1 keeper and 34 of other kinds to 12 right, no keeper and 8 of other kinds.
-    sharpness: SHARPNESS_CHECK_OFF,
+    // A sharp photo wasn't taken by accident, and almost pure blur was (2026-12-09, labs sh04 and sh05, with the shipped
+    // tags): the AI model alone took sharp photos of floors, repairs, a mug held up and a child lying on the floor into
+    // Accidental shots, in any library where people photograph their floors and things. With the check, Accidental
+    // shots went from 47 to 26 photos, its labels from 8 right and 21 of other kinds to 10 right and 5, no keeper either
+    // way; at 150 it lost a right one for nothing. The photos it keeps out are still offered by their own categories.
+    sharpness: { forms: ['accidental'], sharpAbove: 300, blurBelow: 10 },
   },
   // Not in use (raw is): as left on the developer page (2026-11-26), for whoever tries evened-out scores next.
   evened: { ...PLAIN_AXIS_SETTINGS.evened, margins: { products: 0.1 }, pooling: 0.3, tripRules: STARTING_TRIP_RULES.evened },

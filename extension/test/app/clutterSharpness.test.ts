@@ -122,8 +122,10 @@ describe('the sharpness check on Accidental shots', () => {
   });
 
   it('a change of it is named among the differences from what ships', () => {
+    // Shipped on for Accidental shots (2026-12-09, labs sh04 and sh05); switched off on the page, the difference is named.
     const was = STARTING_AXIS_TUNING;
-    const now = { ...was, settings: { ...was.settings, raw: { ...was.settings.raw, sharpness: ON } } };
-    expect(tuningEdits(was, now, (id) => (id === 'accidental' ? 'Accidental shots' : id)).some((l) => l.includes('sharpness check') && l.includes('Accidental shots: not sharper than 300'))).toBe(true);
+    expect(was.settings.raw.sharpness).toEqual(ON);
+    const now = { ...was, settings: { ...was.settings, raw: { ...was.settings.raw, sharpness: SHARPNESS_CHECK_OFF } } };
+    expect(tuningEdits(was, now, (id) => (id === 'accidental' ? 'Accidental shots' : id)).some((l) => l.includes('sharpness check') && l.includes('Accidental shots: not sharper than 300') && l.includes('off'))).toBe(true);
   });
 });

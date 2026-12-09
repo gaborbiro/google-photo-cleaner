@@ -170,6 +170,13 @@ body.review .card.utility { padding: var(--space-4) var(--space-5); }
 body.review .account { margin-top: var(--space-2); }
 .launch { display: flex; flex-direction: column; gap: var(--space-3); }
 .launch button { width: 100%; }
+/* The popup's ways on stay at its bottom while the Scan card above scrolls, and settle in place at its end. */
+body.popup .launch {
+  position: sticky; bottom: 0; z-index: 1;
+  margin: 0 calc(-1 * var(--space-4)) calc(-1 * var(--space-5));
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  background: var(--pc-bg); border-top: 1px solid var(--pc-border);
+}
 .explanation { color: var(--pc-muted); line-height: 25px; display: flex; flex-direction: column; gap: var(--space-3); }
 .explanation strong { color: var(--pc-text); }
 

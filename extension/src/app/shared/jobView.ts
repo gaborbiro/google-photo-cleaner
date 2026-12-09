@@ -403,7 +403,10 @@ export interface ScanCardView extends Omit<ScanView, 'steps'> {
   steps: [ScanCardStepView, ScanCardStepView];
   /** The title's button; not shown when a step's warning carries the same action. */
   actionShown: boolean;
-  /** Highlighted, except for Pause. */
+  /**
+   * Highlighted when it is the step the user needs next. Not for Pause, nor for the routine "Check for new
+   * photos" on a scan that is complete and up to date: there it stays quiet, and the way to review leads.
+   */
   actionPrimary: boolean;
 }
 
@@ -422,7 +425,7 @@ export function scanCardView(scan: ScanJob | null, analysis: AnalysisJob | null,
     ...view,
     steps: [card(view.steps[0]), card(view.steps[1])],
     actionShown: !view.steps.some((step) => step.noticeAction !== null),
-    actionPrimary: view.action !== 'pause',
+    actionPrimary: view.action !== 'pause' && view.tabStatus !== 'done',
   };
 }
 

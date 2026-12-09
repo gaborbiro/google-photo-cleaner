@@ -337,7 +337,16 @@ describe('the pages draw', () => {
   it('popup: the account, its Scan and the buttons', async () => {
     await scannedAndAnalysed(indexedDB);
     const root = await open('popup');
-    await shows(root, 'Photo Cleaner', 'someone@example.com', 'Open in tab');
+    await shows(root, 'Photo Cleaner', 'someone@example.com', 'Open in tab', 'Scan complete');
+    // The ways on come last (pinned to the popup's bottom by app.css), the usage question just above them, below the Scan.
+    const main = root.querySelector('main.popup')!;
+    expect(main.lastElementChild!.className).toBe('launch');
+    expect(main.lastElementChild!.textContent).toContain('Open panel in Google Photos');
+    const order = [...main.children].map((el) => el.className);
+    expect(order.indexOf('card scan-card')).toBeLessThan(order.findIndex((name) => name.includes('usage-card')));
+    // The scan is up to date: Check for new photos stays quiet.
+    const check = [...root.querySelectorAll('button')].find((b) => b.textContent === 'Check for new photos')!;
+    expect(check.className).toBe('');
     // Erasing lives in the review tab; the popup stays short.
     expect(root.textContent).not.toContain('Erase Photo Cleaner');
   });

@@ -1,6 +1,6 @@
 # Publishes site/ on GitHub Pages: the landing page (index.html) and the privacy policy the Chrome Web Store links to:
-# https://gaborbiro.github.io/google-photo-cleaner/
-# https://gaborbiro.github.io/google-photo-cleaner/privacy.html
+# https://gaborbiro.github.io/google-photos-cleaner/
+# https://gaborbiro.github.io/google-photos-cleaner/privacy.html
 # One-time: repository Settings → Pages → Source: "GitHub Actions".
 name: Publish website
 

@@ -2,7 +2,7 @@
 // listing (docs/chrome-web-store.md).
 
 export const FEEDBACK_EMAIL = 'nomadworkz@gmail.com';
-export const ISSUES_URL = 'https://github.com/gaborbiro/google-photo-cleaner/issues';
+export const ISSUES_URL = 'https://github.com/gaborbiro/google-photos-cleaner/issues';
 
 export interface FeedbackView {
   email: string;

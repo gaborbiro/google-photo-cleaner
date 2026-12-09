@@ -157,7 +157,7 @@ log photo keys, URLs, album titles, tokens or account details. Never commit secr
 
 ### Issue tracker
 
-GitHub Issues in gaborbiro/google-photo-cleaner, through the `gh` CLI. See `docs/agents/issue-tracker.md`.
+GitHub Issues in gaborbiro/google-photos-cleaner, through the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

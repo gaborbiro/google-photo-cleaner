@@ -9,7 +9,7 @@ same path. A master push that doesn't raise the version (documentation, for exam
 releases nothing, with a "No release" warning on the run. Failed checks/builds/uploads do not publish a release.
 
 This is a GitHub Release, not an automatic Chrome Web Store submission. The ZIP in
-[Releases](https://github.com/gaborbiro/google-photo-cleaner/releases) is handy for giving someone a
+[Releases](https://github.com/gaborbiro/google-photos-cleaner/releases) is handy for giving someone a
 build. To send master to the store, start the `Submit to Chrome Web Store` workflow: it sets the
 next release version on master, runs this workflow on that commit to release it, and submits the ZIP
 (see [Submitting from GitHub](chrome-web-store.md#submitting-from-github)). Or upload a release's ZIP

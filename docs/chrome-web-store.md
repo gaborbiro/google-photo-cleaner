@@ -17,7 +17,7 @@ Dashboard: https://chrome.google.com/webstore/devconsole
 4. The package excludes the manifest's `key` (the store assigns its own ID) and developer pages
    (`dev-*`). There is no laptop release-build step. To upload by hand instead: Dashboard → the item
    → Package → Upload new package → Submit for review, with the ZIP from
-   [Releases](https://github.com/gaborbiro/google-photo-cleaner/releases).
+   [Releases](https://github.com/gaborbiro/google-photos-cleaner/releases).
 
 The store's extension ID differs from the unpacked one (pinned by `key`). If something ever needs
 the two to match, replace `key` with the public key from the dashboard (Package → View public key).
@@ -29,7 +29,7 @@ the two to match, replace `key` with the public key from the dashboard (Package 
   your personal one: it is shown to users as the publisher.
 - GitHub Pages for the privacy policy: repository Settings → Pages → Source: **GitHub Actions**.
   Then the `Publish website` workflow publishes `site/` on each push to master:
-  https://gaborbiro.github.io/google-photo-cleaner/privacy.html
+  https://gaborbiro.github.io/google-photos-cleaner/privacy.html
 
 ## Submitting from GitHub
 
@@ -78,7 +78,7 @@ any of your accounts.
 
    ```
    PROJECT=your-project-id
-   REPO=gaborbiro/google-photo-cleaner
+   REPO=gaborbiro/google-photos-cleaner
    gcloud services enable chromewebstore.googleapis.com iam.googleapis.com iamcredentials.googleapis.com sts.googleapis.com cloudresourcemanager.googleapis.com --project=$PROJECT
    gcloud iam service-accounts create photo-cleaner-publisher --project=$PROJECT
    gcloud iam workload-identity-pools create github --location=global --project=$PROJECT
@@ -162,7 +162,7 @@ Clean up Google Photos: trash duplicates and clutter by category. Free, private 
 > • Allow roughly 450 MB of free disk space to get started, including the AI model—about 320 MB, downloaded from Hugging Face and kept for reuse. Storage needs grow with your library.
 > • The first analysis takes a while for a big library. As a rough guide, 17,000 photos can take about an hour on a good graphics card; speed varies by computer. It runs in the background, and you can start reviewing as results become available.
 >
-> Problems or ideas? Open an issue at https://github.com/gaborbiro/google-photo-cleaner/issues, or write to nomadworkz@gmail.com.
+> Problems or ideas? Open an issue at https://github.com/gaborbiro/google-photos-cleaner/issues, or write to nomadworkz@gmail.com.
 >
 > Photo Cleaner works through your signed-in photos.google.com tab. It is not made by Google or affiliated with Google. Google Photos is a trademark of Google LLC.
 
@@ -180,8 +180,8 @@ Clean up Google Photos: trash duplicates and clutter by category. Free, private 
 | Clutter screenshots, 1280×800 | `extension/release/store-screenshot-3-clutter.png`, `store-screenshot-4-clutter-category.png` (made 2026-12-06) | Not in git either. 3: the Clutter list from the tab row, "Meters and warning lights" open (Surest and Least sure rows); two captures joined and narrowed as a smaller window would show it. 4: that category's review page, eight columns, tab row to the second row of photos. Both start at the tab row, like 1 and 2, so the email is left out. Meter serials, barcodes and a chat message are blurred. Copies in git: `docs/screenshots/clutter.png`, `clutter-category.png` (shown in the README). **To retake**: 4 shows every photo pre-selected, which pages no longer do; both show buttons that have changed since |
 | Marquee, 1400×560 | (optional) | Only used if the store features the extension |
 
-**Additional fields:** Homepage URL: https://github.com/gaborbiro/google-photo-cleaner ·
-Support URL: https://github.com/gaborbiro/google-photo-cleaner/issues
+**Additional fields:** Homepage URL: https://github.com/gaborbiro/google-photos-cleaner ·
+Support URL: https://github.com/gaborbiro/google-photos-cleaner/issues
 
 ## Privacy practices tab
 
@@ -232,7 +232,7 @@ To do in the dashboard with the first submission that has the Clutter tab (writt
 description, the User activity wording above, the `contextMenus` justification if it is missing, and
 the reviewer note. The privacy policy (faces, the Clutter event) is updated on the site.
 
-**Privacy policy URL:** https://gaborbiro.github.io/google-photo-cleaner/privacy.html
+**Privacy policy URL:** https://gaborbiro.github.io/google-photos-cleaner/privacy.html
 
 ## Distribution tab
 

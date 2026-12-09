@@ -4,9 +4,9 @@
 
 A Chrome extension for large photo libraries. Review similar shots, choose what to keep, or describe the photos you want to find. Photo Cleaner moves only the photos you approve to Google Photos' trash, and Undo restores them.
 
-[Privacy policy](https://gaborbiro.github.io/google-photo-cleaner/privacy.html) · [Project roadmap](docs/roadmap.md) · [Report an issue](https://github.com/gaborbiro/google-photo-cleaner/issues)
+[Privacy policy](https://gaborbiro.github.io/google-photos-cleaner/privacy.html) · [Project roadmap](docs/roadmap.md) · [Report an issue](https://github.com/gaborbiro/google-photos-cleaner/issues)
 
-[![Build and Package](https://github.com/gaborbiro/google-photo-cleaner/actions/workflows/build-and-package.yml/badge.svg)](https://github.com/gaborbiro/google-photo-cleaner/actions/workflows/build-and-package.yml)
+[![Build and Package](https://github.com/gaborbiro/google-photos-cleaner/actions/workflows/build-and-package.yml/badge.svg)](https://github.com/gaborbiro/google-photos-cleaner/actions/workflows/build-and-package.yml)
 
 ## See it in action
 
@@ -77,7 +77,7 @@ npm run full
 `npm run full` builds the shared Kotlin rules, runs their tests, then runs the extension's typecheck, tests and build. It is also the command used in CI.
 
 Once the [one-time GitHub settings](docs/github-releases.md) are added, each successful master push
-automatically publishes a versioned extension ZIP in [GitHub Releases](https://github.com/gaborbiro/google-photo-cleaner/releases).
+automatically publishes a versioned extension ZIP in [GitHub Releases](https://github.com/gaborbiro/google-photos-cleaner/releases).
 Builds, tests, version numbering and packaging run on GitHub. Submitting a release to the Chrome Web Store is a
 workflow you start by hand ([steps](docs/chrome-web-store.md#submitting-from-github)).
 
@@ -111,5 +111,5 @@ Before a release, or after changing browser integrations, go through the [manual
   Reporting can be turned off in the popup, panel or the review tab's Settings. Developer builds send nothing;
   release configuration and reporting checks are in [usage events setup](docs/usage-events-setup.md).
 
-Read the [privacy policy](https://gaborbiro.github.io/google-photo-cleaner/privacy.html) for details. Contributors and coding agents should read [AGENTS.md](AGENTS.md) before making changes.
+Read the [privacy policy](https://gaborbiro.github.io/google-photos-cleaner/privacy.html) for details. Contributors and coding agents should read [AGENTS.md](AGENTS.md) before making changes.
 

@@ -365,6 +365,20 @@ describe('the Scan card', () => {
     expect(card.actionShown).toBe(false);
   });
 
+  it('keeps Check for new photos quiet while the scan is complete and up to date, and highlights it once it is needed', () => {
+    const done = endJob(reportProgress(analysing, { ...analysing.progress, analysed: 10 }, 2), 'completed', null, NOW);
+    const fresh = endJob(reportProgress(startScanJob('acc1', NOW - 60_000), NO_PROGRESS, NOW - 30_000), 'completed', null, NOW);
+    expect(scanCardView(fresh, done, report, NOW, 'popup', '1.2.3'))
+      .toMatchObject({ title: 'Scan complete', actionLabel: 'Check for new photos', actionShown: true, actionPrimary: false });
+    // Out of date: the step's warning carries the button, highlighted (JobCard), and the title's goes.
+    const stale = scanCardView(fresh, done, report, NOW + 2 * 86_400_000, 'popup', '1.2.3');
+    expect(stale).toMatchObject({ title: 'Scan out of date', actionShown: false });
+    expect(stale.steps[0].noticeAction).toEqual({ action: 'restart', actionLabel: 'Check for new photos', target: 'library-scan' });
+    // Out of date with the analysis paused: the title's own button is the way on, and highlighted.
+    expect(scanCardView(scanned, pauseJob(analysing, 2), report, NOW + 2 * 86_400_000, 'popup', '1.2.3'))
+      .toMatchObject({ actionLabel: 'Check for new photos', tabStatus: 'out of date', actionPrimary: true });
+  });
+
   it('marks the running step as the current one', () => {
     expect(scanCardView(reading, null, null, NOW, 'tab', '1.2.3').steps.map((s) => s.current)).toEqual([true, false]);
     expect(scanCardView(scanned, analysing, report, NOW, 'tab', '1.2.3').steps.map((s) => s.current)).toEqual([false, true]);

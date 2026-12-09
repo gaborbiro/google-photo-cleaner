@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Photo Cleaner: clear duplicates and clutter from Google Photos</title>
+<meta name="description" content="A Chrome extension that finds near-copies and clutter in your Google Photos library and moves what you approve to the trash. The AI runs on your own computer.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Your Google storage is full.">
+<meta property="og:description" content="Photo Cleaner finds near-copies and clutter in your Google Photos library and clears them in a few clicks. A Chrome extension; the AI runs on your own computer.">
+<meta property="og:image" content="https://gaborbiro.github.io/google-photo-cleaner/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon-32.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+/* VOICE occasion: a short film you scroll through, from "storage full" to relief
+   IDEA one desktop Chrome window, the product's real home: the library, the warning, then Photo Cleaner at work beside it
+   PICTURE the browser window, pinned while you scroll: photos burst into copies, get thrown in the trash, clutter burns, the library ends tidy
+   COLOUR brand purple #694ef0, lavender #d9d1ff, white, charcoal #171920; amber only for the warning, ember orange only for the burn
+   TYPE Outfit for headlines (like the wordmark), Inter for text, JetBrains Mono for small figures
+   LAYOUT the caption over the window on every screen; the window scales to fit, always a desktop window */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#141519);--bg2:light-dark(#f4f1ff,#1c1a29);--ink:light-dark(#171920,#f2f0fa);--soft:light-dark(#5d5f70,#aaa7bf);--line:light-dark(#e6e2f4,#2d2b3d);--pink:light-dark(#5338d8,#b4a5ff);--purple:#694ef0;--amber:#f2a516}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+img{display:block;max-width:100%}
+a{color:var(--pink)}
+h1,h2,h3{font-family:Outfit,Inter,system-ui,sans-serif;letter-spacing:-.025em;line-height:1.04;margin:0;text-wrap:balance}
+h2{font-size:clamp(30px,4vw,50px);font-weight:800}
+h3{font-size:19px;font-weight:700;letter-spacing:-.01em}
+p{margin:0}
+.wrap{max-width:1180px;margin:0 auto;padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+nav{position:fixed;left:0;right:0;top:0;z-index:20;height:64px;transform:translateY(-100%);transition:transform .35s ease;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+nav.shown{transform:none}
+nav .wrap{display:flex;align-items:center;gap:18px;height:100%}
+.brand{display:flex;align-items:center;gap:10px;font:700 19px Outfit,sans-serif;color:var(--ink);text-decoration:none}
+.brand img{width:32px;height:32px}
+.kind{margin-right:auto;color:var(--soft);font-size:14px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 24px;border-radius:14px;background:var(--purple);color:#fff;font:600 16px Inter,sans-serif;text-decoration:none;white-space:nowrap;box-shadow:0 10px 24px -12px #694ef0}
+.btn:hover{background:#5b3fe6}
+.btn.sm{min-height:40px;padding:0 16px;border-radius:11px;font-size:14.5px}
+.btn:focus-visible,a:focus-visible{outline:3px solid #b4a5ff;outline-offset:3px}
+/* the story: a tall section whose stage stays pinned under the nav */
+.hero{background:var(--bg2);min-height:74vh;min-height:74svh;display:flex;align-items:center;padding-block:clamp(36px,7vh,80px) clamp(20px,4vh,40px)}
+.hero .wrap{width:100%;max-width:1232px}
+.hbrand{display:flex;align-items:center;gap:10px;margin-bottom:clamp(24px,5vh,48px);font:700 19px Outfit,sans-serif}
+.hbrand img{width:34px;height:34px}
+.hbrand span{font:400 14px Inter,sans-serif;color:var(--soft);margin-left:6px}
+.hero .lead{font:600 clamp(19px,2vw,26px)/1.3 Outfit,sans-serif;color:var(--soft);margin:0 0 12px;letter-spacing:-.01em}
+.hero h1{font-size:clamp(40px,6.4vw,84px);font-weight:800;max-width:14ch}
+.hero p{color:var(--soft);font-size:clamp(17px,1.6vw,21px);max-width:52ch;margin-top:18px}
+.hero .go{display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin-top:28px}
+.down{display:inline-flex;align-items:center;gap:8px;color:var(--soft);font-size:15px}
+.down svg{width:18px;height:18px;animation:nudge 1.6s ease-in-out infinite}
+@keyframes nudge{50%{transform:translateY(5px)}}
+@media(prefers-reduced-motion:reduce){.down svg{animation:none}}
+.story{position:relative;height:720vh;background:linear-gradient(180deg,var(--bg2),var(--bg) 22%)}
+.pin{position:sticky;top:64px;height:calc(100vh - 64px);height:calc(100svh - 64px);display:flex;flex-direction:column;align-items:center;padding:clamp(14px,2.4vh,28px) 16px 16px;overflow:hidden}
+.cap{position:relative;width:min(1200px,100%);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:end}
+.acts{display:grid}
+.act{grid-area:1/1;opacity:0;transform:translateY(10px);transition:opacity .45s,transform .45s;pointer-events:none}
+.act.on{opacity:1;transform:none;pointer-events:auto}
+.act h1,.act h2{font-size:clamp(26px,3.6vw,48px);font-weight:800}
+.act p{color:var(--soft);margin-top:8px;max-width:66ch;font-size:clamp(15px,1.3vw,17.5px)}
+.act .go{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:12px}
+.hint{color:var(--soft);font-size:14px}
+.dots{display:flex;gap:7px;padding-bottom:8px}
+.dots i{width:8px;height:8px;border-radius:50%;background:var(--line);transition:background .3s,transform .3s}
+.dots i.on{background:var(--purple);transform:scale(1.3)}
+.dots.under{display:none;justify-content:center;padding:14px 0 0}
+.box{position:relative;margin-top:clamp(12px,2vh,22px);flex:none}
+.win{position:absolute;left:0;top:0;width:1200px;height:740px;transform-origin:0 0;border-radius:14px;background:#fff;color:#171920;overflow:hidden;box-shadow:0 50px 90px -40px rgba(50,25,150,.55),0 0 0 1px rgba(23,25,32,.12);font-family:Inter,sans-serif}
+.tabs{position:absolute;inset:0 0 auto;height:40px;background:#dcdbe3;display:flex;align-items:flex-end;padding:0 12px;gap:8px}
+.tabs .lights{display:flex;gap:7px;align-self:center;margin-right:10px}
+.tabs .lights i{width:12px;height:12px;border-radius:50%;background:#c3c1cc}
+.tab{height:32px;width:230px;border-radius:10px 10px 0 0;background:#fff;display:flex;align-items:center;gap:8px;padding:0 12px;font-size:13px;color:#33343d}
+.tab b{width:16px;height:16px;border-radius:4px;background:#cfc9e6}
+.omni{position:absolute;left:0;right:0;top:40px;height:44px;background:#fff;border-bottom:1px solid #e8e6ef;display:flex;align-items:center;gap:12px;padding:0 14px}
+.omni .nav{color:#8a8b96;font-size:17px;letter-spacing:6px}
+.url{flex:1;height:30px;border-radius:15px;background:#f1f0f5;display:flex;align-items:center;padding:0 14px;font-size:13.5px;color:#4a4b55}
+.ext{position:relative;width:30px;height:30px;border-radius:8px;display:grid;place-items:center}
+.ext img{width:22px;height:22px}
+.ext img{transition:transform .2s}
+.ext .ring{position:absolute;inset:-6px;border-radius:12px;border:3px solid #694ef0;background:rgba(105,78,240,.12);opacity:0}
+.puzzle{width:18px;height:18px;border-radius:4px;border:2px solid #9a9ba6}
+.banner{position:absolute;left:16px;top:94px;width:860px;height:60px;border-radius:12px;display:flex;align-items:center;gap:14px;padding:0 18px;font-size:16px;color:#fff;background:#e5484d;transition:background .3s}
+.banner.alert{animation:alarm 1.4s ease-out infinite}
+@keyframes alarm{0%{box-shadow:0 0 0 0 rgba(229,72,77,.55)}100%{box-shadow:0 0 0 16px rgba(229,72,77,0)}}
+@media(prefers-reduced-motion:reduce){.banner.alert{animation:none}}
+.banner svg{width:28px;height:28px;flex:none}
+.banner b{font:800 21px Outfit,sans-serif;letter-spacing:-.01em;white-space:nowrap}
+.banner .ok{display:none}.banner.good .ok{display:block}.banner.good .warn{display:none}
+.banner.big .meter{position:absolute;left:18px;right:18px;bottom:20px;width:auto}
+.banner span{white-space:nowrap}
+.banner .used{margin-left:auto;font:500 14px "JetBrains Mono",monospace;white-space:nowrap}
+.banner .meter{width:170px;height:10px;border-radius:5px;background:rgba(255,255,255,.3);overflow:hidden;flex:none}
+.banner .meter i{display:block;height:100%;border-radius:5px;background:#fff}
+.t{position:absolute;left:0;top:0;width:100px;height:75px;border-radius:5px;overflow:hidden;background:#d8d5e4;will-change:transform,opacity}
+.t img{width:100%;height:100%;object-fit:cover}
+.t.cl{width:150px;height:112px;border-radius:8px;box-shadow:0 14px 26px -12px rgba(0,0,0,.55)}
+.t.big{width:196px;height:147px;border-radius:10px}
+.kf{position:absolute;left:0;top:0;width:100px;height:75px;pointer-events:none;opacity:0;will-change:transform,opacity}
+.kf.big{width:196px;height:147px}
+.kf::before,.kf::after,.kf span::before,.kf span::after{content:"";position:absolute;width:24px;height:24px;border:4px solid #694ef0;border-radius:4px}
+.kf::before{left:-8px;top:-8px;border-right:0;border-bottom:0}.kf::after{right:-8px;top:-8px;border-left:0;border-bottom:0}
+.kf span::before{left:-8px;bottom:-8px;border-right:0;border-top:0}.kf span::after{right:-8px;bottom:-8px;border-left:0;border-top:0}
+.chipx{position:absolute;left:0;top:0;padding:5px 11px;border-radius:999px;background:#171920;color:#fff;font:600 13px Inter,sans-serif;white-space:nowrap;opacity:0;box-shadow:0 8px 18px -8px rgba(0,0,0,.5)}
+.chipx em{font:500 12px "JetBrains Mono",monospace;font-style:normal;color:#cfc8ff;margin-left:6px}
+.scanline{position:absolute;left:16px;top:0;width:860px;height:3px;background:linear-gradient(90deg,transparent,#694ef0,transparent);box-shadow:0 0 18px 6px rgba(105,78,240,.35);opacity:0}
+.panel{position:absolute;left:892px;top:94px;width:292px;height:632px;border-radius:16px;background:#fff;box-shadow:0 24px 60px -24px rgba(23,25,32,.45),0 0 0 1px #ebe8f5;padding:18px;display:flex;flex-direction:column;gap:12px;will-change:transform;z-index:8}
+.ph-head{display:flex;align-items:center;gap:10px;font:700 17px Outfit,sans-serif}
+.ph-head img{width:28px;height:28px}
+.ph-head small{display:block;font:500 12px Inter,sans-serif;color:#7a7b88}
+.status{font-size:13.5px;color:#5d5f70;margin-top:6px}
+.fig{font:800 40px/1 Outfit,sans-serif;letter-spacing:-.02em;color:#171920}
+.figsub{font-size:13.5px;color:#5d5f70}
+.pbar{height:8px;border-radius:5px;background:#eeebf7;overflow:hidden}
+.pbar i{display:block;height:100%;width:0;background:#694ef0;border-radius:5px}
+.pbtn{height:46px;border-radius:12px;background:#694ef0;color:#fff;font:600 15px Inter,sans-serif;display:grid;place-items:center;opacity:0}
+.binwrap{margin-top:auto;display:grid;justify-items:center;gap:6px;padding:14px;border-radius:14px;background:#f5f3fc}
+.binwrap svg{width:86px;height:96px;overflow:visible;will-change:transform}
+.binlabel{font:500 12.5px "JetBrains Mono",monospace;color:#5d5f70}
+.note{font-size:11.5px;color:#8a8b96;text-align:center}
+.spk{position:absolute;left:0;top:0;width:20px;height:20px;margin:-10px 0 0 -10px;clip-path:polygon(50% 0,61% 39%,100% 50%,61% 61%,50% 100%,39% 61%,0 50%,39% 39%);opacity:0;z-index:28;pointer-events:none;will-change:transform,opacity}
+.spk.dot{clip-path:circle(50%)}
+.rip{position:absolute;left:0;top:0;width:60px;height:60px;margin:-30px 0 0 -30px;border-radius:50%;border:4px solid #694ef0;background:rgba(105,78,240,.18);opacity:0;z-index:29;pointer-events:none}
+.cur{position:absolute;left:0;top:0;width:44px;height:44px;margin:-4px 0 0 -7px;opacity:0;z-index:30;will-change:transform}
+.tidyhead{position:absolute;left:36px;top:180px;font:800 26px Outfit,sans-serif;opacity:0;color:#171920}
+.tidyhead span{display:block;font:500 13.5px Inter,sans-serif;color:#5d5f70;margin-top:4px}
+/* after the story */
+.band{padding-block:clamp(56px,8vw,110px)}
+.figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;margin-top:36px}
+.figs div{border-radius:22px;background:var(--bg2);padding:26px 24px}
+.figs b{display:block;font:800 clamp(44px,5vw,64px)/1 Outfit,sans-serif;letter-spacing:-.03em;color:var(--pink);margin-bottom:12px}
+.figs span{color:var(--soft);font-size:15.5px}
+.need{color:var(--soft);margin-top:26px;font-size:15px;max-width:80ch}
+@media(max-width:1000px){.figs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.figs{grid-template-columns:minmax(0,1fr)}}
+.end{background:var(--purple);color:#fff;text-align:center}
+.end h2{color:#fff;max-width:18ch;margin:0 auto}
+.end p{color:#e6e0ff;margin:16px auto 30px;max-width:46ch}
+.end img{width:84px;height:84px;margin:0 auto 22px}
+.end .btn{background:#fff;color:#3b23b8;box-shadow:none}
+footer{padding-block:28px;font-size:14px;color:var(--soft)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:10px 24px;justify-content:space-between}
+@media(max-height:520px){.act h1,.act h2{font-size:24px}.act p{font-size:14px;margin-top:4px;line-height:1.45}.pin{padding-top:10px}}
+@media(max-width:760px){.kind,.hbrand span{display:none}.pin{justify-content:center;padding-bottom:40px}.cap .dots{display:none}.dots.under{display:flex}.cap{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<nav aria-label="Main" id="nav">
+  <div class="wrap">
+    <a class="brand" href="#top"><img src="icon-256.png" alt="">Photo Cleaner</a>
+    <span class="kind">A Chrome extension for Google Photos</span>
+    <a class="btn sm" href="https://chromewebstore.google.com/detail/photo-cleaner-duplicates/aifhbfggponjmfgcmphpdpdmckkelbpj">Add to Chrome</a>
+  </div>
+</nav>
+
+<header class="hero" id="top">
+  <div class="wrap">
+    <div class="hbrand"><img src="icon-256.png" alt="">Photo Cleaner<span>A Chrome extension for Google Photos</span></div>
+    <p class="lead">You know that sinking feeling when you see…</p>
+    <h1>Your Google storage is full.</h1>
+    <p>And most of it is photos you’d never miss: twelve takes of every sunset, receipts, screenshots, the inside of your bag. Photo Cleaner finds them for you.</p>
+    <div class="go"><a class="btn" id="herobtn" href="https://chromewebstore.google.com/detail/photo-cleaner-duplicates/aifhbfggponjmfgcmphpdpdmckkelbpj">Add to Chrome</a><span class="down">Scroll to watch it work<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v15m0 0l-6-6m6 6l6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
+  </div>
+</header>
+
+<section class="story" aria-label="The story, told as you scroll">
+  <div class="pin">
+    <div class="cap">
+      <div class="acts">
+        <div class="act on"><h2>Here’s your library today.</h2><p>Tens of thousands of photos, and the storage bar is nearly full. Keep scrolling.</p></div>
+        <div class="act"><h2>Then Photo Cleaner opens beside it.</h2><p>A Chrome extension that looks through every photo in your Google Photos library, with an AI that runs on your own computer.</p></div>
+        <div class="act"><h2>Twelve shots of one sunset. Keep the best.</h2><p>Near-copies are grouped and the sharpest is kept. One click sends the rest to Google Photos’ trash.</p></div>
+        <div class="act"><h2>Receipts, screenshots, parcels. Gone.</h2><p>Clutter is sorted into piles you can check at a glance, then thrown out pile by pile. Favourites and albums are left alone, unless you say otherwise.</p></div>
+        <div class="act"><h2>Room to breathe.</h2><p>Just the photos worth keeping, and space for what comes next. Changed your mind? Anything trashed can come back for 30 days.</p></div>
+      </div>
+      <div class="dots" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i><i></i></div>
+    </div>
+    <div class="box" id="box">
+      <div class="win" id="win" role="img" aria-label="A Chrome window with Google Photos open and its storage almost full; Photo Cleaner clears duplicates and clutter until the library is tidy">
+        <div class="tabs"><span class="lights"><i></i><i></i><i></i></span><span class="tab"><b></b>Photos</span></div>
+        <div class="omni"><span class="nav">←→</span><span class="url">photos.google.com</span><span class="ext" title="Photo Cleaner"><img src="icon-256.png" alt=""><span class="ring" id="ring"></span></span><span class="puzzle"></span></div>
+        <div class="banner alert" id="banner"><svg class="warn" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3L2 21h20z" fill="#fff"/><path d="M12 10v5" stroke="#e5484d" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="18" r="1.4" fill="#e5484d"/></svg><svg class="ok" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#fff"/><path d="M7 12.5l3.2 3L17 9" fill="none" stroke="#694ef0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg><b id="btitle">Storage almost full</b><span id="btext">Backups will stop soon</span><span class="used" id="bused">14.7 of 15 GB</span><span class="meter"><i id="bmeter"></i></span></div>
+        <div class="scanline" id="scan"></div>
+        <div id="layer"></div>
+        <div class="tidyhead" id="tidyhead">Your best photos, easy to find again<span>One of each moment, and nothing you meant to throw away</span></div>
+        <div class="panel" id="panel">
+          <div class="ph-head"><img src="icon-256.png" alt=""><div>Photo Cleaner<small>Running on this computer</small></div></div>
+          <div class="status" id="pstatus">Looking through your library</div>
+          <div class="fig" id="pfig">0</div>
+          <div class="figsub" id="psub">photos looked at</div>
+          <div class="pbar"><i id="pbar"></i></div>
+          <div class="pbtn" id="pbtn">Trash 12,904 near-copies</div>
+          <div class="binwrap">
+            <svg id="binsvg" viewBox="0 0 86 96" aria-hidden="true"><g id="lid" style="transform-origin:6px 18px"><rect x="2" y="12" width="82" height="9" rx="4" fill="#694ef0"/><rect x="32" y="5" width="22" height="8" rx="3" fill="#694ef0"/></g><path d="M9 26h68l-6 64a6 6 0 0 1-6 5H21a6 6 0 0 1-6-5z" fill="#7d64f4"/><path d="M30 38v44M43 38v44M56 38v44" stroke="#c9bfff" stroke-width="4" stroke-linecap="round"/></svg>
+            <div class="binlabel" id="binl">In the trash: 0</div>
+          </div>
+          <div class="note">An example library of 48,213 photos</div>
+        </div>
+        <div class="rip" id="rip"></div>
+        <svg class="cur" id="cur" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 2l7 19 2.7-7.6L21 11z" fill="#171920" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>
+      </div>
+    </div>
+    <div class="dots under" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i><i></i></div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <h2>Made for Chrome on your computer.</h2>
+    <div class="figs">
+      <div><b>0</b><span>photos uploaded to an AI service. The AI runs on your own computer, and there is no Photo Cleaner account.</span></div>
+      <div><b>3</b><span>protections on by default: favourites, albums and archived photos stay out of the trash, unless you choose to clean them up too.</span></div>
+      <div><b>30 days</b><span>to bring back anything from Google Photos’ trash. Nothing is gone for good straight away.</span></div>
+      <div><b>Free</b><span>No subscription. If a paid tier ever comes, everything you can do today stays free.</span></div>
+    </div>
+    <p class="need">Needs Chrome on a Windows or Mac computer, a graphics card that Chrome’s WebGPU supports, and about 450 MB free. Not for phones. <a href="privacy.html">Privacy policy</a></p>
+  </div>
+</section>
+
+<section class="band end">
+  <div class="wrap">
+    <img src="icon-256.png" alt="">
+    <h2>Your best photos are in there somewhere.</h2>
+    <p>One clean-up, and the photos you love are easy to find again.</p>
+    <a class="btn" href="https://chromewebstore.google.com/detail/photo-cleaner-duplicates/aifhbfggponjmfgcmphpdpdmckkelbpj">Add to Chrome</a>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span>Photo Cleaner is independent and not affiliated with Google. Google Photos is a trademark of Google LLC. Photos and figures on this page are illustrations.</span>
+    <span><a href="privacy.html">Privacy policy</a> · <a href="https://github.com/gaborbiro/google-photo-cleaner/issues">Report a problem</a></span>
+  </div>
+</footer>
+
+<script>
+{
+  const $ = (id) => document.getElementById(id);
+  const clamp = (x) => Math.max(0, Math.min(1, x));
+  const seg = (p, a, b) => clamp((p - a) / (b - a));
+  const ease = (t) => (t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+  const out = (t) => 1 - (1 - t) ** 3;
+  const back = (t) => 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2;
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const bez = (a, m, b, q) => (1 - q) ** 2 * a + 2 * (1 - q) * q * m + q * q * b;
+  const fmt = (n) => Math.round(n).toLocaleString('en-GB');
+  let seed = 11;
+  const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const layer = $('layer');
+  const make = (cls, src) => {
+    const el = document.createElement('div');
+    el.className = cls;
+    if (src) { const im = document.createElement('img'); im.src = `p/${src}.jpg`; im.alt = ''; im.decoding = 'async'; el.append(im); }
+    layer.append(el);
+    return el;
+  };
+  const frameEl = (cls) => { const el = document.createElement('div'); el.className = cls; el.innerHTML = '<span></span>'; layer.append(el); return el; };
+  const put = (el, x, y, s = 1, r = 0, o = 1) => { el.style.transform = `translate(${x}px,${y}px) rotate(${r}deg) scale(${s})`; el.style.opacity = o; };
+
+  // The top bar appears once the intro's button has scrolled away.
+  const nav = $('nav');
+  new IntersectionObserver(([e]) => nav.classList.toggle('shown', !e.isIntersecting && e.boundingClientRect.top < 0)).observe($('herobtn'));
+
+  // The library: 8 × 5 tiles of 100 × 75, memories in bursts with clutter in between.
+  const mem = ['beach', 'lake', 'city', 'flowers', 'latte', 'cake', 'cabin'];
+  const clut = ['receipt-0', 'screenshot-1', 'parking-1', 'floor-0', 'parcel-0', 'whiteboard-0', 'receipt-2', 'screenshot-2'];
+  const lib = [];
+  for (let i = 0; i < 40; i++) lib.push(i % 5 === 3 ? clut[(i / 5 | 0) % clut.length] : `${mem[(i / 3 | 0) % mem.length]}-${i % 4}`);
+  const sources = [[9, 'beach'], [21, 'cake'], [27, 'lake']];
+  for (const [i, sc] of sources) lib[i] = `${sc}-0`;
+  const TOP = 168;
+  const cell = (i) => ({ x: 16 + (i % 8) * 108, y: TOP + (i / 8 | 0) * 104 });
+  const grid = lib.map((src, i) => ({ el: make('t', src), i, ...cell(i) }));
+  const isSource = new Set(sources.map(([i]) => i));
+
+  // Bursts: each source photo explodes into twelve near-copies.
+  const BIN = { x: 988, y: 566 };
+  const clones = [];
+  sources.forEach(([i, sc], k) => {
+    const c = cell(i);
+    for (let j = 0; j < 12; j++) {
+      const a = (j / 12) * Math.PI * 2 + rnd() * .4, rad = 110 + rnd() * 80;
+      clones.push({ el: make('t', `${sc}-${1 + (j % 3)}`), sx: c.x, sy: c.y, ex: Math.max(0, Math.min(770, c.x + Math.cos(a) * rad * 1.3)), ey: Math.max(165, Math.min(650, c.y + Math.sin(a) * rad)), r: (rnd() - .5) * 34, k, g: clones.length });
+    }
+  });
+  const keeps = sources.map(([i]) => ({ el: frameEl('kf'), ...cell(i) }));
+
+  // Clutter: five piles fly in from outside the window, then each is dragged to the bin.
+  const piles = [['Receipts', 1208, ['receipt-0', 'receipt-1', 'receipt-2', 'receipt-1']], ['Screenshots', 2236, ['screenshot-0', 'screenshot-1', 'screenshot-2', 'screenshot-0']], ['Parcel labels', 347, ['parcel-0', 'parcel-1', 'parcel-2', 'parcel-1']], ['Parking signs', 196, ['parking-0', 'parking-1', 'parking-2', 'parking-0']], ['Pocket shots', 324, ['floor-0', 'floor-1', 'floor-2', 'floor-1']]];
+  const PY = 310, D0 = .6, DL = .034;
+  const grabAt = (k) => ({ x: 22 + k * 170 + 80, y: PY + 60 });
+  const clutter = [], chips = [];
+  piles.forEach(([name, n, srcs], k) => {
+    const px = 22 + k * 170;
+    const chip = make('chipx'); chip.innerHTML = `${name}<em>${fmt(n)}</em>`; chips.push({ el: chip, x: px + 4, y: PY - 46 });
+    srcs.forEach((src, s) => {
+      const el = make('t cl', src);
+      const side = (k + s) % 4;
+      const fx = side === 0 ? -260 : side === 1 ? 1300 : lerp(-100, 1100, rnd());
+      const fy = side === 2 ? -240 : side === 3 ? 900 : lerp(0, 700, rnd());
+      clutter.push({ el, k, i: clutter.length, fx, fy, x: px + s * 5 - 6, y: PY + s * 16 - 10, r: (rnd() - .5) * 14, fr: (rnd() - .5) * 120 });
+    });
+  });
+  // Where the cursor is during pile k's turn, and how far the pile has been dragged (q).
+  const DROP = { x: 1038, y: 600 };
+  function drag(p, k) {
+    const t = seg(p, D0 + k * DL, D0 + (k + 1) * DL), g = grabAt(k);
+    const from = k === 0 ? { x: 560, y: 660 } : DROP;
+    if (t < .3) { const m = ease(t / .3); return { x: lerp(from.x, g.x, m), y: lerp(from.y, g.y, m), q: 0, press: 0, t }; }
+    if (t < .4) return { x: g.x, y: g.y, q: 0, press: (t - .3) / .1, t };
+    const q = ease((t - .4) / .6);
+    return { x: bez(g.x, (g.x + DROP.x) / 2, DROP.x, q), y: bez(g.y, Math.min(g.y, DROP.y) - 200, DROP.y, q), q, press: 1, t };
+  }
+
+  // The ending: eight keepers, larger, in order.
+  const keepers = ['beach-0', 'lake-0', 'cake-0', 'city-0', 'flowers-0', 'cabin-0', 'latte-0', 'beach-2'];
+  const tidy = keepers.map((src, i) => ({ el: make('t big', src), kf: frameEl('kf big'), x: 36 + (i % 4) * 212, y: 248 + (i / 4 | 0) * 170 }));
+
+  // Sparkles: a trail behind the shrinking storage bar, then one burst when it settles.
+  const SPK = ['#694ef0', '#9d8bff', '#ffc94d', '#ffffff', '#b4a5ff'];
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const sparks = [];
+  for (let n = 0; n < 76; n++) {
+    const el = make(n % 3 === 2 ? 'spk dot' : 'spk'); el.style.background = SPK[n % SPK.length];
+    const trail = n < 40, a = trail ? -Math.PI / 2 + (rnd() - .5) * 2.6 : rnd() * Math.PI * 2, sp = trail ? 70 + rnd() * 130 : 160 + rnd() * 340;
+    sparks.push({ el, trail, te: trail ? .855 + (n / 40) * .072 : .93 + rnd() * .006, life: trail ? .03 : .055, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, g: trail ? 90 : 160, s: (n % 3 === 2 ? .4 : .7) + rnd() * .8, ox: 120 + rnd() * 200 });
+  }
+
+  const acts = [...document.querySelectorAll('.act')];
+  const dots = [...document.querySelectorAll('.dots')].flatMap((d) => [...d.children]);
+  const AT = [0, .09, .22, .5, .79];
+  const text = (id, v) => { const el = $(id); if (el.textContent !== v) el.textContent = v; };
+  const story = document.querySelector('.story'), win = $('win'), box = $('box');
+  const ICON = { x: 1141, y: 60 }, BTN = { x: 1030, y: 326 };
+
+  function fit() {
+    const pin = document.querySelector('.pin'), cap = document.querySelector('.cap');
+    const availW = pin.clientWidth - 32, availH = pin.clientHeight - cap.offsetHeight - document.querySelector('.dots.under').offsetHeight - 60;
+    const s = Math.max(.2, Math.min(availW / 1200, availH / 740, 1.08));
+    win.style.transform = `scale(${s})`; box.style.width = `${1200 * s}px`; box.style.height = `${740 * s}px`;
+  }
+
+  function render(p) {
+    const act = AT.reduce((a, t, i) => (p >= t ? i : a), 0);
+    acts.forEach((el, i) => el.classList.toggle('on', i === act));
+    dots.forEach((el, i) => el.classList.toggle('on', i % 5 === act));
+
+    // Act 1: a click on Photo Cleaner's icon opens its panel, and it looks at every photo.
+    const open = ease(seg(p, .13, .17)), scan = seg(p, .165, .215);
+    $('ring').style.opacity = seg(p, .12, .13) * (1 - seg(p, .3, .34));
+    $('ring').previousElementSibling.style.transform = `scale(${1 + .5 * Math.sin(Math.PI * seg(p, .12, .14))})`;
+    $('panel').style.transform = `translateX(${(1 - open) * 330}px)`;
+    const scanY = TOP + scan * 520, scanning = scan > 0 && scan < 1, sl = $('scan');
+    sl.style.opacity = scanning ? 1 : 0; sl.style.transform = `translateY(${scanY}px)`;
+
+    // The grid: dimmed while the bursts and the clutter take the stage, gone at the end.
+    const dimB = seg(p, .22, .26) * (1 - seg(p, .48, .5)) * .5, dimC = seg(p, .5, .54) * .75, gone = seg(p, .79, .84);
+    const k = ease(seg(p, .29, .33));
+    for (const t of grid) {
+      const lit = scanning ? clamp(1 - Math.abs(t.y + 37 - scanY) / 70) : 0;
+      t.el.style.boxShadow = lit > 0 ? `0 0 0 ${3 * lit}px #694ef0,0 10px 24px rgba(105,78,240,${.5 * lit})` : 'none';
+      t.el.style.zIndex = isSource.has(t.i) ? 5 : lit > 0 ? 3 : 1;
+      if (isSource.has(t.i)) { put(t.el, t.x, t.y, 1 + .3 * k + .1 * lit, 0, (1 - dimC) * (1 - gone)); continue; }
+      put(t.el, t.x, t.y, 1 + .1 * lit, 0, (1 - Math.max(dimB, dimC)) * (1 - gone));
+    }
+    const kv = k * (1 - seg(p, .5, .53));
+    for (const kp of keeps) { put(kp.el, kp.x, kp.y, 1.3 + (1 - kv) * .45, 0, kv); kp.el.style.zIndex = 6; }
+
+    // Act 2: the bursts explode into copies, which are thrown in the trash.
+    const e = out(seg(p, .23, .3));
+    let thrown = 0;
+    for (const c of clones) {
+      const st = .36 + c.g * .0026, tt = seg(p, st, st + .034);
+      if (tt >= 1) { c.el.style.opacity = 0; thrown++; continue; }
+      let x = lerp(c.sx, c.ex, e), y = lerp(c.sy, c.ey, e), s = lerp(1, .9, e), r = c.r * e;
+      if (tt > 0) {
+        const q = tt * tt, mx = (x + BIN.x) / 2, my = Math.min(y, BIN.y) - 230;
+        x = bez(x, mx, BIN.x, q); y = bez(y, my, BIN.y, q);
+        s *= lerp(1, .3, q); r += 420 * q;
+      }
+      put(c.el, x, y, s, r, e > 0 ? (tt > .85 ? 1 - (tt - .85) / .15 : 1) : 0);
+      c.el.style.zIndex = tt > 0 ? 25 : 4;
+    }
+
+    // Act 3: clutter flies in and is sorted into piles; each pile is grabbed and dragged to the bin.
+    const drags = piles.map((_, n) => drag(p, n));
+    for (const c of clutter) {
+      const st = .505 + c.i * .0028, t = seg(p, st, st + .03), d = drags[c.k], g = grabAt(c.k);
+      const land = t < 1 ? back(t) : 1;
+      let x = lerp(c.fx, c.x, land), y = lerp(c.fy, c.y, land), s = 1, r = lerp(c.fr, c.r, Math.min(1, land)), o = t > 0 ? 1 : 0;
+      if (d.press > 0) {
+        const shrink = lerp(1, .22, d.q), cx = x + 75 - g.x, cy = y + 56 - g.y;
+        s = (1 + .06 * d.press) * shrink;
+        x = d.x + cx * shrink - 75; y = d.y + cy * shrink - 56;
+        r = c.r * (1 - d.q) + 25 * d.q * ((c.i % 2) * 2 - 1);
+        if (d.q > .85) o = 1 - (d.q - .85) / .15;
+        if (d.t >= 1) o = 0;
+      }
+      put(c.el, x, y, s, r, o);
+      c.el.style.zIndex = d.press > 0 && d.t < 1 ? 26 : 10;
+      c.el.style.boxShadow = d.press > 0 && d.t < 1 ? '0 26px 40px -14px rgba(0,0,0,.6)' : '';
+    }
+    chips.forEach((c, n) => { const a = seg(p, .565 + n * .004, .58 + n * .004), b = drags[n].press; put(c.el, c.x, c.y - (1 - a) * 12, 1, 0, a * (1 - b)); c.el.style.zIndex = 12; });
+
+    // The bin: its lid opens while things fly in, and it bounces as each pile lands.
+    const lid = Math.max(seg(p, .35, .37) * (1 - seg(p, .49, .51)), seg(p, .61, .62) * (1 - seg(p, .77, .785)));
+    $('lid').style.transform = `rotate(${-38 * lid}deg)`;
+    let bounce = 0, trashedClutter = 0;
+    piles.forEach(([, n], m) => {
+      const end = D0 + (m + 1) * DL;
+      bounce = Math.max(bounce, Math.sin(Math.PI * seg(p, end - .006, end + .004)));
+      trashedClutter += n * seg(p, end - .006, end);
+    });
+    $('binsvg').style.transform = `scale(${1 + .14 * bounce})`;
+
+    // The cursor and its click ripple: the icon, the Trash button, then each pile.
+    let cx = 640, cy = 560, co = 0, cs = 1, rip = null;
+    if (p >= .09 && p < .15) { const t = ease(seg(p, .09, .12)); cx = lerp(640, ICON.x, t); cy = lerp(560, ICON.y, t); co = seg(p, .09, .1) * (1 - seg(p, .14, .15)); if (p > .12 && p < .13) cs = .85; rip = { ...ICON, t: seg(p, .12, .14) }; }
+    if (p >= .3 && p < .38) { const t = ease(seg(p, .3, .335)); cx = lerp(700, BTN.x, t); cy = lerp(640, BTN.y, t); co = 1 - seg(p, .36, .38); if (p > .336 && p < .35) cs = .85; rip = { ...BTN, t: seg(p, .336, .356) }; }
+    if (p >= .59 && p < .785) {
+      const n = Math.min(4, Math.max(0, Math.floor((p - D0) / DL))), d = drags[n];
+      cx = d.x; cy = d.y; co = seg(p, .59, .6) * (1 - seg(p, .77, .785)); cs = d.press > 0 ? .85 : 1;
+      if (d.press > 0) rip = { ...grabAt(n), t: seg(p, D0 + n * DL + .3 * DL, D0 + n * DL + .55 * DL) };
+    }
+    put($('cur'), cx, cy, cs, 0, co);
+    const r = $('rip');
+    if (rip && rip.t > 0 && rip.t < 1) put(r, rip.x, rip.y, .3 + 1.9 * out(rip.t), 0, 1 - rip.t); else r.style.opacity = 0;
+
+    // Act 4: a tidy library and space to spare.
+    const glow = seg(p, .88, .92) * (1 - seg(p, .97, 1));
+    tidy.forEach((t, i) => { const a = out(seg(p, .81 + i * .006, .85 + i * .006)); put(t.el, t.x, t.y + (1 - a) * 30, .94 + .06 * a, 0, a); put(t.kf, t.x, t.y, 1, 0, i % 3 === 0 ? glow : 0); });
+    $('tidyhead').style.opacity = seg(p, .81, .88);
+
+    // The storage banner: red and nearly full, then purple, taller, with the space freed counting up.
+    const grow = ease(seg(p, .845, .875)), f = ease(seg(p, .845, .93));
+    const FREED = 8.6, used = 14.7 - FREED * f, banner = $('banner'), good = p >= .845;
+    banner.classList.toggle('big', good);
+    banner.style.paddingBottom = `${44 * grow}px`;
+    banner.classList.toggle('good', good); banner.classList.toggle('alert', p < .09);
+    banner.style.background = good ? '#694ef0' : '#e5484d';
+    banner.style.height = `${lerp(60, 120, grow)}px`;
+    const meter = $('bmeter').parentElement, mw = good ? 824 : 170;
+    meter.style.height = `${lerp(10, 14, grow)}px`; meter.style.opacity = good ? grow : 1;
+    $('bmeter').style.width = `${(used / 15) * 100}%`;
+    $('btitle').style.fontSize = `${lerp(21, 48, grow)}px`;
+    text('btitle', good ? `${Math.max(.1, FREED * f).toFixed(1)} GB freed` : 'Storage almost full');
+    text('btext', good ? 'Plenty of space' : 'Backups will stop soon');
+    text('bused', `${used.toFixed(1)} of 15 GB`);
+    $('tidyhead').style.transform = `translateY(${60 * grow}px)`;
+    tidy.forEach((t) => { t.el.style.marginTop = t.kf.style.marginTop = `${52 * grow}px`; });
+    const my = 94 + 120 - 27, mleft = 34;
+    for (const sp of sparks) {
+      if (!sp.trail) sp.oy = 94 + 50;
+      const tau = (p - sp.te) / sp.life;
+      if (reduce || tau <= 0 || tau >= 1) { sp.el.style.opacity = 0; continue; }
+      const ox = sp.trail ? mleft + mw * ((14.7 - FREED * ease(seg(sp.te, .855, .93))) / 15) : sp.ox;
+      put(sp.el, ox + sp.vx * tau, (sp.trail ? my : sp.oy) + sp.vy * tau + sp.g * tau * tau, sp.s * Math.sin(Math.PI * Math.min(1, tau * 1.4)), 200 * tau, 1 - tau * tau);
+    }
+
+    // The panel says what is happening.
+    text('binl', `In the trash: ${fmt(12904 * (thrown / clones.length) + trashedClutter)}`);
+    const btn = $('pbtn');
+    if (p < .22) { text('pstatus', 'Looking at every photo'); text('pfig', fmt(48213 * scan)); text('psub', 'photos looked at'); $('pbar').style.width = `${scan * 100}%`; btn.style.opacity = 0; }
+    else if (p < .5) { text('pstatus', 'Near-copies, grouped by moment'); text('pfig', '12,904'); text('psub', 'near-copies · the best shot of each kept'); $('pbar').style.width = '100%'; btn.style.opacity = seg(p, .27, .29) * (1 - seg(p, .37, .4)); btn.style.transform = p > .336 && p < .35 ? 'scale(.96)' : 'none'; }
+    else if (p < .79) { text('pstatus', 'Clutter, sorted into piles'); text('pfig', '4,311'); text('psub', 'receipts, screenshots, labels and more'); btn.style.opacity = 0; }
+    else { text('pstatus', 'All clean'); text('pfig', fmt(17215 * seg(p, .79, .86))); text('psub', 'photos in the trash · restore any for 30 days'); btn.style.opacity = 0; }
+  }
+
+  let ticking = false;
+  const progress = () => { const r = story.getBoundingClientRect(); return clamp((64 - r.top) / (r.height - innerHeight + 64)); };
+  const frame = () => { ticking = false; render(progress()); };
+  addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(frame); } }, { passive: true });
+  addEventListener('resize', () => { fit(); frame(); });
+  fit();
+  render(progress());
+  if (document.fonts) document.fonts.ready.then(fit);
+}
+</script>
+</body>
+</html>

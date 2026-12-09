@@ -1,4 +1,5 @@
-# Publishes site/ (the privacy policy the Chrome Web Store links to) on GitHub Pages:
+# Publishes site/ on GitHub Pages: the landing page (index.html) and the privacy policy the Chrome Web Store links to:
+# https://gaborbiro.github.io/google-photo-cleaner/
 # https://gaborbiro.github.io/google-photo-cleaner/privacy.html
 # One-time: repository Settings → Pages → Source: "GitHub Actions".
 name: Publish website
@@ -6,7 +7,7 @@ name: Publish website
 on:
   push:
     branches: [master]
-    paths: ['site/**', 'docs/design/branding-v1/icon-32.png', 'docs/design/branding-v1/icon-128.png', '.github/workflows/publish-website.yml']
+    paths: ['site/**', 'docs/design/branding-v1/icon-32.png', 'docs/design/branding-v1/icon-128.png', 'docs/design/branding-v1/icon-256.png', '.github/workflows/publish-website.yml']
   workflow_dispatch:
 
 permissions:
@@ -28,7 +29,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Site with the brand icons
         run: |
-          cp docs/design/branding-v1/icon-32.png docs/design/branding-v1/icon-128.png site/
+          cp docs/design/branding-v1/icon-32.png docs/design/branding-v1/icon-128.png docs/design/branding-v1/icon-256.png site/
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:

@@ -6,7 +6,7 @@ describe('feedback', () => {
     expect(feedbackView('0.4.71')).toEqual({
       email: 'nomadworkz@gmail.com',
       mailto: 'mailto:nomadworkz@gmail.com?subject=Photo%20Cleaner%20feedback%20(v0.4.71)',
-      issuesUrl: 'https://github.com/gaborbiro/google-photo-cleaner/issues',
+      issuesUrl: 'https://github.com/gaborbiro/google-photos-cleaner/issues',
     });
   });
 });

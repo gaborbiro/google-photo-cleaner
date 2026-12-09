@@ -135,7 +135,7 @@ export interface DuplicatesView {
   emptyText: string | null;
   problemText: string | null;
   queueText: string | null;
-  /** Why the queue waits; null once it stopped (the banner above the tabs says so: queueProblems.ts). */
+  /** Why the queue waits; null once it stopped or while it checks for new photos first (the banner above the tabs says so: queueProblems.ts). */
   queueWaitingText: string | null;
   /** How large the photos are shown, and whether − and + can change it. */
   tilePx: number;
@@ -159,8 +159,6 @@ const BLOCKED_TEXT: Record<NonNullable<LoadedQueue['blocked']>, string> = {
 };
 /** Why Duplicates is blocked, in the usage statistics' words (shared/usage.ts). */
 const USAGE_BLOCKED_REASON = { NOT_SCANNED: 'not_scanned', SCAN_UNFINISHED: 'unfinished_scan' } as const satisfies Record<NonNullable<LoadedQueue['blocked']>, string>;
-const SCAN_OUT_OF_DATE_TEXT = 'The library scan is more than a day old. You can review the groups, but to trash photos, check for new photos on the Scan tab first: it re-reads the list of your photos (about 2–3 minutes) and only looks at new ones.';
-const SCAN_OUT_OF_DATE_APPROVE = 'Nothing was moved to the trash: the library scan is more than a day old. Check for new photos on the Scan tab, then try again.';
 
 const PROTECTION_WORDS = { FAVOURITE: 'favourite', IN_ALBUM: 'in an album', ARCHIVED: 'archived', KEPT_BY_YOU: 'kept by you' } as const;
 const PROTECTION_PHRASES = { FAVOURITE: 'a favourite', IN_ALBUM: 'in an album', ARCHIVED: 'archived', KEPT_BY_YOU: 'kept by you' } as const;
@@ -235,7 +233,6 @@ export class DuplicatesReview {
   private totalGroups = 0;
   private decidedGroups = 0;
   private blocked: LoadedQueue['blocked'] = null;
-  private scanOutOfDate = false;
   private problem: string | null = null;
   private loaded = false;
   private busy = false;
@@ -371,7 +368,6 @@ export class DuplicatesReview {
     this.totalGroups = queue.totalGroups;
     this.decidedGroups = queue.decidedGroups;
     this.blocked = queue.blocked;
-    this.scanOutOfDate = queue.scanOutOfDate;
     this.settings = queue.settings;
     this.similarityBreaks = queue.similarityBreaks;
     this.kept = queue.kept;
@@ -638,11 +634,8 @@ export class DuplicatesReview {
   approve(): void {
     const group = this.currentOrSay();
     if (!group) return;
-    // Keeping and skipping still work; a new scan builds the groups again, which lifts this.
-    if (this.scanOutOfDate) {
-      emitUsage({ name: 'feature_blocked', params: { feature: 'duplicates', reason: 'stale_scan' } });
-      return this.sayAndPublish(SCAN_OUT_OF_DATE_APPROVE, 'caution');
-    }
+    // On a scan out of date the approval is queued all the same: the trash queue checks for new photos first and
+    // sends only what the fresh scan still calls trashable (duplicates/trash.ts).
     const selected = this.selectionOf(group);
     if (selected.size === 0) {
       this.say('Nothing is selected for the trash. Press K to keep these photos.', 'caution');
@@ -857,12 +850,13 @@ export class DuplicatesReview {
         ? `${count(this.notAnalysed, 'photo is', 'photos are')} not analysed yet, so a moment you have decided on may come back with a photo you haven’t seen. ` +
           'Check for new photos on the Scan tab to analyse them.'
         : null,
-      blockedText: this.blocked ? BLOCKED_TEXT[this.blocked] : this.scanOutOfDate ? SCAN_OUT_OF_DATE_TEXT : null,
+      blockedText: this.blocked ? BLOCKED_TEXT[this.blocked] : null,
       emptyText: loaded && this.blocked === null && group === null ? 'No groups left to review.' : null,
       problemText: this.problem,
       queueText: this.queueText(),
       // A stopped queue says why among its problems, in the shared words for Google's changed answers.
-      queueWaitingText: this.queueStopped ? null : this.queue?.waitingReason ?? null,
+      // Checking for new photos first is said in the banner too (checkingFirstText), with how many wait.
+      queueWaitingText: this.queueStopped || this.queue?.checkingFirst ? null : this.queue?.waitingReason ?? null,
       tilePx: this.size.current.tilePx,
       canShrink: this.size.canShrink,
       canGrow: this.size.canGrow,

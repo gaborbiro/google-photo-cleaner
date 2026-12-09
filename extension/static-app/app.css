@@ -170,6 +170,13 @@ body.review .card.utility { padding: var(--space-4) var(--space-5); }
 body.review .account { margin-top: var(--space-2); }
 .launch { display: flex; flex-direction: column; gap: var(--space-3); }
 .launch button { width: 100%; }
+/* The popup's ways on stay at its bottom while the Scan card above scrolls, and settle in place at its end. */
+body.popup .launch {
+  position: sticky; bottom: 0; z-index: 1;
+  margin: 0 calc(-1 * var(--space-4)) calc(-1 * var(--space-5));
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  background: var(--pc-bg); border-top: 1px solid var(--pc-border);
+}
 .explanation { color: var(--pc-muted); line-height: 25px; display: flex; flex-direction: column; gap: var(--space-3); }
 .explanation strong { color: var(--pc-text); }
 
@@ -317,7 +324,9 @@ button.settings-tab-button { margin-left: auto; display: inline-flex; align-item
    page header) back into view: only scrolling up does. */
 .duplicates, .search { display: flex; flex-direction: column; }
 .duplicates-body, .search-body { min-height: 100vh; display: flex; flex-direction: column; gap: var(--space-6); }
-.status-lines { display: flex; flex-direction: column; gap: var(--space-1); padding: 18px 0 20px; }
+.status-lines { display: flex; flex-direction: column; gap: var(--space-2); padding: 18px 0 20px; }
+/* The warning stands apart from the lines around it. */
+.status-lines > .banner { margin-block: var(--space-2); }
 .status-lines .mono { font-size: 14px; }
 .pinned-bar {
   position: sticky; top: 0; z-index: 19; background: var(--pc-bg); box-shadow: var(--pinned-overhang);

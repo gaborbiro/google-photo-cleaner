@@ -100,7 +100,7 @@ import {
   type Draft,
   type DraftWeights,
 } from '../search/clutterEdits';
-import { offeredIn, edgeLines, edgeScores, kindGuesses, labelExamples, labelLine, labelParts, labelSample, OTHER_KIND, RANDOM_SAMPLE_SIZE, randomSample, earlierAnswer, isLabelKind, blindSample, blindDrawOf, relabelBlind, rememberBlindDraw, sameBlindDraw, agentSample, faceLabelPhotos, qualityLabelRows, agentLine, bothLabels, isRandomDraw, withoutRandom, kindChoices, moveInGrid, withDuplicates, oneOfEachMoment, copiedLine, SAMPLE_SIZES, scoreLabels, scoresChange, scoresLine, scoresReport, type BlindAnswer, type LabelScorePair, type LabelMode, type Labels, type PhotoLabel } from '../search/clutterLabels';
+import { offeredIn, edgeLines, edgeScores, kindGuesses, labelExamples, labelLine, labelParts, labelSample, OTHER_KIND, RANDOM_SAMPLE_SIZE, randomSample, earlierAnswer, isLabelKind, blindSample, blindDrawOf, relabelBlind, rememberBlindDraw, sameBlindDraw, agentSample, faceLabelPhotos, qualityLabelRows, shotCandidates, shotMeasureRows, agentLine, bothLabels, isRandomDraw, withoutRandom, kindChoices, moveInGrid, withDuplicates, oneOfEachMoment, copiedLine, SAMPLE_SIZES, scoreLabels, scoresChange, scoresLine, scoresReport, type BlindAnswer, type LabelScorePair, type LabelMode, type Labels, type PhotoLabel } from '../search/clutterLabels';
 import { AGENT, answered, answerOf, buttonAnswer, cleared, drawnAtRandom, emptyBook, labelsOf, movedKind, viewerAnswerRows, YOU, type LabelBook, type LabelSource } from '../search/labelBook';
 import { anyFilter, answerCaption, ANSWER_OPTIONS, copiedGroups, copyCaption, dayOptions, DRAWN_OPTIONS, kindNamer, kindOptions, OFFERED_OPTIONS, readRun, reviewKeys, reviewLine, runButtons, saveRun, stillToReview, topOptions, VIA_OPTIONS, whoOptions, kindPicker, withKind, zoomLabel, confirmCategory, confirmedCategory, heldReview, labelBadge, labelledOtherwise, otherwiseLine, passesOtherwise, stampTarget, stampOf, NEITHER_STAMP, agentLabelledAs, OTHERWISE_OPTIONS, type BadgeRow, type StampTarget, type OtherwiseFilter, type FilterOption, type ReviewFilter, type ReviewRun } from '../search/labelReview';
 import { LAB_SHEET_MAX, labCategoryLines, labRefusal, labReviewIds, labTarget, readLabRequest, type LabMoveGroup, type LabRequest, type LabResult } from '../search/clutterLab';
@@ -110,7 +110,10 @@ import { locationCoverage, locationLines, tripReasoning, tripSettingsProblem, tr
 import { searchDeps } from '../search/session';
 import { FACE_INPUT, largestFace, type Face } from '../ai/faces';
 import { facedOf, facesLine, facesMissing, faceVoteLine, faceVoteProblem, withFaceVote, type FaceVote } from '../search/clutterFaces';
+import { sharpnessPart, withSharpness, type Measured } from '../search/clutterSharpness';
 import { findFaces } from '../ai/faceModel';
+import { measureShot, pixelsOf, type ShotMeasures } from '../ai/shotMeasures';
+import { PREVIEW_SIZE_PX } from '../ai/model';
 import { accountLabel } from '../shared/jobView';
 import { extensionVersion, openPhotos, useAccount } from '../ui/hooks';
 import { cachedRows, ClutterCache, packScores, scoresKey } from './clutterCache';
@@ -362,7 +365,7 @@ interface AxisFinds {
   scoring: Scoring;
   settings: AxisSettings;
   exceptions: PairException[];
-  buffing: { rows: Map<string, Float32Array>; photos: Map<string, ClutterPhoto>; thumbUrls: Map<string, string | null> } | null;
+  buffing: { rows: Map<string, Float32Array>; photos: Map<string, ClutterPhoto & Measured>; thumbUrls: Map<string, string | null> } | null;
   /** The photos on trips, as the clutter page found them (empty with trips off). */
   onTrip: Map<string, TripReason>;
   /** The trips the clutter page found, and the dates of this tab's photos: for each photo's trip reasoning in its card. */
@@ -1256,13 +1259,13 @@ export function AxesPage() {
     handovers.current.set(id, { account, ...finds, offered: new Map(finds.photos.map((p) => [p.mediaKey, offeredOf(p.mediaKey)])), trips: matched?.trips ?? null, tripFacts: new Map(finds.photos.flatMap((p) => { const photo = worked?.photos.get(p.mediaKey); return photo ? [[p.mediaKey, factsOf(photo)] as const] : []; })) });
     window.open(`dev-clutter.html?all=${id}`, '_blank');
   };
-  const settingsLine = `${scoringName(scoring)}: subjects need a lead of ${settings.subject.margin}, settings ${settings.setting.margin}${settings.pooling > 0 ? `, pooling ${settings.pooling}` : ''}${settings.trips.on ? ', trips on' : ''}${removedPart(settings.removed)}${settings.faces.weight > 0 ? `, face vote: ${faceVoteLine(settings.faces)}` : ''}`;
+  const settingsLine = `${scoringName(scoring)}: subjects need a lead of ${settings.subject.margin}, settings ${settings.setting.margin}${settings.pooling > 0 ? `, pooling ${settings.pooling}` : ''}${settings.trips.on ? ', trips on' : ''}${removedPart(settings.removed)}${settings.faces.weight > 0 ? `, face vote: ${faceVoteLine(settings.faces)}` : ''}${sharpnessPart(settings.sharpness, inUse)}`;
   const photoOf = (mediaKey: string, caption: CaptionPart[]) => {
     const row = rows?.get(mediaKey);
     if (!worked || !row) throw new Error('A photo is missing from the scores');
     return { mediaKey, thumbUrl: worked.photos.get(mediaKey)?.thumbUrl ?? null, caption, row };
   };
-  const forBuffs = (w: AxisWorked) => ({ rows: scoresOf(w, scoring, settings).rows, photos: new Map([...w.photos].map(([k, p]) => [k, { eligible: p.eligible, approved: p.approved }])), thumbUrls: new Map([...w.photos].map(([k, p]) => [k, p.thumbUrl])) });
+  const forBuffs = (w: AxisWorked) => ({ rows: scoresOf(w, scoring, settings).rows, photos: new Map([...w.photos].map(([k, p]) => [k, { eligible: p.eligible, approved: p.approved, quality: p.quality }])), thumbUrls: new Map([...w.photos].map(([k, p]) => [k, p.thumbUrl])) });
   const openAll = (count: CategoryCount) => {
     if (!worked) throw new Error('Finds can only be opened once they are worked out');
     const clutter = (count.category as AxisCategory).verdict === 'clutter';
@@ -1556,7 +1559,7 @@ export function AxesPage() {
     // tuning can't be fitted to them; they check it afterwards.
     const reported = request.holdout ? withoutRandom(seen) : seen;
     // The photos it moves: a numbered contact sheet per group, and their scores after the change as text.
-    const afterLine = `${scoringName(afterScoring)}: subjects need a lead of ${afterSettings.subject.margin}, settings ${afterSettings.setting.margin}${afterSettings.pooling > 0 ? `, pooling ${afterSettings.pooling}` : ''}${removedPart(afterSettings.removed)}${afterSettings.faces.weight > 0 ? `, face vote: ${faceVoteLine(afterSettings.faces)}` : ''}`;
+    const afterLine = `${scoringName(afterScoring)}: subjects need a lead of ${afterSettings.subject.margin}, settings ${afterSettings.setting.margin}${afterSettings.pooling > 0 ? `, pooling ${afterSettings.pooling}` : ''}${removedPart(afterSettings.removed)}${afterSettings.faces.weight > 0 ? `, face vote: ${faceVoteLine(afterSettings.faces)}` : ''}${sharpnessPart(afterSettings.sharpness, target.list.categories)}`;
     const groups = [
       ...axisGroups(effects.leaves, lists.before, (c) => c.before.category!).map((g) => ({ key: `leave-${g.key}`, title: `Leave ${g.title}`, changes: g.changes })),
       ...axisGroups(effects.joins, lists.after, (c) => c.after.category!).map((g) => ({ key: `join-${g.key}`, title: `Join ${g.title}`, changes: g.changes })),
@@ -1731,6 +1734,24 @@ export function AxesPage() {
       localStorage.setItem(BLIND_DRAWS_KEY, rememberBlindDraw(localStorage.getItem(BLIND_DRAWS_KEY), `${request.id}-quality`, listed.keys));
       await writeFile(out, 'quality-labels.json', JSON.stringify(listed.rows));
       notes.push(`Listed ${listed.rows.length} labelled photos with their quality numbers (quality-labels.json).`);
+    }
+    // Two more measures of the labelled close calls of a form (2026-12-09): what tells the accidental shots the AI
+    // model misses. By number, no keys; kept as a draw "<id>-shots", to open or zoom on one.
+    if (request.shotMeasures !== null) {
+      const { form, window } = request.shotMeasures;
+      if (!target.list.categories.some((c) => c.id === form && c.axis === 'form')) return refuse([`"shotMeasures": “${form}” isn't a form in the list`]);
+      const chosen = shotCandidates(afterMatches, target.list.categories, target.list.exceptions, photos, sheetLabels, form, window, request.id);
+      const measures = new Map<string, ShotMeasures>();
+      for (const [i, c] of chosen.entries()) {
+        setLab((l) => ({ ...l, message: `${request.id}: measuring close calls, ${i + 1} of ${chosen.length}…` }));
+        const thumbUrl = worked.photos.get(c.key)?.thumbUrl;
+        if (!thumbUrl) return refuse([`"shotMeasures": a labelled photo has no preview to measure`]);
+        measures.set(c.key, measureShot(await pixelsOf(await preview(thumbUrl, PREVIEW_SIZE_PX))));
+      }
+      const quality = new Map([...worked.photos].map(([k, p]) => [k, p.quality]));
+      localStorage.setItem(BLIND_DRAWS_KEY, rememberBlindDraw(localStorage.getItem(BLIND_DRAWS_KEY), `${request.id}-shots`, chosen.map((c) => c.key)));
+      await writeFile(out, 'shot-measures.json', JSON.stringify(shotMeasureRows(chosen, quality, measures)));
+      notes.push(`Measured ${chosen.length} labelled close calls of ${form} (shot-measures.json).`);
     }
     // Google's own screenshot album beside the Screenshots tag (2026-12-07): counts, and numbered sheets of what each
     // side has that the other hasn't. By number, no keys; kept as draws, to open or zoom on one.
@@ -2775,11 +2796,11 @@ export function AxesFindsPage({ id }: { id: string }) {
   const [applyProblem, setApplyProblem] = useState<string | null>(null);
   const [applied, setApplied] = useState<string[]>([]);
   // The trips are the clutter page's, as found when the tab opened; their rules are this tab's settings'.
-  const matches = useMemo(() => (finds && buffing && tuned ? withTrips([...buffing.rows].map(([key, row]) => matchAxes(key, row, finds.scored, finds.overlap, tuned, facedBy(tuned.faces)(key))), categories, tuned, finds.onTrip) : null), [finds, buffing, tuned, categories]);
+  const matches = useMemo(() => (finds && buffing && tuned ? withTrips(withSharpness([...buffing.rows].map(([key, row]) => matchAxes(key, row, finds.scored, finds.overlap, tuned, facedBy(tuned.faces)(key))), categories, tuned, buffing.photos), categories, tuned, finds.onTrip) : null), [finds, buffing, tuned, categories]);
   const weighed = useMemo(() => {
     if (!finds || !buffing || !tuned || !matches || !pending || pending.buff.by === null) return null;
     const after = withAxisBuff({ ...tuned, descriptionWeights: pending.balance }, pending.buff.description, pending.buff.by);
-    const afterMatches = withTrips([...buffing.rows].map(([key, row]) => matchAxes(key, row, finds.scored, finds.overlap, after, facedBy(after.faces)(key))), categories, after, finds.onTrip);
+    const afterMatches = withTrips(withSharpness([...buffing.rows].map(([key, row]) => matchAxes(key, row, finds.scored, finds.overlap, after, facedBy(after.faces)(key))), categories, after, buffing.photos), categories, after, finds.onTrip);
     const lists: AxisLists = { before: categories, after: categories, exceptions: { before: finds.exceptions, after: finds.exceptions } };
     const effects = axisEffects(matches, afterMatches, lists, buffing.photos);
     const changes = weightChanges(tuned, after, categories);

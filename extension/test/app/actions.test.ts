@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it } from 'vitest';
-import { pause, pauseRunningJobs, resume, resumeWaitingForPhotos, scanButton, setAnalysisFullSpeed, startAnalysis, startScan } from '../../src/app/shared/actions';
+import { checkForNewPhotosForQueue, pause, pauseRunningJobs, resume, resumeWaitingForPhotos, scanButton, setAnalysisFullSpeed, startAnalysis, startScan } from '../../src/app/shared/actions';
 import { endJob, ENGINE_FAILED_TEXT, jobId, NO_PROGRESS, reportProgress } from '../../src/app/shared/job';
 import { keepProblems, problemsSaved, type ProblemEntry } from '../../src/app/shared/problemLog';
 import type { AppRequest } from '../../src/app/shared/messages';
@@ -35,6 +35,30 @@ describe('scan actions (on the real job store, in memory)', () => {
     await scanButton({ action: 'restart', target: 'analysis' }, store, send, 'acc1', 4_000);
     expect(await store.get(jobId('analysis', 'acc1'))).toMatchObject({ status: 'running' });
     expect(sent).toHaveLength(3); // start, resume and the analysis wake the background page; pausing doesn't
+  });
+
+  it("the trash queue's own check for new photos starts only over a finished scan, or none; never over one running, paused or failed", async () => {
+    const store = new IndexedDbJobStore(new IDBFactory());
+    const { send } = recorder();
+    expect(await checkForNewPhotosForQueue(store, 'acc1', 1_000)).toBe(true);
+    expect(await store.get(scanOf('acc1'))).toMatchObject({ status: 'running', startedAtMs: 1_000 });
+    // Running: it is already the check.
+    expect(await checkForNewPhotosForQueue(store, 'acc1', 2_000)).toBe(false);
+    expect(await store.get(scanOf('acc1'))).toMatchObject({ status: 'running', startedAtMs: 1_000 });
+    // Paused by the user: it stays paused.
+    await pause(store, 'library-scan', 'acc1', 3_000);
+    expect(await checkForNewPhotosForQueue(store, 'acc1', 4_000)).toBe(false);
+    expect(await store.get(scanOf('acc1'))).toMatchObject({ status: 'paused' });
+    // Failed (needs an update): not started again and again.
+    await resume(store, send, 'library-scan', 'acc1', 5_000);
+    await store.update(scanOf('acc1'), (job) => (job ? endJob(job, 'failed', 'Update Photo Cleaner', 6_000) : null));
+    expect(await checkForNewPhotosForQueue(store, 'acc1', 7_000)).toBe(false);
+    expect(await store.get(scanOf('acc1'))).toMatchObject({ status: 'failed' });
+    // Finished: a fresh check.
+    await startScan(store, send, 'acc1', 8_000);
+    await store.update(scanOf('acc1'), (job) => (job ? endJob(job, 'completed', null, 9_000) : null));
+    expect(await checkForNewPhotosForQueue(store, 'acc1', 10_000)).toBe(true);
+    expect(await store.get(scanOf('acc1'))).toMatchObject({ status: 'running', startedAtMs: 10_000 });
   });
 
   it('keeps each account separate', async () => {

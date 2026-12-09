@@ -577,20 +577,21 @@ describe('Search & sweep', () => {
     expect(view()).toMatchObject({ blockedText: 'The library scan is unfinished, so no photo can be trashed. Finish it on the Scan tab.', tiles: [], resultText: null });
   });
 
-  it('a scan more than a day old is searched and selected, but D refuses to ask about the trash', async () => {
+  // Changed on 2026-12-08 at the owner's wish: D used to refuse. The trash queue checks for new photos first (trash.ts).
+  // Changed on 2026-12-09 at the owner's wish: no warning here; the review tab's banner says so while photos wait (queueProblems.ts).
+  it('a scan more than a day old is searched and swept, without a warning', async () => {
     const fakes = new Fakes();
     fakes.library = { ...fakes.library, scanOutOfDate: true };
     const { model, view } = await searched('boxes', fakes);
     expect(keys(model)).toEqual(['box1', 'box2', 'tub', 'cat']);
-    expect(view().blockedText).toBe('The library scan is more than a day old. Searching works, but to trash photos, check for new photos on the Scan tab first (about 2–3 minutes).');
+    expect(view().blockedText).toBeNull();
     model.tileClicked(0, false);
     model.markSelected();
     model.approve();
-    expect(view().confirm).toBeNull();
-    expect(view().notice).toMatchObject({ text: 'Nothing was moved to the trash: the library scan is more than a day old. Check for new photos on the Scan tab, then try again.', tone: 'caution' });
-    model.enter(); // with no question asked, Enter only views the photo
+    expect(view().confirm).not.toBeNull();
+    model.enter();
     await settle();
-    expect(fakes.swept).toEqual([]);
+    expect(fakes.swept).toEqual([['box1']]);
   });
 
   it('after a new scan may have come in, D asks again and the sweep checks the scan', async () => {

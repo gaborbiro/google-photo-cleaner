@@ -593,7 +593,7 @@ describe('library scan', () => {
     const view = reportView(await classifyLatest(store, NOW + 3 * 24 * 60 * 60 * 1000));
     expect(view.warningText).toBe("No photo can be trashed: 1 album couldn't be read");
     expect(view.diagnosticLines).toEqual([
-      "Blocking trashing: 1 album couldn't be read; the scan is also more than a day old",
+      "Blocking trashing: 1 album couldn't be read; the scan is also out of date",
       'Album issue 1 (blocks): could not be read · shared unknown · kind 1 · Google reports 1, 0 read (1 short) · not read a second time',
       'Album note 1 (doesn\'t block): count mismatch, not blocking · shared · kind 4 · Google reports 5, 2 read (3 short) · read twice, the same entries both times',
       'Photos: 3 unknown for scan incomplete + scan out of date',

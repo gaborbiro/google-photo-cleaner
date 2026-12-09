@@ -7,8 +7,8 @@ const cat = (id: string, axis: 'subject' | 'setting', verdict: 'clutter' | 'keep
 
 describe('the lab folder: requests an agent writes for the developer page', () => {
   it('reads a request, with what it leaves out kept as it is', () => {
-    expect(readLabRequest('{"id":"r1"}')).toEqual({ request: { id: 'r1', list: null, scoring: null, settings: null, apply: false, review: [], labelSheets: false, blind: 0, relabel: null, zoom: null, exportList: false, draw: null, agentLabel: null, holdout: false, open: null, faces: 0, faceLabels: 0, findFaces: false, moveKind: null, agentKind: null, qualityLabels: false, answerTimes: null, googleScreenshots: false } });
-    const full ={ id: 'r2', scoring: 'raw', settings: { margins: { screenshots: 0.03 } }, apply: true, review: 'all', labelSheets: true, blind: 40, relabel: { from: 'bl05', labels: [{ number: 3, verdict: 'unsure', kind: null }, { number: 82, verdict: 'clutter', kind: 'other' }] }, zoom: { from: 'bl05', numbers: [90, 7], size: 512 }, exportList: true, draw: { kind: 'edge', size: 200 }, agentLabel: { from: 'ag01', labels: [{ number: 1, verdict: 'keep', kind: 'people' }] }, holdout: true, open: { from: 'tn05-labels', number: 2 }, faces: 60, faceLabels: 2000, findFaces: true, moveKind: { from: 'screens', to: 'screenshots' }, agentKind: { kind: 'screenshots' }, qualityLabels: true, googleScreenshots: true, list: AXIS_LIST };
+    expect(readLabRequest('{"id":"r1"}')).toEqual({ request: { id: 'r1', list: null, scoring: null, settings: null, apply: false, review: [], labelSheets: false, blind: 0, relabel: null, zoom: null, exportList: false, draw: null, agentLabel: null, holdout: false, open: null, faces: 0, faceLabels: 0, findFaces: false, moveKind: null, agentKind: null, qualityLabels: false, answerTimes: null, googleScreenshots: false, shotMeasures: null } });
+    const full ={ id: 'r2', scoring: 'raw', settings: { margins: { screenshots: 0.03 } }, apply: true, review: 'all', labelSheets: true, blind: 40, relabel: { from: 'bl05', labels: [{ number: 3, verdict: 'unsure', kind: null }, { number: 82, verdict: 'clutter', kind: 'other' }] }, zoom: { from: 'bl05', numbers: [90, 7], size: 512 }, exportList: true, draw: { kind: 'edge', size: 200 }, agentLabel: { from: 'ag01', labels: [{ number: 1, verdict: 'keep', kind: 'people' }] }, holdout: true, open: { from: 'tn05-labels', number: 2 }, faces: 60, faceLabels: 2000, findFaces: true, moveKind: { from: 'screens', to: 'screenshots' }, agentKind: { kind: 'screenshots' }, qualityLabels: true, googleScreenshots: true, shotMeasures: { form: 'accidental', window: 0.1 }, list: AXIS_LIST };
     expect(readLabRequest(JSON.stringify(full))).toEqual({ request: { ...full, answerTimes: null } });
     // A day, from its local midnight.
     expect((readLabRequest('{"id":"r3","answerTimes":"2026-11-30"}') as { request: { answerTimes: number } }).request.answerTimes).toBe(new Date(2026, 10, 30).getTime());
@@ -29,6 +29,10 @@ describe('the lab folder: requests an agent writes for the developer page', () =
     expect(problem('{"id":"r","findFaces":1}')).toBe('"findFaces" must be true or false');
     expect(problem('{"id":"r","qualityLabels":"all"}')).toBe('"qualityLabels" must be true or false');
     expect(problem('{"id":"r","googleScreenshots":"yes"}')).toBe('"googleScreenshots" must be true or false');
+    const shotsProblem = '"shotMeasures" must be { "form": a form\'s id, "window": how far behind its tag\'s best, above 0 and at most 1 }';
+    expect(problem('{"id":"r","shotMeasures":{"form":"accidental","window":0}}')).toBe(shotsProblem);
+    expect(problem('{"id":"r","shotMeasures":{"form":"","window":0.1}}')).toBe(shotsProblem);
+    expect(problem('{"id":"r","shotMeasures":true}')).toBe(shotsProblem);
     expect(problem('{"id":"r","answerTimes":"30/11/2026"}')).toBe('"answerTimes" must be a day, "YYYY-MM-DD"');
     expect(problem('{"id":"r","answerTimes":20261130}')).toBe('"answerTimes" must be a day, "YYYY-MM-DD"');
     expect(problem('{"id":"r","moveKind":{"from":"screens","to":"screens"}}')).toBe('"moveKind" must be { "from": a kind, "to": another kind }');

@@ -22,6 +22,7 @@ import { ALIVE_EVERY_MS, endJob, jobId, markAlive, reportProgress, startAnalysis
 import { IndexedDbProblemLog, keepProblemsHere, problemsSaved, recordUnexpected, type RunOutcome } from '../shared/problemLog';
 import { AnalysisStats, ScanStats, type RunStats } from '../shared/runStats';
 import { IndexedDbJobStore, onJobsChanged } from '../shared/store';
+import { checkForNewPhotosForQueue } from '../shared/actions';
 import { BUILT_VERSION } from '../shared/version';
 import { emitUsage } from '../shared/usageClient';
 
@@ -230,7 +231,10 @@ async function runTrashQueues(): Promise<void> {
       try {
         const deps = trashQueueDeps(account);
         await recoverInterrupted(deps);
-        await trashQueuePass(account);
+        // Queued photos on a scan out of date: the queue starts "Check for new photos" here, and they go once it is done.
+        await trashQueuePass(account, undefined, undefined, async () => {
+          if (await checkForNewPhotosForQueue(jobs, account, Date.now())) void check();
+        });
       } catch (error) {
         // A passing Google/Photos-tab problem is retried on the next pass. The queue's saved states
         // make every retry safe, including when this page or the browser closes in between.

@@ -30,7 +30,17 @@ export interface TrashQueueStatus {
   counts: Partial<Record<TrashJobState, number>>;
   /** Why queued jobs are not moving, e.g. the library scan needs refreshing; null when they are. */
   waitingReason: string | null;
+  /**
+   * Queued photos wait for a check for new photos, which the queue starts by itself when the scan is out of date
+   * ([TrashQueueDeps.checkForNewPhotos]): the banner above the tabs says so.
+   */
+  checkingFirst: boolean;
 }
+
+/** Why queued photos wait while a check for new photos runs before they are trashed. */
+export const CHECKING_FIRST_TEXT = 'Checking for new photos before trashing. Keep Google Photos open.';
+const UNFINISHED_TEXT = 'Waiting: the library scan is unfinished. Finish it to continue.';
+const NO_SCAN_TEXT = 'Waiting: no library scan.';
 
 /** Google Photos answered incompatibly: stop this account's queue instead of trying it again. */
 export class StopTrashQueue extends Error {}
@@ -45,8 +55,25 @@ export interface TrashQueueDeps {
    * and the scan is not out of date, never once either changed (scan/latestClassification.ts).
    */
   classify: () => Promise<Classification | null>;
+  /**
+   * Starts "Check for new photos" unless one is running: asked on a pass that has queued photos and a scan out of
+   * date (its albums read in full more than a day ago), so nothing waits for the user to press the button. Absent
+   * where nothing may start a scan (a tab reading the queue's status).
+   */
+  checkForNewPhotos?: () => Promise<void>;
   now: () => number;
   batchSize?: number;
+}
+
+/** Why queued photos can't be checked against [classification] now, and whether a check for new photos will settle it. */
+function waitingOn(classification: Classification | null): { reason: string; checking: boolean; outOfDate: boolean } | null {
+  if (classification === null) return { reason: NO_SCAN_TEXT, checking: false, outOfDate: false };
+  const coverage = classification.report.coverage;
+  // A check under way (started by the queue or by the user) is unfinished until it is done.
+  if (!coverage.isComplete && coverage.runStatus === 'RUNNING') return { reason: CHECKING_FIRST_TEXT, checking: true, outOfDate: false };
+  if (!coverage.isComplete) return { reason: UNFINISHED_TEXT, checking: false, outOfDate: false };
+  if (coverage.isStale) return { reason: CHECKING_FIRST_TEXT, checking: true, outOfDate: true };
+  return null;
 }
 
 /** At start: jobs left SENDING when a page closed mid-request become UNCERTAIN, to be checked before any retry. */
@@ -65,34 +92,30 @@ export async function recoverInterrupted(deps: TrashQueueDeps): Promise<void> {
  */
 export async function processTrashQueue(deps: TrashQueueDeps): Promise<TrashQueueStatus> {
   const stopped = await deps.review.stoppedTrashReason(deps.account);
-  if (stopped) return { counts: await deps.review.jobCounts(deps.account), waitingReason: stopped };
+  if (stopped) return { counts: await deps.review.jobCounts(deps.account), waitingReason: stopped, checkingFirst: false };
   const resting = deps.trash.waitingReason?.() ?? null;
-  if (resting !== null) return { counts: await deps.review.jobCounts(deps.account), waitingReason: resting };
+  if (resting !== null) return { counts: await deps.review.jobCounts(deps.account), waitingReason: resting, checkingFirst: false };
   try {
     await reconcileUncertain(deps);
     await restoreRequested(deps);
-    const waitingReason = await sendQueued(deps);
-    return { counts: await deps.review.jobCounts(deps.account), waitingReason };
+    const waiting = await sendQueued(deps);
+    return { counts: await deps.review.jobCounts(deps.account), waitingReason: waiting?.reason ?? null, checkingFirst: waiting?.checking ?? false };
   } catch (error) {
     if (!(error instanceof StopTrashQueue)) throw error;
     await deps.review.stopTrashWork(deps.account, error.message, deps.now());
-    return { counts: await deps.review.jobCounts(deps.account), waitingReason: error.message };
+    return { counts: await deps.review.jobCounts(deps.account), waitingReason: error.message, checkingFirst: false };
   }
 }
 
-/** Reads the queue for display without sending, restoring or changing any job. */
+/** Reads the queue for display without sending, restoring or changing any job (nor starting a check). */
 export async function readTrashQueueStatus(deps: TrashQueueDeps): Promise<TrashQueueStatus> {
   const counts = await deps.review.jobCounts(deps.account);
   const stopped = await deps.review.stoppedTrashReason(deps.account);
-  if (stopped) return { counts, waitingReason: stopped };
+  if (stopped) return { counts, waitingReason: stopped, checkingFirst: false };
   const resting = deps.trash.waitingReason?.() ?? null;
-  if (resting !== null || (counts.QUEUED ?? 0) === 0) return { counts, waitingReason: resting };
-  const classification = await deps.classify();
-  if (classification === null) return { counts, waitingReason: 'Waiting: no library scan.' };
-  const coverage = classification.report.coverage;
-  if (!coverage.isComplete) return { counts, waitingReason: 'Waiting: the library scan is unfinished. Finish it to continue.' };
-  if (coverage.isStale) return { counts, waitingReason: 'Waiting: the library scan is out of date. Check for new photos to continue.' };
-  return { counts, waitingReason: null };
+  if (resting !== null || (counts.QUEUED ?? 0) === 0) return { counts, waitingReason: resting, checkingFirst: false };
+  const waiting = waitingOn(await deps.classify());
+  return { counts, waitingReason: waiting?.reason ?? null, checkingFirst: waiting?.checking ?? false };
 }
 
 const batch = (deps: TrashQueueDeps) => deps.batchSize ?? 25;
@@ -152,14 +175,18 @@ function verdictsOf(classification: Classification): Verdicts {
 }
 
 /** Returns why queued jobs are waiting, or null. */
-async function sendQueued(deps: TrashQueueDeps): Promise<string | null> {
+async function sendQueued(deps: TrashQueueDeps): Promise<{ reason: string; checking: boolean } | null> {
   const queued = await deps.review.jobs(deps.account, ['QUEUED'], batch(deps));
   if (queued.length === 0) return null;
   const classification = await deps.classify();
-  if (classification === null) return 'Waiting: no library scan.';
-  const coverage = classification.report.coverage;
-  if (!coverage.isComplete) return 'Waiting: the library scan is unfinished. Finish it to continue.';
-  if (coverage.isStale) return 'Waiting: the library scan is out of date. Check for new photos to continue.';
+  const waiting = waitingOn(classification);
+  if (waiting !== null) {
+    // Nothing is sent on an out-of-date scan: a check for new photos comes first, started here, and the photos are
+    // checked against it once it is done.
+    if (waiting.outOfDate) await deps.checkForNewPhotos?.();
+    return waiting;
+  }
+  if (classification === null) throw new Error('The trash queue found no library scan, yet nothing to wait for.');
   const { eligibility, identities, photos } = verdictsOf(classification);
   const active = await activeIds(deps);
 
@@ -187,7 +214,8 @@ async function sendQueued(deps: TrashQueueDeps): Promise<string | null> {
     else await deps.review.transition(job.id, 'SENDING', 'FAILED', outcome?.error ?? 'No result for this photo', deps.now());
   }
   await markUndoneCompletions(deps, sending);
-  return deps.trash.waitingReason?.() ?? null;
+  const resting = deps.trash.waitingReason?.() ?? null;
+  return resting === null ? null : { reason: resting, checking: false };
 }
 
 /** Jobs whose decision was undone while they were in flight are restored rather than left in the trash. */

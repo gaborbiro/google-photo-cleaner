@@ -47,6 +47,7 @@ import {
 } from '../../src/app/search/clutterAxes';
 import { STARTING_TRIP_SETTINGS } from '../../src/app/search/trips';
 import { FACE_VOTE_OFF, faceVoteProblem } from '../../src/app/search/clutterFaces';
+import { SHARPNESS_CHECK_OFF } from '../../src/app/search/clutterSharpness';
 import { addAxisCategory, draftOf, draftProblems, exceptionChanges, exceptionProblems, listChanges, listOf, draftTags, draftSections, isShipped, readAxisList, saveAxisList, setAxis, setTag, setVerdict, verdictChoices, verdictsFor } from '../../src/app/search/clutterEdits';
 
 const v = (...xs: number[]) => Float32Array.from(xs);
@@ -876,8 +877,8 @@ describe("the page's saved settings, one set per scoring", () => {
     const { tuning, notes } = readAxisTuning(JSON.stringify(old), list);
     // The evened-out ones start as shipped (plain until 2026-11-26, when the page's were shipped).
     // Trips came later (2026-11-26): off, with the rules to start with. The votes a pool counts (2026-11-27): the 3 it always was.
-    // Directions taken out (2026-11-28): none. What stops a tag (2026-12-01): nothing.
-    expect(tuning).toEqual({ scoring: 'raw', settings: { raw: { ...old, pooling: 0, pooledVotes: 3, pooledRuns: false, poolApart: false, poolKeepers: true, keepersCloseBehind: true, trips: STARTING_TRIP_SETTINGS, tripRules: STARTING_TRIP_RULES.raw, removed: [], faces: FACE_VOTE_OFF, tagStoppers: {} }, evened: STARTING_AXIS_SETTINGS.evened } });
+    // Directions taken out (2026-11-28): none. What stops a tag (2026-12-01): nothing. The sharpness check (2026-12-08): off.
+    expect(tuning).toEqual({ scoring: 'raw', settings: { raw: { ...old, pooling: 0, pooledVotes: 3, pooledRuns: false, poolApart: false, poolKeepers: true, keepersCloseBehind: true, trips: STARTING_TRIP_SETTINGS, tripRules: STARTING_TRIP_RULES.raw, removed: [], faces: FACE_VOTE_OFF, tagStoppers: {}, sharpness: SHARPNESS_CHECK_OFF }, evened: STARTING_AXIS_SETTINGS.evened } });
     expect(notes).toEqual(['The settings were saved before evening out came to subject and setting: they are the raw settings now, and the evened-out ones start afresh.']);
     // Saved with the tags not offering alone, a switch removed 2026-11-30: they offer on their own again, and it says so.
     const off = { scoring: 'raw', settings: { raw: { ...STARTING_AXIS_SETTINGS.raw, checksAlone: false }, evened: STARTING_AXIS_SETTINGS.evened } };

@@ -44,6 +44,7 @@ private fun toJs(result: InventoryClassification): dynamic {
                 "runStatusReason" to c.runStatusReason,
                 "startedAtMs" to c.startedAtMs.toDouble(),
                 "finishedAtMs" to c.finishedAtMs?.toDouble(),
+                "albumsReadAtMs" to c.albumsReadAtMs.toDouble(),
                 "phases" to c.phases.map {
                     obj("name" to it.name, "completed" to it.completed, "pages" to it.pages, "entries" to it.entries, "duplicates" to it.duplicates)
                 }.toTypedArray(),

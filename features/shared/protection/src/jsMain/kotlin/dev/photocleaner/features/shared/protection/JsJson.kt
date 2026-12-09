@@ -37,6 +37,8 @@ object JsJson {
         val v = value(o, name) ?: return null
         return wholeNumber(v as? Number ?: throw IllegalArgumentException("'$name' must be a number"), name)
     }
+    /** For a field that records written before it existed don't have: absent counts as null. */
+    fun longOrAbsent(o: dynamic, name: String): Long? = if (o[name] === undefined) null else longOrNull(o, name)
     fun int(o: dynamic, name: String): Int = toInt(long(o, name), name)
     fun intOrNull(o: dynamic, name: String): Int? = longOrNull(o, name)?.let { toInt(it, name) }
 
@@ -92,6 +94,8 @@ object JsJson {
                 finishedAtMs = longOrNull(run, "finishedAtMs"),
                 status = RunStatus.valueOf(string(run, "status")),
                 statusReason = stringOrNull(run, "statusReason"),
+                // Absent in runs from before quick refreshes, which were all full reads.
+                fullReadStartedAtMs = longOrAbsent(run, "fullReadStartedAtMs"),
             ),
             cursors = array(raw, "cursors").map { c ->
                 PhaseCursor(

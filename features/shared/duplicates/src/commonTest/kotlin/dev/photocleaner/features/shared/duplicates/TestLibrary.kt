@@ -37,9 +37,23 @@ internal data class Spec(
 internal fun unit(angleDeg: Double): FloatArray = (angleDeg * PI / 180).let { floatArrayOf(cos(it).toFloat(), sin(it).toFloat()) }
 
 /** A library scan that found exactly [specs], classified by the shared protection rules, with the photos in [kept] kept by the user. */
-internal fun classification(specs: List<Spec>, complete: Boolean = true, finishedAtMs: Long = NOW, kept: Set<String> = emptySet()): InventoryClassification {
-    val snapshot = InventorySnapshot(
-        run = ScanRun(1, "account-a", finishedAtMs - 60_000, finishedAtMs, if (complete) RunStatus.COMPLETED else RunStatus.PAUSED, null),
+internal fun classification(
+    specs: List<Spec>,
+    complete: Boolean = true,
+    finishedAtMs: Long = NOW,
+    kept: Set<String> = emptySet(),
+    /** A quick refresh: when the full read its album contents were carried over from started. */
+    fullReadStartedAtMs: Long? = null,
+): InventoryClassification {
+    val run = ScanRun(1, "account-a", finishedAtMs - 60_000, finishedAtMs, if (complete) RunStatus.COMPLETED else RunStatus.PAUSED, null, fullReadStartedAtMs)
+    return InventoryClassifier.classify(librarySnapshot(specs, run), NOW, kept = kept)
+}
+
+/** The scan [run] that found exactly [specs]: every phase finished when the run is COMPLETED. */
+internal fun librarySnapshot(specs: List<Spec>, run: ScanRun): InventorySnapshot {
+    val complete = run.status == RunStatus.COMPLETED
+    return InventorySnapshot(
+        run = run,
         cursors = listOf(ScanPhase.LIBRARY, ScanPhase.FAVOURITES, ScanPhase.ARCHIVE, ScanPhase.ALBUM_LIST).map {
             PhaseCursor(it, "", null, 1, 0, 0, completed = complete)
         },
@@ -51,7 +65,6 @@ internal fun classification(specs: List<Spec>, complete: Boolean = true, finishe
         albums = emptyList(),
         albumMembership = emptyMap(),
     )
-    return InventoryClassifier.classify(snapshot, NOW, kept = kept)
 }
 
 internal fun analyses(specs: List<Spec>): Map<String, PhotoAnalysis> = specs.associate {

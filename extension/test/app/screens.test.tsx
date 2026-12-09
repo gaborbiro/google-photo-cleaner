@@ -337,7 +337,16 @@ describe('the pages draw', () => {
   it('popup: the account, its Scan and the buttons', async () => {
     await scannedAndAnalysed(indexedDB);
     const root = await open('popup');
-    await shows(root, 'Photo Cleaner', 'someone@example.com', 'Open in tab');
+    await shows(root, 'Photo Cleaner', 'someone@example.com', 'Open in tab', 'Scan complete');
+    // The ways on come last (pinned to the popup's bottom by app.css), the usage question just above them, below the Scan.
+    const main = root.querySelector('main.popup')!;
+    expect(main.lastElementChild!.className).toBe('launch');
+    expect(main.lastElementChild!.textContent).toContain('Open panel in Google Photos');
+    const order = [...main.children].map((el) => el.className);
+    expect(order.indexOf('card scan-card')).toBeLessThan(order.findIndex((name) => name.includes('usage-card')));
+    // The scan is up to date: Check for new photos stays quiet.
+    const check = [...root.querySelectorAll('button')].find((b) => b.textContent === 'Check for new photos')!;
+    expect(check.className).toBe('');
     // Erasing lives in the review tab; the popup stays short.
     expect(root.textContent).not.toContain('Erase Photo Cleaner');
   });
@@ -1007,6 +1016,22 @@ describe('clicks and keys reach what they should', () => {
     expect(root.querySelector('.status-lines')!.textContent).not.toContain('could not be moved');
   });
 
+  // 2026-12-09: no warning before anything is queued (the owner's wish); the banner above the tabs speaks once photos wait.
+  it('Duplicates on a scan more than a day old: D queues, and the banner says the photos wait for a check for new photos, with Google Photos open (2026-12-08)', async () => {
+    await scannedAndAnalysed(indexedDB);
+    vi.setSystemTime(NOW + 25 * 3_600_000);
+    const root = await open('review', '?account=account-a#duplicates');
+    await vi.waitFor(() => expect(dupTiles(root)).toHaveLength(3), { timeout: 3_000 });
+    expect(root.textContent).not.toContain('The library scan is out of date');
+    expect(root.querySelector('header .queue-problems')?.textContent ?? '').not.toContain('Checking for new photos');
+    press('d');
+    await shows(root, 'Checking for new photos before moving', "Keep Google Photos open until they're in the trash.");
+    expect(root.querySelector('header .queue-problems')!.textContent).toContain('Checking for new photos before moving');
+    // Said once, above the tabs, not again among Duplicates' counts.
+    expect(root.querySelector('.status-lines')!.textContent).not.toContain('Checking for new photos');
+    expect(await new IndexedDbReviewStore(indexedDB).jobs('account-a', ['QUEUED'])).not.toHaveLength(0);
+  });
+
   it('review tab: listens for tabs asked for in the address once, however often it draws', async () => {
     await scannedAndAnalysed(indexedDB);
     const listens = vi.spyOn(window, 'addEventListener');
@@ -1326,7 +1351,7 @@ describe('clicks and keys reach what they should', () => {
     const analysing = reportProgress(startAnalysisJob('account-a', daysAgo, null, NO_ANALYSIS), { ...NO_ANALYSIS, stage: 'analysing', photos: 6, newPhotos: 6, newAnalysed: 2 }, daysAgo);
     await jobs.update(jobId('analysis', 'account-a'), () => endJob(analysing, 'paused', 'Google may have changed something.', daysAgo));
     const popup = await open('popup');
-    await shows(popup, 'Scan paused', 'More than a day old, so nothing can be trashed yet', 'Check for new photos');
+    await shows(popup, 'Scan paused', 'Out of date, so nothing can be trashed yet', 'Check for new photos');
     for (const r of roots.splice(0)) r.unmount();
     vi.resetModules();
 
@@ -1338,6 +1363,35 @@ describe('clicks and keys reach what they should', () => {
     expect((await jobs.get(jobId('library-scan', 'account-a')))!.startedAtMs).toBeGreaterThanOrEqual(NOW); // a new read, not the old one
     expect(await jobs.get(jobId('analysis', 'account-a'))).toMatchObject({ status: 'paused' }); // it follows the new read
     expect(requests('app-wake-engine').length).toBeGreaterThan(0);
+  });
+
+  it('a check whose albums come from a full read over a day old is out of date, though it finished 14 hours ago', async () => {
+    const hour = 3_600_000;
+    const inventory = new IndexedDbInventoryStore(indexedDB);
+    const source = new FakePhotos(Array.from({ length: 6 }, (_, i) => fakeItem(i)));
+    const jobs = new IndexedDbJobStore(indexedDB);
+    /** A full read [fullAgo] hours before now, then a quick refresh [checkAgo] hours before now, saved as the Scan's jobs. */
+    const checked = async (fullAgo: number, checkAgo: number) => {
+      await scan(source, inventory, { nowMs: NOW - fullAgo * hour });
+      const { progress } = await scan(source, inventory, { nowMs: NOW - checkAgo * hour });
+      expect(progress.at(-1)!.albumsReadAtMs).toBe(NOW - fullAgo * hour); // a quick refresh: its albums are the full read's
+      const at = NOW - checkAgo * hour;
+      await jobs.update(jobId('library-scan', 'account-a'), () => endJob(reportProgress(startScanJob('account-a', at), progress.at(-1)!, at), 'completed', null, at));
+      const analysed = reportProgress(startAnalysisJob('account-a', at, null, NO_ANALYSIS), { ...NO_ANALYSIS, stage: 'analysing', photos: 6, analysed: 6, detail: 140 }, at);
+      await jobs.update(jobId('analysis', 'account-a'), () => endJob(analysed, 'completed', null, at));
+    };
+    // Within the day of the full read, a quick refresh is up to date.
+    await checked(20, 2);
+    const fresh = await open('review', '?account=account-a');
+    await shows(fresh, 'Scan (done)', 'Scan complete', '0 unknown');
+    for (const r of roots.splice(0)) r.unmount();
+    vi.resetModules();
+
+    // (The full read 25 hours ago is "before" the last read: the clock moved back, so it reads in full.)
+    await checked(25, 14);
+    const root = await open('review', '?account=account-a');
+    await shows(root, 'Scan (out of date)', 'Scan out of date', 'Out of date: your albums were last read in full more than a day ago', 'it reads every album again',
+      'Checked yesterday', '6 unknown', 'scan out of date');
   });
 
   it('popup and panel: a stopped scan offers Copy diagnostics too', async () => {

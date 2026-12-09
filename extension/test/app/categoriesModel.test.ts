@@ -746,18 +746,23 @@ describe('a clutter page', () => {
     expect(view().page!.trashed!.text).toBe('Moved 2 photos from Parking signs to the trash. You can restore them from the Clutter list for 30 days. 1 photo was left out: it is protected now, gone from the library or already in the trash queue.');
   });
 
-  it('a scan more than a day old: nothing is trashed until a fresh one', async () => {
+  // Changed on 2026-12-08 at the owner's wish: D used to refuse. The trash queue checks for new photos first (trash.ts).
+  it('a scan more than a day old: a batch is asked about and queued all the same, not refused', async () => {
     const { model, view, fake } = await opened();
     fake.scanOutOfDate = true;
     model.libraryChanged();
     await settle();
+    // No warning (changed on 2026-12-09 at the owner's wish): the review tab's banner says so while photos wait.
+    expect(view().blockedText).toBeNull();
     model.openReview('parking');
     model.selectAll();
     model.markSelected();
     model.approve();
-    expect(view().page!.confirm).toBeNull();
-    expect(view().notice!.text).toMatch(/more than a day old/);
-    expect(events).toContainEqual({ name: 'feature_blocked', params: { feature: 'categories', reason: 'stale_scan' } });
+    expect(view().page!.confirm).toMatchObject({ kind: 'trash' });
+    model.enter();
+    await settle();
+    expect(fake.trashCalls).toMatchObject([{ place: 'parking' }]);
+    expect(events).not.toContainEqual({ name: 'feature_blocked', params: { feature: 'categories', reason: 'stale_scan' } });
   });
 
   it('leaving says how the page went, in buckets only', async () => {

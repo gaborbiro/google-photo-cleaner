@@ -90,9 +90,26 @@ Scan button runs both in order.
   trashed with Restore.
   Since then (2026-12-07): Google Photos' own screenshots are in the Screenshots tag; every page
   opens with nothing selected, and Space marks photos for the trash.
-- Check for new photos (2026-12-07): within a week of the last full read it reads again only the
-  albums Google reports changed, and the analysis works from the scan's photo list instead of
-  reading the library a second time.
+- Check for new photos (2026-12-07): within a day of the last full read it reads again only the
+  albums Google reports changed (a quick refresh), and the analysis works from the scan's photo list
+  instead of reading the library a second time.
+  Trashing needs a full read (decided 2026-12-08): nothing is trashed on album contents from a full
+  read that started more than a day ago, however fresh the quick refresh that carried them over. The
+  quick refresh rests on Google updating an album's modified time; tests on the owner's library have
+  held (2026-12-07, and 2026-12-08: a photo added to an album from the phone app was noticed), but
+  the evidence is thin, and safety outweighs the cost. Measured on the owner's library, 82 albums:
+  a full read took 2 min 7 s, a quick refresh 1 min 19 s; album contents were 90 pages, about 50 s.
+  With hundreds of albums a full read could take minutes, which is acceptable before trashing. A
+  quick refresh builds only on a full read less than a day old, the same limit, so an out-of-date
+  library is always followed by a full read (one checked late in the day goes out of date soon
+  after: accepted); the quick refresh stays useful within the day (browsing, the analysis, checking again). Every full
+  read still checks what a quick refresh would have missed (Copy diagnostics, "Quick refresh check").
+  Rejected: going back to full reads after a missed album, reported through usage statistics; only
+  shortening the week.
+  Trashing on an out-of-date scan (the owner's wish, 2026-12-08): Duplicates, Search and Clutter
+  queue the photos instead of refusing, and the background trash queue starts Check for new photos
+  itself; a banner above the tabs says how many photos wait and to keep Google Photos open. Nothing
+  is sent until the fresh scan is done, and only what it still calls trashable.
 
 ## Now: use it
 

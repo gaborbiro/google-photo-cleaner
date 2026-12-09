@@ -4,7 +4,7 @@
 // are saved as two jobs, each resumable; here they become two visible steps with one button.
 
 import { MODEL_DOWNLOAD_BYTES } from '../ai/model';
-import { SCAN_MAX_AGE_MS, type ReportView } from '../scan/report';
+import { ALBUMS_READ_TOO_LONG_AGO, SCAN_MAX_AGE_MS, type ReportView } from '../scan/report';
 import { diagnosticsText } from './diagnostics';
 import { feedbackView, type FeedbackView } from './feedback';
 import { count, n } from './format';
@@ -130,6 +130,9 @@ export function documentTitle(view: ScanView): string {
 /** Where a Scan is shown: the popup, the panel inside Google Photos, or the review tab. */
 export type ScanSurface = 'popup' | 'panel' | 'tab';
 
+/** The finished Scan's action: reads the photo list again and analyses the new photos. */
+const CHECK_FOR_NEW_PHOTOS = 'Check for new photos';
+
 /** The account's Scan: what it is doing, how far it is and the one button the user needs next. */
 export function scanView(scan: ScanJob | null, analysis: AnalysisJob | null, nowMs: number, surface: ScanSurface): ScanView {
   const summary = scanSummary(scan, analysis, nowMs, surface);
@@ -144,13 +147,27 @@ function scanSummary(scan: ScanJob | null, analysis: AnalysisJob | null, nowMs: 
     : analysingView(scan, analysis, nowMs, surface);
   // Resuming the analysis on an old photo list would never let anything be trashed: read it again first.
   return staleMidAnalysis(scan, analysis, nowMs)
-    ? { ...summary, tone: 'caution', action: 'restart', actionLabel: 'Check for new photos', target: 'library-scan', tabStatus: 'out of date' }
+    ? { ...summary, tone: 'caution', action: 'restart', actionLabel: CHECK_FOR_NEW_PHOTOS, target: 'library-scan', tabStatus: 'out of date' }
     : summary;
 }
 
-/** The finished photo list is older than a day: it no longer proves what is protected. */
+/**
+ * When the full read behind the scan's album contents started (quickRefresh.ts). Jobs saved before it was recorded:
+ * the scan's own start.
+ */
+function albumsReadAtMs(scan: ScanJob): number {
+  return scan.progress.albumsReadAtMs ?? scan.startedAtMs;
+}
+
+/** The albums were read in full more than a day ago: the scan no longer proves what is protected. */
+function albumsTooOld(scan: ScanJob, nowMs: number): boolean {
+  // A scan reads its albums no later than it finishes, so this covers the scan's own age too.
+  return nowMs - albumsReadAtMs(scan) > SCAN_MAX_AGE_MS;
+}
+
+/** The finished photo list is out of date, as the shared rules say ([albumsTooOld]). */
 function scanStale(scan: ScanJob, nowMs: number): boolean {
-  return scan.status === 'finished' && nowMs - (scan.finishedAtMs ?? scan.updatedAtMs) > SCAN_MAX_AGE_MS;
+  return scan.status === 'finished' && albumsTooOld(scan, nowMs);
 }
 
 /** The photo list is out of date and the analysis is neither running nor finished: the next step is a fresh read. */
@@ -159,9 +176,10 @@ function staleMidAnalysis(scan: ScanJob | null, analysis: AnalysisJob | null, no
 }
 
 /** Step 1's notice when its photo list is out of date. */
-const STALE_TEXT = 'More than a day old: check for new photos before anything can be trashed.';
+const STALE_TEXT =
+  `Out of date: ${ALBUMS_READ_TOO_LONG_AGO}. Check for new photos before anything can be trashed; it reads every album again, so it takes a little longer.`;
 const STALE_MID_ANALYSIS_TEXT =
-  'More than a day old, so nothing can be trashed yet. Check for new photos reads it again; the analysis then carries on where it was.';
+  `Out of date, so nothing can be trashed yet: ${ALBUMS_READ_TOO_LONG_AGO}. The “Check for new photos” button reads your photos and every album again; the analysis then carries on where it was.`;
 
 /** Stage 1: reading the photo list (the library scan). */
 function readingView(scan: ScanJob, fullSpeed: boolean, nowMs: number): ScanSummary {
@@ -201,8 +219,8 @@ function analysingView(scan: ScanJob, job: AnalysisJob, nowMs: number, surface: 
   const p = job.progress;
   if (job.status === 'finished') {
     const finishedAt = scan.finishedAtMs ?? job.updatedAtMs;
-    // Only what the last scan saw is known; after a day it no longer proves what is protected.
-    const stale = nowMs - finishedAt > SCAN_MAX_AGE_MS;
+    // Only what the last scan saw is known; a day after its albums were read in full it no longer proves what is protected.
+    const stale = scanStale(scan, nowMs);
     return {
       ...NONE,
       protectionKnown: true,
@@ -216,7 +234,7 @@ function analysingView(scan: ScanJob, job: AnalysisJob, nowMs: number, surface: 
       notice: stale ? STALE_TEXT : null,
       // A repeat Scan only re-reads the list of photos (minutes) and analyses the new ones; nothing is analysed twice.
       action: 'restart',
-      actionLabel: 'Check for new photos',
+      actionLabel: CHECK_FOR_NEW_PHOTOS,
       target: 'library-scan',
       tabStatus: stale ? 'out of date' : 'done',
     };
@@ -388,7 +406,10 @@ export interface ScanCardView extends Omit<ScanView, 'steps'> {
   steps: [ScanCardStepView, ScanCardStepView];
   /** The title's button; not shown when a step's warning carries the same action. */
   actionShown: boolean;
-  /** Highlighted, except for Pause. */
+  /**
+   * The card's action is highlighted, on the title or in a step's warning, when the user must act for anything to go
+   * on. Not for Pause, nor ever for Check for new photos: when trashing needs a fresh check, the trash queue starts it.
+   */
   actionPrimary: boolean;
 }
 
@@ -407,7 +428,7 @@ export function scanCardView(scan: ScanJob | null, analysis: AnalysisJob | null,
     ...view,
     steps: [card(view.steps[0]), card(view.steps[1])],
     actionShown: !view.steps.some((step) => step.noticeAction !== null),
-    actionPrimary: view.action !== 'pause',
+    actionPrimary: view.action !== 'pause' && view.actionLabel !== CHECK_FOR_NEW_PHOTOS,
   };
 }
 
@@ -645,7 +666,7 @@ export function launchButton(summary: ReviewSummary | null, scan: ScanJob | null
   const toLast: LaunchButton = { text: 'Open in tab', tab: null };
   if (!summary || summary.groupsToReview === 0 || !scan || scan.finishedAtMs === null || choices === undefined) return toLast;
   if (scan.finishedAtMs > summary.atMs || (analysis?.finishedAtMs ?? 0) > summary.atMs) return toLast;
-  if (nowMs - scan.finishedAtMs > SCAN_MAX_AGE_MS) return toLast;
+  if (albumsTooOld(scan, nowMs)) return toLast;
   if (JSON.stringify(choices) !== JSON.stringify(summary.protection)) return toLast;
   return { text: `Review ${count(summary.groupsToReview, 'group', 'groups')}`, tab: 'duplicates' };
 }

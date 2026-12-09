@@ -51,7 +51,7 @@ export type SearchBlocked = Exclude<Blocked, 'SCAN_STALE'>;
 
 export interface SearchLibrary {
   blocked: SearchBlocked | null;
-  /** The scan is more than a day old: its photos can be searched, but none can be trashed until it is checked again. */
+  /** The scan is out of date (latestScan.ts): its photos can be searched, but none can be trashed until it is checked again. */
   scanOutOfDate: boolean;
   photos: Map<string, LibraryPhoto>;
   /** The account's protection choices: which kinds of photo never appear. */
@@ -189,9 +189,6 @@ const BLOCKED_TEXT: Record<SearchBlocked, string> = {
   NOT_SCANNED: 'The library has not been scanned yet. Start a scan on the Scan tab.',
   SCAN_UNFINISHED: 'The library scan is unfinished, so no photo can be trashed. Finish it on the Scan tab.',
 };
-const SCAN_OUT_OF_DATE_TEXT = 'The library scan is more than a day old. Searching works, but to trash photos, check for new photos on the Scan tab first (about 2–3 minutes).';
-/** Why a sweep refused while the scan is more than a day old (also D's answer before it asks). */
-export const SCAN_OUT_OF_DATE_SWEEP = 'Nothing was moved to the trash: the library scan is more than a day old. Check for new photos on the Scan tab, then try again.';
 
 /**
  * The explanation above the search field. Which photos never appear follows the account's protection
@@ -701,11 +698,7 @@ export class SearchModel {
   /** D: asks to confirm moving the marked photos to the trash. */
   approve(): void {
     if (this.marked.size === 0) return this.sayAndPublish('Mark photos for the trash first: select them and press Space.', 'caution');
-    // Once a new scan may have come in, the question is asked and the sweep checks the scan again.
-    if (this.library?.scanOutOfDate && !this.libraryStale) {
-      emitUsage({ name: 'feature_blocked', params: { feature: 'search', reason: 'stale_scan' } });
-      return this.sayAndPublish(SCAN_OUT_OF_DATE_SWEEP, 'caution');
-    }
+    // On a scan out of date the sweep is queued all the same; the trash queue checks for new photos before sending.
     if (this.confirming === 'trash') return this.sayAndPublish('Press Enter to move them to the trash, or Esc to cancel.', 'caution');
     this.confirming = 'trash';
     emitUsage({ name: 'trash_confirmation', params: { action: 'shown' } });
@@ -912,7 +905,7 @@ export class SearchModel {
       trashButtonText: `Trash marked (${n(this.marked.size)})`,
       markState: this.grid.selected.size === 0 ? null : markStateOf([...this.grid.selected], this.marked),
       hiddenText: this.query && hiddenParts.length > 0 ? hiddenParts.join(' · ') : null,
-      blockedText: this.library?.blocked ? BLOCKED_TEXT[this.library.blocked] : this.library?.scanOutOfDate ? SCAN_OUT_OF_DATE_TEXT : null,
+      blockedText: this.library?.blocked ? BLOCKED_TEXT[this.library.blocked] : null,
       sort: this.sort,
       sortButtons: SORTS.map((s) => ({ ...s, selected: s.id === this.sort })),
       tilePx: this.size.current.tilePx,

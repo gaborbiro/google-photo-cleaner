@@ -12,6 +12,7 @@ import { previewDataUrl } from '../shared/previews';
 import { loadKept, type KeptBy } from '../shared/kept';
 import { IndexedDbChoicesStore } from '../categories/choices';
 import { GoogleTrash, type RunPageOp } from './googleTrash';
+import { asFinished } from './latestScan';
 import type { TrashQueueProblems } from './queueProblems';
 import type { LoadedQueue, ReviewDeps } from './reviewModel';
 import { IndexedDbReviewStore, type TrashJob } from './reviewStore';
@@ -77,15 +78,15 @@ async function loadQueue(stores: DuplicatesStores, account: string, nowMs: numbe
   const detail = settings?.detail ?? PREFERRED_DETAIL;
   // Where the words for "how close to the keeper" change, at the detail the threshold is for.
   const similarityBreaks = SIMILARITY_BREAKS[detail];
-  const queueAt = (atMs: number): ReviewQueue =>
-    reviewQueue(snapshot, atMs, photos, embeddings.map((e) => e.vector), decisions, groupingSettings(detail), choices, kept);
+  const queueAt = (atMs: number, maxAgeMs?: number): ReviewQueue =>
+    reviewQueue(snapshot, atMs, photos, embeddings.map((e) => e.vector), decisions, groupingSettings(detail), choices, kept, maxAgeMs);
   const queue = queueAt(nowMs);
   if (queue.blocked !== 'SCAN_STALE') return { ...queue, blocked: queue.blocked, scanOutOfDate: false, similarityBreaks, kept };
   // An old scan proves nothing now, so every photo would be unknown. It is grouped as it was when it
   // finished, and protected photos stay kept; only approving waits for a fresh scan (the trash queue checks again).
-  const finishedAtMs = snapshot?.run.finishedAtMs ?? null;
-  if (finishedAtMs === null) throw new Error('A finished library scan has no finish time.');
-  const asScanned = queueAt(finishedAtMs);
+  if (snapshot === null) throw new Error('An out-of-date library scan has no snapshot.');
+  const finished = asFinished(snapshot.run);
+  const asScanned = queueAt(finished.atMs, finished.maxAgeMs);
   if (asScanned.blocked === 'SCAN_STALE') throw new Error('A library scan is out of date even when it finished.');
   return { ...asScanned, blocked: asScanned.blocked, scanOutOfDate: true, similarityBreaks, kept };
 }
@@ -142,13 +143,16 @@ function latestClassification(stores: DuplicatesStores): LatestClassification {
   return latest;
 }
 
-export function trashQueueDeps(account: string, stores: DuplicatesStores = sharedStores(), now: () => number = Date.now): TrashQueueDeps {
-  return { account, review: stores.review, trash: stores.trash, classify: () => latestClassification(stores).get(account, now()), now };
+export function trashQueueDeps(account: string, stores: DuplicatesStores = sharedStores(), now: () => number = Date.now, checkForNewPhotos?: () => Promise<void>): TrashQueueDeps {
+  return { account, review: stores.review, trash: stores.trash, classify: () => latestClassification(stores).get(account, now()), now, checkForNewPhotos };
 }
 
-/** One pass of [account]'s trash queue. */
-export function trashQueuePass(account: string, stores: DuplicatesStores = sharedStores(), now: () => number = Date.now): Promise<TrashQueueStatus> {
-  return processTrashQueue(trashQueueDeps(account, stores, now));
+/**
+ * One pass of [account]'s trash queue. [checkForNewPhotos] starts a check when queued photos wait on a scan out of
+ * date (the background page passes it; see [TrashQueueDeps.checkForNewPhotos]).
+ */
+export function trashQueuePass(account: string, stores: DuplicatesStores = sharedStores(), now: () => number = Date.now, checkForNewPhotos?: () => Promise<void>): Promise<TrashQueueStatus> {
+  return processTrashQueue(trashQueueDeps(account, stores, now, checkForNewPhotos));
 }
 
 /** The queue's saved counts and any scan reason it is waiting, without running it. */

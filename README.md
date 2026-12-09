@@ -20,15 +20,15 @@ Compare similar photos side by side, see why a keeper is recommended, and work t
 
 Photo Cleaner sorts your library into kinds of photos that are rarely worth keeping, such as receipts, screenshots and meter readings. Each category shows its surest matches first and its least sure ones last, so you can check them before trashing it in one go.
 
-![The Clutter tab listing categories such as My stuff and Documents and forms, with Meters and warning lights open to show its surest and least sure photos](docs/screenshots/clutter.png)
+![The Clutter tab listing categories such as Products and My stuff, with Memes and forwarded images open to show its surest and least sure photos](docs/screenshots/clutter.png)
 
 ![A category's review page: its photos in a grid, with buttons to trash photos or keep them](docs/screenshots/clutter-category.png)
 
 ### Search in your own words
 
-Search for descriptions such as "landscape photos", then refine the results with **More like selected** and **Less like selected**.
+Search for descriptions such as "receipts", then refine the results with **More like selected** and **Less like selected**.
 
-![Natural-language search for landscape photos, with ranked results and controls for refining the search](docs/screenshots/search.png)
+![Natural-language search for receipts, with ranked results, some marked for the trash, and controls for refining the search](docs/screenshots/search.png)
 
 ## What it does
 

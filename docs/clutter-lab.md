@@ -186,7 +186,12 @@ folder `lab/<id>/` already has a `result.json` is done and is not run again.
   "minCertainty": 0.85, "minSize": 0.01, "maxCut": 0.3, "minFacing": 0, "notAgainst": [] }`, weight 0 off; `notAgainst`, clutter categories whose photos carry faces (`cards`, `screens`): when one is the best subject without the face, the face doesn't vote; a face the face model finds that is sure,
   large, whole and facing the camera enough (`minFacing` 0–1, 1 straight on, 0 a profile; left out, 0) counts as one more description of People, scored from People's typical score in the library (the median of each
   photo's best) up to its strongest (99th percentile) by the face's size up to `fullAt`, a little less when barely sure, cut off
-  or turned away, times `weight`; `search/clutterFaces.ts`)); a field replaces the whole of it.
+  or turned away, times `weight`; `search/clutterFaces.ts`), `sharpness` (2026-12-08: the sharpness check, `{ "forms":
+  ["accidental"], "sharpAbove": 300, "blurBelow": 10 }`, `forms` empty off: after matching, a form named in `forms` that is
+  a photo's best in its tag doesn't count when the scan measured the photo sharper than `sharpAbove` (the variance of the
+  Laplacian on its 512 px preview), and counts on any lead at `blurBelow` or less; trips then hold it back as any form;
+  from `qualityLabels`' run ql01, where no keeper was at 10 or less; `search/clutterSharpness.ts`. The hover cards and
+  `moves.txt` show the AI model's scores without it)); a field replaces the whole of it.
   The floor (`baseline`) is gone (2026-11-28), and a list with a baseline category is refused.
 - `apply` (optional, default false): keep the change on the page afterwards, as Apply does. Otherwise
   it is only measured against what the page has now.
@@ -237,6 +242,13 @@ folder `lab/<id>/` already has a `result.json` is done and is not run again.
   categories that offer it, and each tag's best form with its lead and whether it counts; no keys. To see whether the
   numbers tell accidental shots from intended photos where the AI model alone can't (the cleanup roadmap's "Failed
   shots"). `open` and `zoom` take `<id>-quality`. Nothing is kept or used.
+- `shotMeasures` (optional, `{ "form": "accidental", "window": 0.1 }`; 2026-12-09): every labelled photo that may be
+  trashed (both labellers', keep or clutter, without the user's random ones under `holdout`) where the form leads its tag
+  or is behind its best by less than `window`, its 512 px preview fetched again and measured (`ai/shotMeasures.ts`):
+  `oneWay` (0–1, how much its edges all run one way, as a smear leaves them), `edges` (the share of pixels on an edge) and
+  `spread` (the luma's standard deviation), beside the scan's `sharpness`, `brightness`, `dark` and `bright`.
+  `shot-measures.json` gives each number's answer, kind, whether random, the categories that offer it and the form's
+  `lead` (negative when behind, null with no rival); no keys. `open` and `zoom` take `<id>-shots`. Nothing is kept or used.
 - `answerTimes` (optional, a day `"YYYY-MM-DD"`; 2026-12-04): your answers given in a photo opened large (Results,
   Review labels, a change's photos) since that day's local midnight, oldest first. `answers.json` gives each number's
   time, the seconds since the one before, where it was given, the answer, the kind and the categories that offer it

@@ -88,6 +88,14 @@ export interface LabRequest {
    * (tag-only-NN.png). Kept as draws "<id>-google-missed" and "<id>-tag-only", to open or zoom on one. Nothing is changed.
    */
   googleScreenshots: boolean;
+  /**
+   * [shotMeasures]: every labelled photo that may be trashed (both labellers', keep or clutter) where [form] leads its
+   * tag or is behind its best by less than [window], with its preview measured (ai/shotMeasures.ts: whether the edges
+   * run one way, how much is in it) beside the quality the scan measured (shot-measures.json, by number, no keys;
+   * 2026-12-09, to see what tells the accidental shots the AI model misses). Kept as a draw "<id>-shots", to open or
+   * zoom on one. Null for none; nothing is changed.
+   */
+  shotMeasures: { form: string; window: number } | null;
 }
 
 /** The most labelled photos one [LabRequest.faceLabels] looks for faces in. */
@@ -141,6 +149,10 @@ export function readLabRequest(text: string): { request: LabRequest } | { proble
   if (agentKind !== undefined && agentKind !== null && (typeof agentKind !== 'object' || typeof agentKind.kind !== 'string' || agentKind.kind === '')) {
     return { problem: '"agentKind" must be { "kind": a kind }' };
   }
+  const shots = r.shotMeasures as Record<string, unknown> | null | undefined;
+  if (shots !== undefined && shots !== null && (typeof shots !== 'object' || typeof shots.form !== 'string' || shots.form === '' || typeof shots.window !== 'number' || !(shots.window > 0 && shots.window <= 1))) {
+    return { problem: '"shotMeasures" must be { "form": a form\'s id, "window": how far behind its tag\'s best, above 0 and at most 1 }' };
+  }
   const review = r.review === undefined ? [] : r.review;
   if (review !== 'all' && !(Array.isArray(review) && review.every((x) => typeof x === 'string'))) return { problem: '"review" must be "all" or a list of category ids' };
   if (r.list !== undefined && r.list !== null && (typeof r.list !== 'object' || Array.isArray(r.list))) return { problem: '"list" must be a list like AXIS_LIST: { categories, exceptions }' };
@@ -168,6 +180,7 @@ export function readLabRequest(text: string): { request: LabRequest } | { proble
       agentKind: agentKind ? { kind: agentKind.kind as string } : null,
       qualityLabels: r.qualityLabels === true,
       googleScreenshots: r.googleScreenshots === true,
+      shotMeasures: shots ? { form: shots.form as string, window: shots.window as number } : null,
       answerTimes: answerTimes ? new Date(+answerTimes[1]!, +answerTimes[2]! - 1, +answerTimes[3]!).getTime() : null,
     },
   };

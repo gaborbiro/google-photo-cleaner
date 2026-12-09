@@ -43,6 +43,7 @@ import {
 import { STARTING_TRIP_SETTINGS, tripSettingsProblem, type TripSettings } from './trips';
 import type { Face } from '../ai/faces';
 import { FACE_DESCRIPTION, FACE_VOTE_OFF, facedOf, faceNote, faceVoteProblem, type FaceVote } from './clutterFaces';
+import { SHARPNESS_CHECK_OFF, sharpnessCheckProblem, type SharpnessCheck } from './clutterSharpness';
 
 export type Axis = 'subject' | 'setting' | 'form';
 /** The two sides whose verdicts decide keep or clutter; forms are decided in their tags ([tagOutcome]). */
@@ -378,6 +379,8 @@ export interface AxisSettings {
   faces: FaceVote;
   /** What stops each tag (by its name, e.g. "Screenshots") from offering a photo ([TagStopper]); a tag not named offers on its own. */
   tagStoppers: Record<string, TagStopper>;
+  /** The sharpness check ([SharpnessCheck], clutterSharpness.ts): the scan's sharpness of a photo against the forms named (Accidental shots). */
+  sharpness: SharpnessCheck;
 }
 
 /**
@@ -467,8 +470,8 @@ export const POOLED_MAX = 20;
  * run larger; for them a minimum score of 0 means at least the description's average.
  */
 export const PLAIN_AXIS_SETTINGS: Record<Scoring, AxisSettings> = {
-  raw: { subject: { minScore: 0, margin: 0.02 }, setting: { minScore: 0, margin: 0.02 }, form: { minScore: 0, margin: 0.02 }, margins: {}, categoryWeights: {}, descriptionWeights: {}, pooling: 0, pooledVotes: POOLED, pooledRuns: false, poolApart: false, poolKeepers: true, keepersCloseBehind: true, trips: STARTING_TRIP_SETTINGS, tripRules: {}, removed: [], faces: FACE_VOTE_OFF, tagStoppers: {} },
-  evened: { subject: { minScore: 0, margin: 0.3 }, setting: { minScore: 0, margin: 0.3 }, form: { minScore: 0, margin: 0.3 }, margins: {}, categoryWeights: {}, descriptionWeights: {}, pooling: 0, pooledVotes: POOLED, pooledRuns: false, poolApart: false, poolKeepers: true, keepersCloseBehind: true, trips: STARTING_TRIP_SETTINGS, tripRules: {}, removed: [], faces: FACE_VOTE_OFF, tagStoppers: {} },
+  raw: { subject: { minScore: 0, margin: 0.02 }, setting: { minScore: 0, margin: 0.02 }, form: { minScore: 0, margin: 0.02 }, margins: {}, categoryWeights: {}, descriptionWeights: {}, pooling: 0, pooledVotes: POOLED, pooledRuns: false, poolApart: false, poolKeepers: true, keepersCloseBehind: true, trips: STARTING_TRIP_SETTINGS, tripRules: {}, removed: [], faces: FACE_VOTE_OFF, tagStoppers: {}, sharpness: SHARPNESS_CHECK_OFF },
+  evened: { subject: { minScore: 0, margin: 0.3 }, setting: { minScore: 0, margin: 0.3 }, form: { minScore: 0, margin: 0.3 }, margins: {}, categoryWeights: {}, descriptionWeights: {}, pooling: 0, pooledVotes: POOLED, pooledRuns: false, poolApart: false, poolKeepers: true, keepersCloseBehind: true, trips: STARTING_TRIP_SETTINGS, tripRules: {}, removed: [], faces: FACE_VOTE_OFF, tagStoppers: {}, sharpness: SHARPNESS_CHECK_OFF },
 };
 
 /** What the page starts with: the plain settings, raw ones tuned with the shipped list ([AXIS_LIST]), whose ids and descriptions they name. */
@@ -508,6 +511,12 @@ export const STARTING_AXIS_SETTINGS: Record<Scoring, AxisSettings> = {
     // finds faces as the developer page does (ai/faceModel.ts), so it sorts as the page does.
     faces: { weight: 1.5, fullAt: 0.01, minCertainty: 0.75, minSize: 0.01, maxCut: 0.3, minFacing: 0, notAgainst: ['cards', 'memes', 'documents', 'whiteboards'] },
     tagStoppers: {},
+    // A sharp photo wasn't taken by accident, and almost pure blur was (2026-12-09, labs sh04 and sh05, with the shipped
+    // tags): the AI model alone took sharp photos of floors, repairs, a mug held up and a child lying on the floor into
+    // Accidental shots, in any library where people photograph their floors and things. With the check, Accidental
+    // shots went from 47 to 26 photos, its labels from 8 right and 21 of other kinds to 10 right and 5, no keeper either
+    // way; at 150 it lost a right one for nothing. The photos it keeps out are still offered by their own categories.
+    sharpness: { forms: ['accidental'], sharpAbove: 300, blurBelow: 10 },
   },
   // Not in use (raw is): as left on the developer page (2026-11-26), for whoever tries evened-out scores next.
   evened: { ...PLAIN_AXIS_SETTINGS.evened, margins: { products: 0.1 }, pooling: 0.3, tripRules: STARTING_TRIP_RULES.evened },
@@ -1694,7 +1703,22 @@ export function readAxisTuning(text: string | null, categories: readonly AxisCat
       // Saved before it came (2026-12-01): every tag offers on its own. Saved while tags were called checks
       // (until 2026-12-03): under checkStoppers.
       tagStoppers: readTagStoppers(saved.tagStoppers ?? saved.checkStoppers, scoring),
+      // Saved before it came (2026-12-08): off.
+      sharpness: readSharpness(s.sharpness, scoring),
     };
+  };
+  const readSharpness = (saved: unknown, scoring: Scoring): SharpnessCheck => {
+    if (saved === undefined) return SHARPNESS_CHECK_OFF;
+    const problem = sharpnessCheckProblem(saved);
+    if (problem !== null) throw new Error(`The saved ${scoring} sharpness check can't be used: ${problem}`);
+    const c = saved as SharpnessCheck;
+    // Forms no longer in the list dropped, as weights are.
+    const forms = c.forms.filter((id) => {
+      if (categories.some((k) => k.id === id && k.axis === 'form')) return true;
+      notes.push(`Dropped “${id}” from what the ${scoring} sharpness check is for: not a form in the list.`);
+      return false;
+    });
+    return { forms, sharpAbove: c.sharpAbove, blurBelow: c.blurBelow };
   };
   const readTrips = (saved: Partial<TripSettings> | undefined, start: TripSettings, scoring: Scoring): TripSettings => {
     if (saved === undefined) return start;

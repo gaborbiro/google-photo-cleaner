@@ -2,7 +2,8 @@
 // the desktop's ReviewViewModel behaviour.
 
 import { describe, expect, it, vi } from 'vitest';
-import { NO_QUEUE_PROBLEMS, QUEUE_STOPPED_TEXT, QUEUE_UNREADABLE_TEXT, QueueProblemsModel } from '../../src/app/duplicates/queueProblems';
+import { checkingFirstText, NO_QUEUE_PROBLEMS, QUEUE_STOPPED_TEXT, QUEUE_UNREADABLE_TEXT, QueueProblemsModel } from '../../src/app/duplicates/queueProblems';
+import { CHECKING_FIRST_TEXT } from '../../src/app/duplicates/trash';
 import { ACTION_FAILED, DuplicatesReview, KEPT_NOTE, LAST_COPY_NOTE, type LoadedQueue, type ReviewDeps } from '../../src/app/duplicates/reviewModel';
 import { INCOMPATIBLE_TEXT } from '../../src/app/shared/googleProblems';
 import type { StoredDecision } from '../../src/app/duplicates/reviewStore';
@@ -626,30 +627,20 @@ describe('the Duplicates review', () => {
     expect(view().notice!.text).toBe(view().blockedText);
   });
 
-  it('a scan more than a day old can be reviewed, kept and skipped, but D refuses to approve', async () => {
+  // Changed on 2026-12-08 at the owner's wish: D used to refuse. The trash queue checks for new photos first (trash.ts).
+  // Changed on 2026-12-09 at the owner's wish: no warning here; the review tab's banner says so while photos wait (queueProblems.ts).
+  it('a scan more than a day old can be reviewed, kept, skipped and approved, without a warning', async () => {
     const fakes = new Fakes();
     fakes.scanOutOfDate = true;
     const { review, view } = await opened(fakes);
-    expect(view()).toMatchObject({
-      blockedText: 'The library scan is more than a day old. You can review the groups, but to trash photos, check for new photos on the Scan tab first: it re-reads the list of your photos (about 2–3 minutes) and only looks at new ones.',
-      groupsText: '2 groups (0 decided · 2 to go)',
-    });
+    expect(view()).toMatchObject({ blockedText: null, groupsText: '2 groups (0 decided · 2 to go)' });
     expect(view().group!.selectionText).toBe('1 of 3 photos selected for the trash');
     review.approve();
     await settle();
-    expect(fakes.decisions).toEqual([]);
-    expect(view().notice).toMatchObject({ text: 'Nothing was moved to the trash: the library scan is more than a day old. Check for new photos on the Scan tab, then try again.', tone: 'caution' });
+    expect(fakes.decisions.map((d) => [d.groupId, d.kind])).toEqual([['g1', 'APPROVED']]);
     review.keep();
     await settle();
-    expect(fakes.decisions.map((d) => [d.groupId, d.kind])).toEqual([['g1', 'KEPT']]);
-    // A fresh scan builds the groups again, and approving works.
-    fakes.scanOutOfDate = false;
-    review.show();
-    await settle();
-    expect(view().blockedText).toBeNull();
-    review.approve();
-    await settle();
-    expect(fakes.decisions[0]).toMatchObject({ groupId: 'g2', kind: 'APPROVED' });
+    expect(fakes.decisions.map((d) => [d.groupId, d.kind])).toEqual([['g2', 'KEPT'], ['g1', 'APPROVED']]); // newest first
   });
 
   it('says how many photos are not analysed yet, since their moments can come back with them', async () => {
@@ -682,7 +673,7 @@ describe('the Duplicates review', () => {
     const { review, view } = await opened(fakes);
     expect(view().group!.tiles[1]).toMatchObject({ imageUrl: null, error: 'Preview unavailable: open Google Photos' });
     expect(view().group!.tiles[2]).toMatchObject({ imageUrl: null, error: 'Preview unavailable: Photo Cleaner needs an update' });
-    review.setQueueStatus({ counts: { QUEUED: 1, COMPLETED: 3, RESTORED: 1 }, waitingReason: null });
+    review.setQueueStatus({ counts: { QUEUED: 1, COMPLETED: 3, RESTORED: 1 }, waitingReason: null, checkingFirst: false });
     expect(view().queueText).toBe('Trash queue: 1 queued · 3 in trash · 0 blocked · 0 failed · 0 cancelled · 1 restored');
   });
 
@@ -716,18 +707,19 @@ describe('the Duplicates review', () => {
     const { review, view } = await opened(new Fakes());
     const problems = new QueueProblemsModel();
     const counts = { QUEUED: 2, FAILED: 3, RESTORE_REQUESTED: 1 };
-    review.setQueueStatus({ counts, waitingReason: null });
+    const status = { counts, waitingReason: null, checkingFirst: false };
+    review.setQueueStatus(status);
     problems.set({
       stopped: false, failed: 3, failedReason: 'Google Photos accepted the request, but the photo is not in its trash', restoreFailing: 1, restoreReason: 'network.',
-    });
+    }, status);
     expect(problems.getView().lines).toEqual([
       '3 photos could not be moved to the trash (Google Photos accepted the request, but the photo is not in its trash).',
       '1 photo could not be restored from the trash yet; trying again (network).',
     ]);
 
     // Stopped at an answer from Google it can't use: the shared words, once (not again in Duplicates as why it waits).
-    review.setQueueStatus({ counts, waitingReason: INCOMPATIBLE_TEXT }, true);
-    problems.set({ ...NO_QUEUE_PROBLEMS, stopped: true });
+    review.setQueueStatus({ counts, waitingReason: INCOMPATIBLE_TEXT, checkingFirst: false }, true);
+    problems.set({ ...NO_QUEUE_PROBLEMS, stopped: true }, status);
     expect(problems.getView().lines).toEqual([QUEUE_STOPPED_TEXT]);
     expect(QUEUE_STOPPED_TEXT).toContain(INCOMPATIBLE_TEXT);
     expect(view().queueWaitingText).toBeNull();
@@ -736,10 +728,28 @@ describe('the Duplicates review', () => {
     problems.readFailed();
     expect(problems.getView().lines).toEqual([QUEUE_UNREADABLE_TEXT, QUEUE_STOPPED_TEXT]);
     expect(view().queueText).toContain('3 failed');
-    review.setQueueStatus({ counts: { QUEUED: 1 }, waitingReason: 'Waiting: no library scan.' });
-    problems.set(NO_QUEUE_PROBLEMS);
+    const waiting = { counts: { QUEUED: 1 }, waitingReason: 'Waiting: no library scan.', checkingFirst: false };
+    review.setQueueStatus(waiting);
+    problems.set(NO_QUEUE_PROBLEMS, waiting);
     expect(problems.getView().lines).toEqual([]);
     expect(view().queueWaitingText).toBe('Waiting: no library scan.');
+  });
+
+  it('while the queue checks for new photos first, the banner says how many photos wait and to keep Google Photos open, once', async () => {
+    const { review, view } = await opened(new Fakes());
+    const problems = new QueueProblemsModel();
+    const checking = { counts: { QUEUED: 3, COMPLETED: 1 }, waitingReason: CHECKING_FIRST_TEXT, checkingFirst: true };
+    review.setQueueStatus(checking);
+    problems.set(NO_QUEUE_PROBLEMS, checking);
+    expect(problems.getView().lines).toEqual([checkingFirstText(3)]);
+    expect(checkingFirstText(3)).toBe("Checking for new photos before moving 3 photos to the trash. Keep Google Photos open until they're in the trash.");
+    // Not again inside Duplicates.
+    expect(view().queueWaitingText).toBeNull();
+    // Once the check is done and they are sent, the line goes.
+    const sent = { counts: { COMPLETED: 4 }, waitingReason: null, checkingFirst: false };
+    review.setQueueStatus(sent);
+    problems.set(NO_QUEUE_PROBLEMS, sent);
+    expect(problems.getView().lines).toEqual([]);
   });
 
   it('a failed undo says so and leaves the review usable', async () => {

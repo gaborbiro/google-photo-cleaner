@@ -628,14 +628,12 @@ describe('the Duplicates review', () => {
   });
 
   // Changed on 2026-12-08 at the owner's wish: D used to refuse. The trash queue checks for new photos first (trash.ts).
-  it('a scan more than a day old can be reviewed, kept, skipped and approved; it says the photos wait for a check for new photos', async () => {
+  // Changed on 2026-12-09 at the owner's wish: no warning here; the review tab's banner says so while photos wait (queueProblems.ts).
+  it('a scan more than a day old can be reviewed, kept, skipped and approved, without a warning', async () => {
     const fakes = new Fakes();
     fakes.scanOutOfDate = true;
     const { review, view } = await opened(fakes);
-    expect(view()).toMatchObject({
-      blockedText: "The library scan is out of date: your albums were last read in full more than a day ago. Photos you trash wait in the queue while Photo Cleaner checks for new photos by itself (a few minutes), then go to the trash. Keep Google Photos open until then.",
-      groupsText: '2 groups (0 decided · 2 to go)',
-    });
+    expect(view()).toMatchObject({ blockedText: null, groupsText: '2 groups (0 decided · 2 to go)' });
     expect(view().group!.selectionText).toBe('1 of 3 photos selected for the trash');
     review.approve();
     await settle();
@@ -643,11 +641,6 @@ describe('the Duplicates review', () => {
     review.keep();
     await settle();
     expect(fakes.decisions.map((d) => [d.groupId, d.kind])).toEqual([['g2', 'KEPT'], ['g1', 'APPROVED']]); // newest first
-    // A fresh scan lifts the notice.
-    fakes.scanOutOfDate = false;
-    review.show();
-    await settle();
-    expect(view().blockedText).toBeNull();
   });
 
   it('says how many photos are not analysed yet, since their moments can come back with them', async () => {

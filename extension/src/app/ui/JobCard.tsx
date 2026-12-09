@@ -43,7 +43,7 @@ export function ScanCard({ account, scan, analysis, report, surface }: { account
               {step.notice && (
                 <div className="scan-notice">
                   <p className="warn">{step.notice}</p>
-                  {step.noticeAction && <button className="primary" onClick={() => act(step.noticeAction!.action, step.noticeAction!.target, step.noticeAction!.actionLabel)}>{step.noticeAction.actionLabel}</button>}
+                  {step.noticeAction && <button className={view.actionPrimary ? 'primary' : ''} onClick={() => act(step.noticeAction!.action, step.noticeAction!.target, step.noticeAction!.actionLabel)}>{step.noticeAction.actionLabel}</button>}
                 </div>
               )}
               {step.problemLines.map((line) => <p key={line} className="mono muted support-line">{line}</p>)}

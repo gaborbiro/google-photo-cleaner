@@ -578,12 +578,13 @@ describe('Search & sweep', () => {
   });
 
   // Changed on 2026-12-08 at the owner's wish: D used to refuse. The trash queue checks for new photos first (trash.ts).
-  it('a scan more than a day old is searched and swept; it says the photos wait for a check for new photos', async () => {
+  // Changed on 2026-12-09 at the owner's wish: no warning here; the review tab's banner says so while photos wait (queueProblems.ts).
+  it('a scan more than a day old is searched and swept, without a warning', async () => {
     const fakes = new Fakes();
     fakes.library = { ...fakes.library, scanOutOfDate: true };
     const { model, view } = await searched('boxes', fakes);
     expect(keys(model)).toEqual(['box1', 'box2', 'tub', 'cat']);
-    expect(view().blockedText).toBe("The library scan is out of date: your albums were last read in full more than a day ago. Photos you trash wait in the queue while Photo Cleaner checks for new photos by itself (a few minutes), then go to the trash. Keep Google Photos open until then.");
+    expect(view().blockedText).toBeNull();
     model.tileClicked(0, false);
     model.markSelected();
     model.approve();

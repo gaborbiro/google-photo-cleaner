@@ -11,7 +11,6 @@ import { HARD_TO_SAY, type Place } from '../../src/app/categories/places';
 import { memorySizeMemory } from '../../src/app/shared/photoSize';
 import { SourceError } from '../../src/app/scan/source';
 import { ALL_PROTECTED } from '../../src/app/shared/preferences';
-import { SCAN_OUT_OF_DATE_TEXT } from '../../src/app/scan/report';
 
 const NOW = new Date(2026, 11, 4, 12).getTime();
 const DAY = 86_400_000;
@@ -753,8 +752,8 @@ describe('a clutter page', () => {
     fake.scanOutOfDate = true;
     model.libraryChanged();
     await settle();
-    // Says so above the list, as Duplicates and Search do.
-    expect(view().blockedText).toBe(SCAN_OUT_OF_DATE_TEXT);
+    // No warning (changed on 2026-12-09 at the owner's wish): the review tab's banner says so while photos wait.
+    expect(view().blockedText).toBeNull();
     model.openReview('parking');
     model.selectAll();
     model.markSelected();

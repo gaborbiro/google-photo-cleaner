@@ -365,18 +365,22 @@ describe('the Scan card', () => {
     expect(card.actionShown).toBe(false);
   });
 
-  it('keeps Check for new photos quiet while the scan is complete and up to date, and highlights it once it is needed', () => {
+  // Changed on 2026-12-09 at the owner's wish: never highlighted, also out of date (the trash queue checks by itself).
+  it('keeps Check for new photos quiet, up to date or not, on the title and in a step’s warning', () => {
     const done = endJob(reportProgress(analysing, { ...analysing.progress, analysed: 10 }, 2), 'completed', null, NOW);
     const fresh = endJob(reportProgress(startScanJob('acc1', NOW - 60_000), NO_PROGRESS, NOW - 30_000), 'completed', null, NOW);
     expect(scanCardView(fresh, done, report, NOW, 'popup', '1.2.3'))
       .toMatchObject({ title: 'Scan complete', actionLabel: 'Check for new photos', actionShown: true, actionPrimary: false });
-    // Out of date: the step's warning carries the button, highlighted (JobCard), and the title's goes.
+    // Out of date: the step's warning carries the button (styled by actionPrimary in JobCard), and the title's goes.
     const stale = scanCardView(fresh, done, report, NOW + 2 * 86_400_000, 'popup', '1.2.3');
-    expect(stale).toMatchObject({ title: 'Scan out of date', actionShown: false });
+    expect(stale).toMatchObject({ title: 'Scan out of date', actionShown: false, actionPrimary: false });
     expect(stale.steps[0].noticeAction).toEqual({ action: 'restart', actionLabel: 'Check for new photos', target: 'library-scan' });
-    // Out of date with the analysis paused: the title's own button is the way on, and highlighted.
+    // Out of date with the analysis paused: still quiet.
     expect(scanCardView(scanned, pauseJob(analysing, 2), report, NOW + 2 * 86_400_000, 'popup', '1.2.3'))
-      .toMatchObject({ actionLabel: 'Check for new photos', tabStatus: 'out of date', actionPrimary: true });
+      .toMatchObject({ actionLabel: 'Check for new photos', tabStatus: 'out of date', actionPrimary: false });
+    // A step's warning whose button the user must press (Google Photos closed) is highlighted.
+    const waiting = pauseJob({ ...reading, resumeWhenPhotosOpen: true }, NOW);
+    expect(scanCardView({ ...waiting, resumeWhenPhotosOpen: true }, null, null, NOW, 'tab', '1.2.3')).toMatchObject({ actionLabel: 'Open Google Photos', actionPrimary: true });
   });
 
   it('marks the running step as the current one', () => {

@@ -4,10 +4,11 @@
 // the lab (clutterLab.ts) scores every change against them. Kept in this browser and in the git-ignored
 // lab folder only.
 
-import { axisOutcome, offeringCategories, tagOutcomes } from './clutterAxes';
+import { axisOutcome, offeringCategories, tagOf, tagOutcomes } from './clutterAxes';
 import type { AxisCategory, AxisCounts, AxisMatch, AxisSettings, PairException, ScoredAxis, Verdict } from './clutterAxes';
 import { weightedScores, type CategoryPhoto, type ClutterPhoto, type ScoredCategory } from './clutter';
 import type { Quality } from '../ai/quality';
+import type { ShotMeasures } from '../ai/shotMeasures';
 
 /**
  * keep: wrong to offer. clutter: fine to offer. unsure: counts for nothing. taste: a matter of taste, kept by
@@ -448,6 +449,70 @@ export function qualityLabelRows(matches: AxisMatch[], categories: readonly Axis
     return { number: i + 1, verdict: p.verdict, kind: p.kind, random: p.random, offered: p.offered, forms, sharpness: round(q.sharpness, 1), brightness: round(q.brightness, 1), dark: round(q.clippedDark, 4), bright: round(q.clippedBright, 4) };
   });
   return { keys: chosen.map((p) => p.key), rows };
+}
+
+/** A labelled photo where a form is a close call in its tag ([shotCandidates]). */
+export interface ShotCandidate {
+  key: string;
+  verdict: 'keep' | 'clutter';
+  kind: string | null;
+  random: boolean;
+  offered: string[];
+  /** How far the form leads its tag: positive when it is the best, negative by how far the best is ahead of it. */
+  formLead: number;
+}
+
+/**
+ * Every photo labelled keep or clutter in [labels] that may be trashed, where [form] leads its tag or is behind its best
+ * by less than [window], in an order drawn by [seed] (2026-12-09: the close calls of Accidental shots, to measure).
+ * Behind means the tag's best is of another verdict with [form] its rival; [form] must be a form in [categories].
+ */
+export function shotCandidates(matches: AxisMatch[], categories: readonly AxisCategory[], exceptions: readonly PairException[], photos: Map<string, ClutterPhoto>, labels: Labels, form: string, window: number, seed: string): ShotCandidate[] {
+  const index = categories.findIndex((c) => c.id === form && c.axis === 'form');
+  if (index < 0) throw new Error(`“${form}” isn't a form in the list`);
+  const tag = tagOf(categories[index]!);
+  const byKey = new Map(matches.map((m) => [m.mediaKey, m]));
+  return faceLabelPhotos(matches, categories, exceptions, photos, labels, Infinity, seed).flatMap((p): ShotCandidate[] => {
+    const pick = byKey.get(p.key)!.tags.find((t) => t.tag === tag);
+    if (!pick) throw new Error(`A labelled photo has no ${tag} tag`);
+    const formLead = pick.best === index ? pick.lead : pick.rival === index ? -pick.lead : null;
+    if (formLead === null || !(formLead > -window)) return [];
+    return [{ key: p.key, verdict: p.verdict, kind: p.kind, random: p.random, offered: p.offered, formLead }];
+  });
+}
+
+/** A close call beside its measures, as shot-measures.json lists it ([shotMeasureRows]). */
+export interface ShotMeasureRow {
+  number: number;
+  verdict: 'keep' | 'clutter';
+  kind: string | null;
+  random: boolean;
+  offered: string[];
+  /** [ShotCandidate.formLead], Infinity as null (the form with no rival). */
+  lead: number | null;
+  sharpness: number;
+  brightness: number;
+  dark: number;
+  bright: number;
+  /** ai/shotMeasures.ts: whether the edges run one way, the share of pixels on an edge, the luma's spread. */
+  oneWay: number;
+  edges: number;
+  spread: number;
+}
+
+/** [candidates] numbered in their order beside the scan's [quality] and the [measures] taken of their previews; each must have both. */
+export function shotMeasureRows(candidates: readonly ShotCandidate[], quality: ReadonlyMap<string, Quality>, measures: ReadonlyMap<string, ShotMeasures>): ShotMeasureRow[] {
+  const round = (x: number, places: number) => +x.toFixed(places);
+  return candidates.map((c, i) => {
+    const q = quality.get(c.key);
+    const m = measures.get(c.key);
+    if (q === undefined || m === undefined) throw new Error('A close call has no quality or no measures');
+    return {
+      number: i + 1, verdict: c.verdict, kind: c.kind, random: c.random, offered: c.offered, lead: Number.isFinite(c.formLead) ? round(c.formLead, 4) : null,
+      sharpness: round(q.sharpness, 1), brightness: round(q.brightness, 1), dark: round(q.clippedDark, 4), bright: round(q.clippedBright, 4),
+      oneWay: round(m.oneWay, 3), edges: round(m.edges, 4), spread: round(m.spread, 1),
+    };
+  });
 }
 
 /** The suggestions [matches] make, scored against [labels]: per category, what it offers rightly, harmlessly and wrongly, and what it misses. */

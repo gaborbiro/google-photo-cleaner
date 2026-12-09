@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { apart, countAxes, kindOf, matchAxes, PLAIN_AXIS_SETTINGS, type AxisCategory, type ScoredAxis } from '../../src/app/search/clutterAxes';
-import { copiedLine, earlierAnswer, edgeLines, edgeScores, kindChoices, kindGuesses, moveInGrid, oneOfEachMoment, withDuplicates, labelExamples, faceLabelPhotos, qualityLabelRows, labelLine, labelMetrics, labelParts, labelSample, OTHER_KIND, offeredIn, randomSample, readLabels, blindSample, blindDrawOf, BLIND_DRAWS_KEPT, relabelBlind, rememberBlindDraw, sameBlindDraw, agentSample, agentLine, bothLabels, isRandomDraw, withoutRandom, saveLabels, scoreLabels, scoresChange, scoresLine, scoresReport, type LabelScores, type Labels } from '../../src/app/search/clutterLabels';
+import { copiedLine, earlierAnswer, edgeLines, edgeScores, kindChoices, kindGuesses, moveInGrid, oneOfEachMoment, withDuplicates, labelExamples, faceLabelPhotos, qualityLabelRows, shotCandidates, shotMeasureRows, labelLine, labelMetrics, labelParts, labelSample, OTHER_KIND, offeredIn, randomSample, readLabels, blindSample, blindDrawOf, BLIND_DRAWS_KEPT, relabelBlind, rememberBlindDraw, sameBlindDraw, agentSample, agentLine, bothLabels, isRandomDraw, withoutRandom, saveLabels, scoreLabels, scoresChange, scoresLine, scoresReport, type LabelScores, type Labels } from '../../src/app/search/clutterLabels';
 
 const v = (...xs: number[]) => Float32Array.from(xs);
 const cat = (id: string, axis: 'subject' | 'setting' | 'form', verdict: 'clutter' | 'keep' | 'neutral', descriptions: string[]): AxisCategory => ({ id, label: id[0]!.toUpperCase() + id.slice(1), kind: kindOf(verdict), axis, verdict, descriptions });
@@ -116,6 +116,30 @@ describe('labels: the user’s verdict on photos, to score the suggestions again
     // The same seed, the same draw; a size takes that many.
     expect(faceLabelPhotos(matches, list, [], some, labels, 10, 'f1')).toEqual(drawn);
     expect(faceLabelPhotos(matches, list, [], some, labels, 2, 'f1')).toHaveLength(2);
+  });
+
+  it('picks the labelled close calls of a form, leading or just behind, and lists them beside their measures (2026-12-09)', () => {
+    const labels: Labels = {
+      shot: { verdict: 'keep', kind: null }, // Screenshots leads by 0.3
+      tag: { verdict: 'clutter', kind: 'products', random: true }, // Photos leads Screenshots by 0.3
+      till: { verdict: 'clutter', kind: 'receipts' }, // the same
+      vague: { verdict: 'unsure', kind: null }, // counts for nothing: left out
+    };
+    const near = shotCandidates(matches, list, [], photos, labels, 'screenshots', 0.2, 's1');
+    expect(near.map((c) => c.key)).toEqual(['shot']);
+    expect(near[0]).toMatchObject({ verdict: 'keep', offered: ['screenshots'] });
+    expect(near[0]!.formLead).toBeCloseTo(0.3, 6);
+    const wider = shotCandidates(matches, list, [], photos, labels, 'screenshots', 0.35, 's1');
+    expect(new Set(wider.map((c) => c.key))).toEqual(new Set(['shot', 'tag', 'till']));
+    expect(wider.find((c) => c.key === 'tag')!.formLead).toBeCloseTo(-0.3, 6);
+    expect(() => shotCandidates(matches, list, [], photos, labels, 'products', 0.2, 's1')).toThrow('isn\'t a form in the list');
+    const quality = new Map(wider.map((c) => [c.key, { sharpness: 4.04, brightness: 12.36, clippedDark: 0.5, clippedBright: 0, width: 512, height: 384 }]));
+    const measures = new Map(wider.map((c) => [c.key, { oneWay: 0.91234, edges: 0.012345, spread: 33.33 }]));
+    const rows = shotMeasureRows(wider, quality, measures);
+    expect(rows.map((r) => r.number)).toEqual([1, 2, 3]);
+    expect(rows[wider.findIndex((c) => c.key === 'tag')]).toEqual({ number: wider.findIndex((c) => c.key === 'tag') + 1, verdict: 'clutter', kind: 'products', random: true, offered: ['products'], lead: -0.3, sharpness: 4, brightness: 12.4, dark: 0.5, bright: 0, oneWay: 0.912, edges: 0.0123, spread: 33.3 });
+    // A close call that wasn't measured is a mistake, not left out.
+    expect(() => shotMeasureRows(wider, quality, new Map())).toThrow('no quality or no measures');
   });
 
   it('lists every labelled photo beside the quality the scan measured, with what each tag’s best form leads by (2026-12-04)', () => {

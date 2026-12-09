@@ -7,6 +7,7 @@
 // nothing becomes clutter on a trip that isn't without one.
 
 import { tagOutcomes, matchAxes, type AxisCategory, type AxisMatch, type AxisPick, type AxisSettings, type Overlap, type ScoredAxis, type SideAxis, type TripRule } from './clutterAxes';
+import { withSharpness, type Measured } from './clutterSharpness';
 import { findTrips, suggestsAway, suggestsTravel, type TripPhoto, type TripReason, type Trips } from './trips';
 
 /** When a photo was taken: what trips read of it besides its match. */
@@ -63,10 +64,14 @@ export function withTrips(matches: readonly AxisMatch[], categories: readonly Ax
   );
 }
 
-/** The library's rows matched with [settings], trips found and applied. With trips off, the plain matches and no trips. */
-export function matchLibrary(rows: ReadonlyMap<string, Float32Array>, scored: ScoredAxis[], overlap: Overlap, settings: AxisSettings, photos: ReadonlyMap<string, Dated>, facedOf: (mediaKey: string) => boolean | null = () => null): { matches: AxisMatch[]; trips: Trips } {
-  const plain = [...rows].map(([key, row]) => matchAxes(key, row, scored, overlap, settings, facedOf(key)));
+/**
+ * The library's rows matched with [settings], the sharpness check applied ([withSharpness]), trips found and applied.
+ * With both off, the plain matches and no trips. With the sharpness check on, every photo needs its quality.
+ */
+export function matchLibrary(rows: ReadonlyMap<string, Float32Array>, scored: ScoredAxis[], overlap: Overlap, settings: AxisSettings, photos: ReadonlyMap<string, Dated & Measured>, facedOf: (mediaKey: string) => boolean | null = () => null): { matches: AxisMatch[]; trips: Trips } {
   const categories = scored.map((s) => s.category);
+  // Sharpness first: trips then hold back what it lets count, as they do any form.
+  const plain = withSharpness([...rows].map(([key, row]) => matchAxes(key, row, scored, overlap, settings, facedOf(key))), categories, settings, photos);
   const trips = findTrips(settings.trips.on ? tripPhotosOf(plain, categories, photos) : [], settings.trips);
   return { matches: withTrips(plain, categories, settings, trips.byPhoto), trips };
 }

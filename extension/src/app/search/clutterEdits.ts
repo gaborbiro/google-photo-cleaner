@@ -6,6 +6,7 @@
 import { withWeight, type Scoring } from './clutter';
 import { AXIS_LIST, tagOf, tagTitle, DEFAULT_TAG, kindOf, removedWithWords, STARTING_AXIS_TUNING, type Axis, type AxisCategory, type AxisList, type AxisSettings, type AxisTuning, type PairException, type Verdict } from './clutterAxes';
 import { faceVoteLine } from './clutterFaces';
+import { sharpnessCheckLine } from './clutterSharpness';
 
 /** A description being edited: its words, and what they were in the list the draft started from (null when added here). */
 export interface DraftDescription {
@@ -381,6 +382,7 @@ export function tuningEdits(before: AxisTuning, after: AxisTuning, labelOf: (id:
     // With their words: a direction reworded at the same strength is a change too.
     line('taken out of every fingerprint', removedWithWords(was.removed), removedWithWords(now.removed), '');
     line('face vote', faceVoteLine(was.faces), faceVoteLine(now.faces), '');
+    line('sharpness check', sharpnessCheckLine(was.sharpness, labelOf), sharpnessCheckLine(now.sharpness, labelOf), '');
     const stops = (x: AxisSettings['tagStoppers'][string] | undefined) => (x === undefined ? null : [...x.keepers.map(labelOf), ...(x.face ? ['a face'] : [])].join(', ') || 'nothing');
     for (const tag of [...new Set([...Object.keys(was.tagStoppers), ...Object.keys(now.tagStoppers)])].sort()) {
       line(`what stops ${tag}`, stops(was.tagStoppers[tag]), stops(now.tagStoppers[tag]), 'nothing');

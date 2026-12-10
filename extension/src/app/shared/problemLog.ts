@@ -70,14 +70,87 @@ export interface RunEntry {
   stats: RunStats;
 }
 
-type Entry = ProblemEntry | RunEntry;
-const isRun = (e: Entry): e is RunEntry => e.type === 'run';
+/** At most this many freezes are kept, the newest. */
+export const MAX_FREEZES = 30;
+/** At most this many preview summaries are kept, the newest. */
+export const MAX_PREVIEW_SUMMARIES = 20;
+
+/** One of Photo Cleaner's scripts that ran during a freeze, as the browser's Long Animation Frames say (shared/pageWatch.ts). */
+export interface FrameScript {
+  /** The script's file within the extension ("review.js"), never an address. */
+  file: string;
+  /** The function's name, scrubbed; "" when the browser gave none. */
+  fn: string;
+  /** Where in the file, in characters; null when unknown. */
+  at: number | null;
+  /** What started it ("TimerHandler:setTimeout", "Window.requestAnimationFrame"), scrubbed. */
+  invoker: string;
+  durationMs: number;
+  /** Of it, the time spent on layout the script forced. */
+  layoutMs: number;
+}
+
+/** A page that froze for a second or more (shared/pageWatch.ts, background/freezeWatch.ts). */
+export interface FreezeEntry {
+  id?: number;
+  type: 'freeze';
+  /** When it ended (or the page went away). */
+  atMs: number;
+  version: string;
+  /** The page: popup, panel, the review tab's tab, or engine (the background page). */
+  surface: string;
+  /** The page itself, once it ran again; or the service worker, which stopped hearing from it. */
+  seenBy: 'page' | 'service worker';
+  durationMs: number;
+  /** recovered; closed frozen (Exit page, or closed); still frozen when the service worker stopped waiting. */
+  ending: 'recovered' | 'closed frozen' | 'still frozen';
+  /** What measured it: the browser's long animation frames or long tasks (the page), or the heartbeat (the service worker). */
+  measuredBy: 'long animation frames' | 'long tasks' | 'heartbeat';
+  /** How many long frames (or tasks) of a second or more it was made of; 0 for the heartbeat. */
+  frames: number;
+  /** The scripts that ran longest during it, the longest first; empty when none of the page's ran, or unknown. */
+  scripts: FrameScript[];
+  /** The largest library read so far, in photos; null before any. */
+  libraryPhotos: number | null;
+}
+
+/** How fast a batch of previews came in one tab of the review tab (shared/previewTiming.ts). */
+export interface PreviewEntry {
+  id?: number;
+  type: 'previews';
+  atMs: number;
+  version: string;
+  /** duplicates, clutter or search. */
+  surface: string;
+  count: number;
+  failed: number;
+  /** The median, the 90th percentile and the slowest. */
+  typicalMs: number;
+  slowMs: number;
+  slowestMs: number;
+  /** The most being fetched at once in the review tab during the batch. */
+  mostAtOnce: number;
+}
+
+type Entry = ProblemEntry | RunEntry | FreezeEntry | PreviewEntry;
+type Kind = 'problem' | 'run' | 'freeze' | 'previews';
+/** Entries saved before run summaries existed have no type: they are problems. */
+const kindOf = (e: Entry): Kind => e.type ?? 'problem';
+const isRun = (e: Entry): e is RunEntry => kindOf(e) === 'run';
+const isProblem = (e: Entry): e is ProblemEntry => kindOf(e) === 'problem';
+const MAX_KEPT: Record<Kind, number> = { problem: MAX_PROBLEMS, run: MAX_RUNS, freeze: MAX_FREEZES, previews: MAX_PREVIEW_SUMMARIES };
 
 export interface ProblemSink {
   add(entry: ProblemEntry): Promise<void>;
 }
 
-export class IndexedDbProblemLog implements ProblemSink {
+/** Where a page's freezes and preview timings are kept (see [keepPerformance]). */
+export interface PerformanceSink {
+  addFreeze(entry: FreezeEntry): Promise<void>;
+  addPreviews(entry: PreviewEntry): Promise<void>;
+}
+
+export class IndexedDbProblemLog implements ProblemSink, PerformanceSink {
   private db: Promise<IDBDatabase> | null = null;
   private changes: BroadcastChannel | null = null;
 
@@ -104,19 +177,31 @@ export class IndexedDbProblemLog implements ProblemSink {
     });
   }
 
+  /** Saves a freeze; drops what is too old or beyond the newest [MAX_FREEZES]. */
+  async addFreeze(entry: FreezeEntry): Promise<void> {
+    await this.write(entry.atMs, (entries) => entries.add({ ...entry, type: 'freeze' }));
+  }
+
+  /** Saves a batch's preview timings; drops what is too old or beyond the newest [MAX_PREVIEW_SUMMARIES]. */
+  async addPreviews(entry: PreviewEntry): Promise<void> {
+    // Not announced: the review tab would read its jobs again every batch, while previews load. Copy diagnostics has them on its next read.
+    await this.write(entry.atMs, (entries) => entries.add({ ...entry, type: 'previews' }), false);
+  }
+
   /** One change in one transaction, then the trimming: per kind, the newest kept, none older than 30 days. */
-  private async write(nowMs: number, change: (entries: IDBObjectStore) => unknown): Promise<void> {
+  private async write(nowMs: number, change: (entries: IDBObjectStore) => unknown, announce = true): Promise<void> {
     const db = await this.database();
     const tx = db.transaction(STORES.problems, 'readwrite');
     const entries = tx.objectStore(STORES.problems);
     await change(entries);
     const all = await request(entries.getAll() as IDBRequest<Entry[]>);
-    const trim = (kept: Entry[], max: number) => kept.sort((a, b) => b.id! - a.id!).forEach((e, i) => {
-      if (i >= max || e.atMs < nowMs - PROBLEM_MAX_AGE_MS) entries.delete(e.id!);
-    });
-    trim(all.filter((e) => !isRun(e)), MAX_PROBLEMS);
-    trim(all.filter(isRun), MAX_RUNS);
+    for (const [kind, max] of Object.entries(MAX_KEPT)) {
+      all.filter((e) => kindOf(e) === kind).sort((a, b) => b.id! - a.id!).forEach((e, i) => {
+        if (i >= max || e.atMs < nowMs - PROBLEM_MAX_AGE_MS) entries.delete(e.id!);
+      });
+    }
     await committed(tx);
+    if (!announce) return;
     this.changes ??= new BroadcastChannel(CHANGES_CHANNEL);
     this.changes.postMessage({ kind: 'problems-changed' });
   }
@@ -129,7 +214,17 @@ export class IndexedDbProblemLog implements ProblemSink {
 
   /** The problems kept, newest first, without what has grown too old by [nowMs]. */
   async recent(nowMs: number): Promise<ProblemEntry[]> {
-    return (await this.all(nowMs)).filter((e): e is ProblemEntry => !isRun(e));
+    return (await this.all(nowMs)).filter(isProblem);
+  }
+
+  /** The freezes kept, newest first. */
+  async recentFreezes(nowMs: number): Promise<FreezeEntry[]> {
+    return (await this.all(nowMs)).filter((e): e is FreezeEntry => kindOf(e) === 'freeze');
+  }
+
+  /** The preview summaries kept, newest first. */
+  async recentPreviews(nowMs: number): Promise<PreviewEntry[]> {
+    return (await this.all(nowMs)).filter((e): e is PreviewEntry => kindOf(e) === 'previews');
   }
 
   /** The run summaries kept, the latest-started first. */
@@ -141,7 +236,32 @@ export class IndexedDbProblemLog implements ProblemSink {
 // --- recording, from anywhere in a page ---
 
 let sink: { log: ProblemSink; version: string } | null = null;
+let performanceSink: { log: PerformanceSink; version: string } | null = null;
 const saving = new Set<Promise<void>>();
+
+/** This page keeps its freezes and preview timings in [log] (see [keepProblemsHere]). */
+export function keepPerformance(log: PerformanceSink, version: string): void {
+  performanceSink = { log, version };
+}
+
+function saveInBackground(save: Promise<void>, what: string): void {
+  const saved = save
+    .catch((error: unknown) => console.warn(`Photo Cleaner: ${what} could not be saved for diagnostics`, error))
+    .finally(() => saving.delete(saved));
+  saving.add(saved);
+}
+
+/** Saves a freeze in the background, without the version, which is this page's. */
+export function recordFreeze(freeze: Omit<FreezeEntry, 'type' | 'version'>): void {
+  if (performanceSink === null) return;
+  saveInBackground(performanceSink.log.addFreeze({ ...freeze, type: 'freeze', version: performanceSink.version }), 'a freeze');
+}
+
+/** Saves a batch's preview timings in the background. */
+export function recordPreviews(previews: Omit<PreviewEntry, 'type' | 'version'>): void {
+  if (performanceSink === null) return;
+  saveInBackground(performanceSink.log.addPreviews({ ...previews, type: 'previews', version: performanceSink.version }), 'preview timings');
+}
 
 /**
  * Every page of the extension that can meet a problem keeps them in [log], once, as it starts;
@@ -156,16 +276,15 @@ export function keepProblems(log: ProblemSink, version: string): void {
  * no extension API, so it works in the background page (an offscreen document) too.
  */
 export function keepProblemsHere(): void {
-  keepProblems(new IndexedDbProblemLog(), BUILT_VERSION);
+  const log = new IndexedDbProblemLog();
+  keepProblems(log, BUILT_VERSION);
+  keepPerformance(log, BUILT_VERSION);
 }
 
 /** Saves [problem] in the background; [problemsSaved] waits for it. */
 export function recordProblem(problem: Problem, nowMs = Date.now()): void {
   if (sink === null) return;
-  const saved = sink.log.add({ ...problem, atMs: nowMs, version: sink.version })
-    .catch((error: unknown) => console.warn('Photo Cleaner: a problem could not be saved for diagnostics', error))
-    .finally(() => saving.delete(saved));
-  saving.add(saved);
+  saveInBackground(sink.log.add({ ...problem, atMs: nowMs, version: sink.version }), 'a problem');
 }
 
 /** Resolves once every problem recorded so far is saved (or failed to be): before the background page asks to be closed. */

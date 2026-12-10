@@ -13,7 +13,7 @@ import { isShowEmbeddingStats, WORK_TABS, type ReviewTab } from '../shared/messa
 import { browserTabMemory, ReviewTabs } from '../shared/reviewTabs';
 import { tabSurface } from '../shared/usageClient';
 import { LOCAL_BUILD, WORKTREE } from '../shared/version';
-import { extensionVersion, openPhotos, useAccount, useAllJobs, useAnalysisJob, useAutoAnalysisLimit, useProtectionChoices, useReport, useScanJob, useSpinningTabIcon, useStartOverWhenErased } from '../ui/hooks';
+import { extensionVersion, openPhotos, usePageWatch, usePreviewTimingReports, useAccount, useAllJobs, useAnalysisJob, useAutoAnalysisLimit, useProtectionChoices, useReport, useScanJob, useSpinningTabIcon, useStartOverWhenErased } from '../ui/hooks';
 import { ProtectionLine, ScanCard, StorageProblem } from '../ui/JobCard';
 import { QueueProblemsModel } from '../duplicates/queueProblems';
 import { DuplicatesReview } from '../duplicates/reviewModel';
@@ -70,6 +70,8 @@ function Review() {
   const { tab, opened } = useSyncExternalStore(tabModel.subscribe, tabModel.getView);
   const open = (next: Tab) => tabModel.open(next);
   useUsageSurface(tabSurface(tab), 'review');
+  usePageWatch(tabSurface(tab));
+  usePreviewTimingReports();
   // Each tab scrolls in a frame of its own, kept as left; the page scrolls only to hide the header (scrollFrames.tsx).
   const header = useRef<HTMLElement>(null);
   useOneScroll(header);

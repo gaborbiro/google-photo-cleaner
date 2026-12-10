@@ -8,7 +8,7 @@ import { IndexedDbUsageStore } from '../shared/usageStore';
 import type { UsageState } from '../shared/usageStore';
 import { UsageLaunches } from '../shared/usageLaunches';
 import { IndexedDbReviewStore } from '../duplicates/reviewStore';
-import { setupStateOf, USAGE_CONFIG } from '../shared/usage';
+import { freezeBucket, librarySizeBucket, setupStateOf, USAGE_CONFIG } from '../shared/usage';
 import { bindUsageEmitter, emitUsage } from '../shared/usageClient';
 import { reportedFailureReason } from '../shared/failureReason';
 import { checkForNewPhotosOnOpen, pauseRunningJobs, resumeWaitingForPhotos } from '../shared/actions';
@@ -18,7 +18,9 @@ import { plainMessage } from '../shared/errors';
 import { ACCOUNT_CHECK, INCOMPATIBLE_TEXT, isIncompatible, logGoogleProblem, tabProblem } from '../shared/googleProblems';
 import { SIGNED_OUT_OR_CHANGED_TEXT, TAB_NOT_RESPONDING } from '../scan/source';
 import { ENGINE_FAILED_TEXT } from '../shared/job';
-import { keepProblemsHere, problemsSaved, recordUnexpectedReport } from '../shared/problemLog';
+import { keepProblemsHere, problemsSaved, recordFreeze, recordUnexpectedReport } from '../shared/problemLog';
+import { HEARTBEAT_PORT, libraryPhotosFrom } from '../shared/pageWatch';
+import { checkedBeat, FreezeWatch, TICK_MS, type HeartbeatFreeze } from './freezeWatch';
 import { IndexedDbJobStore } from '../shared/store';
 import { isAppRequest, isMalformedAppRequest, markScanning, panelOptions, reviewUrl, SHOW_EMBEDDING_STATS, type AccountAnswer, type AppRequest, type ReviewTab } from '../shared/messages';
 
@@ -601,6 +603,52 @@ async function handle(request: AppRequest, sender: chrome.runtime.MessageSender)
       return true;
   }
 }
+
+// --- pages that freeze (freezeWatch.ts) ---
+
+/** While a page is frozen, an extension call this often keeps Chrome from stopping the service worker (after 30 s idle). */
+const KEEP_ALIVE_EVERY_MS = 20_000;
+const freezes = new FreezeWatch(() => Date.now(), (freeze) => void heartbeatFreezeEnded(freeze));
+let freezeTicks: ReturnType<typeof setInterval> | null = null;
+let lastKeptAliveMs = 0;
+let nextPage = 0;
+
+async function heartbeatFreezeEnded(freeze: HeartbeatFreeze): Promise<void> {
+  const libraryPhotos = await libraryPhotosFrom(store)().catch((error: unknown) => {
+    console.warn('Photo Cleaner: could not read the library size for a freeze', error);
+    return null;
+  });
+  emitUsage({ name: 'page_froze', params: { surface: freeze.surface, duration_bucket: freezeBucket(freeze.durationMs, freeze.ending === 'closed frozen'), library_size: librarySizeBucket(libraryPhotos), seen_by: 'service_worker', script: 'unknown' } });
+  recordFreeze({ atMs: Date.now(), surface: freeze.surface, seenBy: 'service worker', durationMs: freeze.durationMs, ending: freeze.ending, measuredBy: 'heartbeat', frames: 0, scripts: [], libraryPhotos });
+}
+
+function freezeTick(): void {
+  freezes.tick();
+  if (freezes.anyFrozen && Date.now() - lastKeptAliveMs >= KEEP_ALIVE_EVERY_MS) {
+    lastKeptAliveMs = Date.now();
+    chrome.runtime.getPlatformInfo().catch((error: unknown) => console.warn('Photo Cleaner: could not keep the service worker running while a page is frozen', error));
+  }
+  if (!freezes.watching && freezeTicks !== null) {
+    clearInterval(freezeTicks);
+    freezeTicks = null;
+  }
+}
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== HEARTBEAT_PORT) return;
+  if (port.sender?.id !== chrome.runtime.id || !port.sender || !sentFrom(port.sender, ['popup.html', 'panel.html', 'review.html'])) {
+    port.disconnect();
+    return;
+  }
+  const page = nextPage++;
+  port.onMessage.addListener((message: unknown) => {
+    const beat = checkedBeat(message);
+    if (beat === null) return;
+    freezes.beat(page, beat);
+    freezeTicks ??= setInterval(freezeTick, TICK_MS);
+  });
+  port.onDisconnect.addListener(() => freezes.disconnected(page));
+});
 
 chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id) return false;

@@ -427,7 +427,7 @@ describe('the Scan card', () => {
   });
 
   it('Copy diagnostics copies once the problem log and the usage answer have loaded', () => {
-    const input = { log: { problems: [], runs: [] }, usageAnswer: null, usageConfig: null, version: '1.2.3', nowMs: NOW, scan: scanned, analysis: analysing, report: null };
+    const input = { log: { problems: [], runs: [], freezes: [], previews: [] }, usageAnswer: null, usageConfig: null, version: '1.2.3', nowMs: NOW, scan: scanned, analysis: analysing, report: null };
     expect(diagnosticsCopyText({ ...input, log: undefined })).toBeNull();
     expect(diagnosticsCopyText({ ...input, usageAnswer: undefined })).toBeNull();
     expect(diagnosticsCopyText(input)).toContain('1.2.3');

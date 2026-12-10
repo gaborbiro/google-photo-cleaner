@@ -38,6 +38,8 @@ let runtimeSend: ReturnType<typeof vi.fn>;
 let contextCreate: ReturnType<typeof vi.fn>;
 let installed: () => void;
 let startup: () => void;
+let connected: (port: chrome.runtime.Port) => void;
+let platformInfo: ReturnType<typeof vi.fn>;
 /** Chrome's side panel, with the options set for each tab so far. */
 let sidePanel: { options: Map<number, chrome.sidePanel.PanelOptions>; getOptions: ReturnType<typeof vi.fn>; setOptions: ReturnType<typeof vi.fn> };
 /** The background page (offscreen document): open until closed. */
@@ -62,6 +64,7 @@ beforeEach(async () => {
   focusWindow = vi.fn().mockResolvedValue(undefined);
   runtimeSend = vi.fn().mockResolvedValue(undefined);
   contextCreate = vi.fn();
+  platformInfo = vi.fn().mockResolvedValue({ os: 'win' });
   offscreen = {
     open: true,
     hasDocument: vi.fn(async () => offscreen.open),
@@ -82,6 +85,8 @@ beforeEach(async () => {
       getManifest: () => ({ version: '9.8.7' }),
       sendMessage: runtimeSend,
       onMessage: { addListener: (listener: typeof receive) => { receive = listener; } },
+      onConnect: { addListener: (listener: typeof connected) => { connected = listener; } },
+      getPlatformInfo: platformInfo,
       onStartup: { addListener: (listener: () => void) => { startup = listener; } },
       onInstalled: { addListener: (listener: () => void) => { installed = listener; } },
     },
@@ -708,5 +713,62 @@ describe('background trash work', () => {
     startup();
 
     await vi.waitFor(() => expect(error).toHaveBeenCalledWith('Photo Cleaner: could not start the saved work again', expect.any(Error)));
+  });
+});
+
+
+describe('pages that freeze', () => {
+  /** A page's port to the service worker, as Chrome hands it over: [url] is the page's address. */
+  function pagePort(url: string) {
+    const messages = event<[unknown]>();
+    const disconnects = event<[]>();
+    const port = {
+      name: 'photo-cleaner-heartbeat',
+      sender: { id: 'photo-cleaner', url },
+      onMessage: messages,
+      onDisconnect: disconnects,
+      disconnect: vi.fn(),
+      postMessage: vi.fn(),
+    } as unknown as chrome.runtime.Port;
+    connected(port);
+    return { port, beat: (surface: string, visible = true) => messages.emit({ kind: 'beat', surface, visible }), close: () => disconnects.emit() };
+  }
+
+  const freezes = () => new IndexedDbProblemLog(indexedDB).recentFreezes(Date.now());
+
+  it('a visible page that stops beating, then goes away (Exit page), is kept as closed frozen, the service worker kept running meanwhile', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    const page = pagePort('chrome-extension://photo-cleaner/review.html?account=a#search');
+    page.beat('search');
+    await vi.advanceTimersByTimeAsync(3_000);
+    page.beat('search');
+    // Frozen: no beat for 25 s.
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(platformInfo).toHaveBeenCalled();
+    page.close();
+
+    await vi.waitFor(async () => expect(await freezes()).toMatchObject([{ surface: 'search', seenBy: 'service worker', ending: 'closed frozen', measuredBy: 'heartbeat', durationMs: 25_000, frames: 0, scripts: [] }]));
+  });
+
+  it('a page that beats again is kept with how long it froze; one that only paused for a few seconds, or hid, is not', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    const page = pagePort('chrome-extension://photo-cleaner/panel.html?tab=42');
+    page.beat('panel');
+    await vi.advanceTimersByTimeAsync(4_000);
+    page.beat('panel');
+    page.beat('panel', false);
+    await vi.advanceTimersByTimeAsync(60_000);
+    page.beat('panel');
+    await vi.advanceTimersByTimeAsync(12_000);
+    page.beat('panel');
+
+    await vi.waitFor(async () => expect(await freezes()).toMatchObject([{ surface: 'panel', ending: 'recovered', durationMs: 12_000 }]));
+  });
+
+  it('only listens to its own pages', async () => {
+    const page = pagePort('chrome-extension://photo-cleaner/engine.html');
+    expect(page.port.disconnect).toHaveBeenCalledOnce();
+    const stranger = pagePort('https://photos.google.com/');
+    expect(stranger.port.disconnect).toHaveBeenCalledOnce();
   });
 });

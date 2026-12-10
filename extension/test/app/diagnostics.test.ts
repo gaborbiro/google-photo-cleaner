@@ -24,7 +24,7 @@ const albumListProblem: ProblemEntry = {
 
 describe('the diagnostics text', () => {
   it("says the version, the Scan's state, then each problem: where, how, which request, where it gave up and the answer's structure", () => {
-    expect(diagnosticsText({ version: '0.4.13', nowMs: NOW, scan: stopped, analysis: null, problems: [albumListProblem], runs: [], report: null, usageAnswer: 'unknown', usageConfigured: true })).toBe([
+    expect(diagnosticsText({ version: '0.4.13', nowMs: NOW, scan: stopped, analysis: null, problems: [albumListProblem], runs: [], freezes: [], previews: [], report: null, usageAnswer: 'unknown', usageConfigured: true })).toBe([
       'Photo Cleaner 0.4.13 · diagnostics copied 20 Oct 2026, 14:02:05',
       'Without photos, album names or account details. Answers from Google are described by their structure only: "key:44" is an ID of 44 characters, "s:12" a text of 12, "n" a large number.',
       '',
@@ -46,13 +46,17 @@ describe('the diagnostics text', () => {
       '',
       'Runs: none in the last 30 days.',
       '',
+      'Freezes: none in the last 30 days.',
+      '',
+      'Preview loading: nothing timed in the last 30 days.',
+      '',
       'Usage statistics: not answered yet (asked once a scan has finished), nothing sent so far',
     ].join('\n'));
   });
 
   it('a scan saved before Google’s screenshots were read says nothing about them', () => {
     const { googleScreenshotEntries: _, ...older } = stopped.progress;
-    const text = diagnosticsText({ version: '0.4.13', nowMs: NOW, scan: { ...stopped, progress: older }, analysis: null, problems: [], runs: [], report: null, usageAnswer: 'unknown', usageConfigured: true });
+    const text = diagnosticsText({ version: '0.4.13', nowMs: NOW, scan: { ...stopped, progress: older }, analysis: null, problems: [], runs: [], freezes: [], previews: [], report: null, usageAnswer: 'unknown', usageConfigured: true });
     expect(text).toContain('· archive 0 · albums 0 of 0 read');
     expect(text).not.toContain('screenshots');
   });
@@ -64,7 +68,7 @@ describe('the diagnostics text', () => {
       answer: { rpcId: 'Z5xsfc', at: null, answer: null, focus: null, envelope: ['3 lines, 80 characters', 'wrb.fr Z5xsfc ["s:6","id:6",null,null,null,[3],"id:7"]'], cause: null },
     };
     const unexpected: ProblemEntry = { ...albumListProblem, id: 9, kind: 'UNEXPECTED', where: 'analysis: stopped unexpectedly', message: 'TypeError: x is undefined', request: null, answer: null, stack: 'at a (engine.js:1:2)\nat b (engine.js:3:4)' };
-    const text = diagnosticsText({ version: '0.4.13', nowMs: NOW, scan: stopped, analysis, problems: [unexpected, refused], runs: [], report: null, usageAnswer: 'unknown', usageConfigured: true });
+    const text = diagnosticsText({ version: '0.4.13', nowMs: NOW, scan: stopped, analysis, problems: [unexpected, refused], runs: [], freezes: [], previews: [], report: null, usageAnswer: 'unknown', usageConfigured: true });
     expect(text).toContain('Step 2, analyse photos: paused at analysing · 4 of 10 photos analysed · this run 0 of 6 · 0 could not be fetched · detail 140\n  Stopped.');
     expect(text).toContain([
       '1. 20 Oct 2026, 14:01:22 · version 0.4.13 · analysis: stopped unexpectedly',
@@ -83,14 +87,14 @@ describe('the diagnostics text', () => {
 
   it("says when the scan and the analysis are Photo Cleaner's own check on opening (2026-12-10)", () => {
     const analysis = { ...startAnalysisJob('acc1', NOW, null, NO_ANALYSIS, true), progress: { ...NO_ANALYSIS, detail: 140 as const } };
-    const text = diagnosticsText({ version: '0.4.13', nowMs: NOW, scan: { ...stopped, automatic: true }, analysis, problems: [], runs: [], report: null, usageAnswer: 'unknown', usageConfigured: true });
+    const text = diagnosticsText({ version: '0.4.13', nowMs: NOW, scan: { ...stopped, automatic: true }, analysis, problems: [], runs: [], freezes: [], previews: [], report: null, usageAnswer: 'unknown', usageConfigured: true });
     expect(text).toContain('Step 1, read your library: failed at ALBUM_LIST, started by itself on opening · library 18,432');
     expect(text).toContain('Step 2, analyse photos: running · 0 of 0 photos analysed · this run 0 of ? · 0 could not be fetched · detail 140 · after the check on opening, at full speed');
   });
 
   it('with nothing logged and nothing scanned, says so', () => {
-    const text = diagnosticsText({ version: '0.4.13', nowMs: NOW, scan: null, analysis: null, problems: [], runs: [], report: null, usageAnswer: 'unknown', usageConfigured: true });
-    expect(text.split('\n').slice(3)).toEqual(['Scan', 'Step 1, read your library: not started', 'Step 2, analyse photos: not started', '', 'Protection', 'No protection report (no finished scan, or still being worked out).', '', 'Problems: none in the last 30 days.', '', 'Runs: none in the last 30 days.', '', 'Usage statistics: not answered yet (asked once a scan has finished), nothing sent so far']);
+    const text = diagnosticsText({ version: '0.4.13', nowMs: NOW, scan: null, analysis: null, problems: [], runs: [], freezes: [], previews: [], report: null, usageAnswer: 'unknown', usageConfigured: true });
+    expect(text.split('\n').slice(3)).toEqual(['Scan', 'Step 1, read your library: not started', 'Step 2, analyse photos: not started', '', 'Protection', 'No protection report (no finished scan, or still being worked out).', '', 'Problems: none in the last 30 days.', '', 'Runs: none in the last 30 days.', '', 'Freezes: none in the last 30 days.', '', 'Preview loading: nothing timed in the last 30 days.', '', 'Usage statistics: not answered yet (asked once a scan has finished), nothing sent so far']);
   });
 
   it('ends with whether usage statistics are sent, so a report says whether its problem shows up in them', () => {
@@ -99,7 +103,7 @@ describe('the diagnostics text', () => {
     expect(usageLine('unknown', true)).toBe('Usage statistics: not answered yet (asked once a scan has finished), nothing sent so far');
     expect(usageLine(null, true)).toBe('Usage statistics: ? (the answer could not be read)');
     for (const answer of ['yes', 'no', 'unknown', null] as const) expect(usageLine(answer, false)).toBe('Usage statistics: not set up in this build, nothing is sent');
-    const text = diagnosticsText({ version: '0.4.13', nowMs: NOW, scan: null, analysis: null, problems: [], runs: [], report: null, usageAnswer: 'no', usageConfigured: true });
+    const text = diagnosticsText({ version: '0.4.13', nowMs: NOW, scan: null, analysis: null, problems: [], runs: [], freezes: [], previews: [], report: null, usageAnswer: 'no', usageConfigured: true });
     expect(text.split('\n').at(-1)).toBe('Usage statistics: declined');
   });
 
@@ -127,7 +131,7 @@ describe('the recent runs in the diagnostics text', () => {
         rateLimits: 3, rateLimitWaitMs: 180_000, fullSpeedAtStart: false, fullSpeedNow: true, graphics: 'intel / gen-12lp',
       },
     };
-    const text = diagnosticsText({ version: '0.4.38', nowMs: NOW, scan: null, analysis: null, problems: [], runs: [analysisRun, scanRun], report: null, usageAnswer: 'unknown', usageConfigured: true });
+    const text = diagnosticsText({ version: '0.4.38', nowMs: NOW, scan: null, analysis: null, problems: [], runs: [analysisRun, scanRun], freezes: [], previews: [], report: null, usageAnswer: 'unknown', usageConfigured: true });
     expect(text.slice(text.indexOf('Recent runs'))).toBe([
       'Recent runs, the latest first (2; the last 20 of 30 days are kept):',
       '1. analysis · 20 Oct 2026, 12:20:00 to 20 Oct 2026, 13:20:00 (1 h 0 min) · running · version 0.4.38',
@@ -138,6 +142,10 @@ describe('the recent runs in the diagnostics text', () => {
       '2. library read · 20 Oct 2026, 12:00:00 to 20 Oct 2026, 12:16:00 (16 min 0 s) · completed · version 0.4.38',
       '   library: 98 pages, 4 min 2 s in requests (slowest 8.1 s), waited 30 s',
       '   album contents: 410 pages, 8 min 20 s in requests (slowest 4 s), waited 1 min 30 s · 2 network retries · 1 rate limit',
+      '',
+      'Freezes: none in the last 30 days.',
+      '',
+      'Preview loading: nothing timed in the last 30 days.',
       '',
       'Usage statistics: not answered yet (asked once a scan has finished), nothing sent so far',
     ].join('\n'));
@@ -153,7 +161,7 @@ describe('the recent runs in the diagnostics text', () => {
         previewMs: 60_000, saveMs: 80_000, gentleMs: 0, otherMs: 80_000, rateLimits: 0, rateLimitWaitMs: 0, fullSpeedAtStart: true, fullSpeedNow: true, graphics: 'nvidia / turing · linux',
       },
     };
-    const text = diagnosticsText({ version: '0.6.5', nowMs: NOW, scan: null, analysis: null, problems: [], runs: [run], report: null, usageAnswer: 'unknown', usageConfigured: true });
+    const text = diagnosticsText({ version: '0.6.5', nowMs: NOW, scan: null, analysis: null, problems: [], runs: [run], freezes: [], previews: [], report: null, usageAnswer: 'unknown', usageConfigured: true });
     expect(text).toContain('   Time: AI 46 min 50 s (fingerprints 46 min 40 s · faces 21 min 40 s, side by side) · waiting for previews 1 min 0 s · ');
   });
 
@@ -167,7 +175,7 @@ describe('the recent runs in the diagnostics text', () => {
         rateLimits: 0, rateLimitWaitMs: 0, fullSpeedAtStart: false, fullSpeedNow: true, graphics: 'nvidia / blackwell · win', ...tabs,
       },
     });
-    const text = (r: RunEntry) => diagnosticsText({ version: '0.6.16.18', nowMs: NOW, scan: null, analysis: null, problems: [], runs: [r], report: null, usageAnswer: 'unknown', usageConfigured: true });
+    const text = (r: RunEntry) => diagnosticsText({ version: '0.6.16.18', nowMs: NOW, scan: null, analysis: null, problems: [], runs: [r], freezes: [], previews: [], report: null, usageAnswer: 'unknown', usageConfigured: true });
     expect(text(run({ tabHidden: { photos: 3_000, previewMs: 960_000 }, tabShown: { photos: 1_000, previewMs: 40_000 } })))
       .toContain('\n   Google Photos tab out of sight: 3,000 photos, waiting for previews 16 min 0 s (0.32 s a photo) · in sight: 1,000 photos, waiting for previews 40 s (0.04 s a photo)\n');
     expect(text(run({ tabShown: { photos: 1, previewMs: 50 } }))).toContain('   Google Photos tab out of sight: 0 photos · in sight: 1 photo, waiting for previews ');
@@ -181,7 +189,7 @@ describe('the recent runs in the diagnostics text', () => {
       type: 'run', runKey: 'library-scan:acc1@4', version: '0.6.9', startedAtMs: start, atMs: start + 600_000, outcome: 'completed',
       stats: { stage: 'library read', listings: {}, refreshAudit },
     });
-    const text = (r: RunEntry) => diagnosticsText({ version: '0.6.9', nowMs: NOW, scan: null, analysis: null, problems: [], runs: [r], report: null, usageAnswer: 'unknown', usageConfigured: true });
+    const text = (r: RunEntry) => diagnosticsText({ version: '0.6.9', nowMs: NOW, scan: null, analysis: null, problems: [], runs: [r], freezes: [], previews: [], report: null, usageAnswer: 'unknown', usageConfigured: true });
     expect(text(run({
       kind: 'compared',
       audit: {

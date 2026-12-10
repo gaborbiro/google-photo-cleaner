@@ -12,9 +12,11 @@ import { latestReport, reportKey, type ReportView } from '../scan/report';
 import { IndexedDbPreferences, type ProtectionChoices } from '../shared/preferences';
 import { launchButton, surfaceView, type LaunchButton, type SurfaceView } from '../shared/jobView';
 import { IndexedDbReviewStore, type ReviewSummary } from '../duplicates/reviewStore';
-import { IndexedDbProblemLog, keepProblemsHere, type ProblemEntry, type RunEntry } from '../shared/problemLog';
+import { IndexedDbProblemLog, keepProblemsHere, type FreezeEntry, type PreviewEntry, type ProblemEntry, type RunEntry } from '../shared/problemLog';
+import { watchThisPage, type PageWatch } from '../shared/pageWatch';
+import { previewTiming } from '../shared/previewTiming';
 import { CHANGES_CHANNEL } from '../shared/constants';
-import type { UsageAnswer } from '../shared/usage';
+import type { FreezeSurface, UsageAnswer } from '../shared/usage';
 import { IndexedDbUsageStore } from '../shared/usageStore';
 
 export const store = new IndexedDbJobStore();
@@ -55,13 +57,50 @@ export function useUsageAnswer(): UsageAnswer | null | undefined {
   return answer;
 }
 
-/** The problem log's problems and run summaries, newest first, kept up to date; undefined while loading. */
-export function useProblems(): { problems: ProblemEntry[]; runs: RunEntry[] } | undefined {
-  const [entries, setEntries] = useState<{ problems: ProblemEntry[]; runs: RunEntry[] } | undefined>(undefined);
+/** What the problem log keeps, for Copy diagnostics. */
+export interface ProblemLogEntries { problems: ProblemEntry[]; runs: RunEntry[]; freezes: FreezeEntry[]; previews: PreviewEntry[] }
+
+/**
+ * Watches this page for freezes as [surface] (shared/pageWatch.ts), from when it is drawn until it is taken down;
+ * the review tab says which of its tabs shows. The service worker hears its heartbeat while it is visible.
+ */
+export function usePageWatch(surface: FreezeSurface): void {
+  const watch = useRef<PageWatch | null>(null);
+  useEffect(() => {
+    const started = watchThisPage(surface, true);
+    watch.current = started;
+    return () => {
+      watch.current = null;
+      started.stop();
+    };
+    // Started once per page: the tab it shows changes with setSurface below, keeping the heartbeat's port.
+  }, []);
+  useEffect(() => {
+    watch.current?.setSurface(surface);
+  }, [surface]);
+}
+
+/** Reports the review tab's preview timings when it is hidden or taken down (shared/previewTiming.ts). */
+export function usePreviewTimingReports(): void {
+  useEffect(() => {
+    const hidden = () => {
+      if (document.visibilityState === 'hidden') void previewTiming().flushAll();
+    };
+    document.addEventListener('visibilitychange', hidden);
+    return () => {
+      document.removeEventListener('visibilitychange', hidden);
+      void previewTiming().flushAll();
+    };
+  }, []);
+}
+
+/** The problem log's problems, run summaries, freezes and preview timings, newest first, kept up to date; undefined while loading. */
+export function useProblems(): ProblemLogEntries | undefined {
+  const [entries, setEntries] = useState<ProblemLogEntries | undefined>(undefined);
   useEffect(() => {
     let alive = true;
-    const load = () => void Promise.all([problems.recent(Date.now()), problems.recentRuns(Date.now())]).then(
-      ([recent, runs]) => alive && setEntries({ problems: recent, runs }),
+    const load = () => void Promise.all([problems.recent(Date.now()), problems.recentRuns(Date.now()), problems.recentFreezes(Date.now()), problems.recentPreviews(Date.now())]).then(
+      ([recent, runs, freezes, previews]) => alive && setEntries({ problems: recent, runs, freezes, previews }),
       (error: unknown) => console.warn('Photo Cleaner: could not read the problem log', error),
     );
     load();

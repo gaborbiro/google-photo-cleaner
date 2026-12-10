@@ -125,6 +125,36 @@ fixed milestone labels or coarse ranges; only protocol identity/session/timestam
 | `undo_used` | Undo (or a Categories batch's Restore) successfully saved; original decision's `source`. Restoration is a separate outcome. |
 | `category_reviewed` | A Categories review page's tab is closed (docs/categories-tab.md, "Feedback to the developer"); `category` = one of our own category ids (shared/usage.ts' CATEGORY_IDS, never a user's words), `verdict` = clutter/keep/neutral/tag (Hard to say counts as neutral), `size_bucket` of the page as it opened, `set_aside` count bucket of the photos kept (K) on this visit (named before Keep replaced Doesn't belong on 2026-12-08), `set_aside_place` = where those sat in the Best order when kept (top/middle/least_sure tenth, mixed, none), `trashed` = none/some, `least_sure_question` = not_asked/show_them/trash_anyway/cancelled. |
 
+| `page_froze` | A page of the extension froze for a second or more (since 0.6.17.6; see Freezes and slow previews below). `surface` = the page: `popup`, `panel`, the review tab's tab as `surface_view` names it (`scan`, `duplicates`, `clutter`, `search`, `settings`; `review` is not used), or `engine` (the background page); `duration_bucket` = `1s_5s`/`5s_30s`/`30s_plus`, or `closed_frozen` when the page went away while frozen (Exit page in the browser's "Page Unresponsive" dialog, or closed); `library_size` = the largest library read on this computer, `none`/`under_1k`/`1k_10k`/`10k_50k`/`50k_100k`/`100k_plus`; `seen_by` = `page` (the page itself, once it ran again) or `service_worker` (the page's heartbeat stopped); `script` = `ours` (Photo Cleaner's own script of that page ran), `none` (none of its scripts: layout, memory clean-up, or another page of the extension sharing its process), `unknown` (the browser can't say, or `seen_by` = `service_worker`). One event per freeze; a page sends at most 50 of those it sees itself per load (`MAX_FREEZES_SENT`). |
+| `preview_speed` | How fast previews came in a tab of the review tab (since 0.6.17.6), one event per 50 previews of that tab and one for the rest when the review tab is hidden or closed. `surface` = `duplicates`/`clutter`/`search`; `typical_bucket` (the median) and `slow_bucket` (the slowest tenth: the 90th percentile) = `under_250ms`/`250ms_1s`/`1s_3s`/`3s_10s`/`10s_plus`; `at_once_bucket` = the most previews being fetched at once in the whole review tab, `1`/`2_6`/`7_20`/`21_plus`; `failed` = `none`/`some`/`most` (more than half); `library_size` as for `page_froze`. Large previews in the viewers count with their tab. |
+
+### Freezes and slow previews
+
+Since 0.6.17.6 (2026-12-10), after a big library's user saw "Page Unresponsive — Photo Cleaner" and slow previews.
+The code is `shared/pageWatch.ts` (in each page), `background/freezeWatch.ts` (the service worker) and
+`shared/previewTiming.ts`; the details stay on the computer in the problem log, which Copy diagnostics copies.
+
+- **Two ways of seeing a freeze, for different freezes.** Each page (popup, panel, review tab, background page) reads
+  its own long frames once it can run again (the browser's Long Animation Frames, or long tasks where it has none):
+  frames of 1 s or more, less than 1 s apart, are one freeze, sent with `seen_by` = `page`. Each visible page also
+  beats to the service worker about once a second; beats missing for 5 s while it is visible are a freeze, sent with
+  `seen_by` = `service_worker` when the beats come back, or when the page goes away frozen (`closed_frozen`), or after
+  10 minutes still frozen (`30s_plus`). Hidden pages are not watched (their timers are slowed down), nor beats missed
+  while the computer slept. So one long freeze of a visible page usually arrives twice, once from each side: count
+  one `seen_by` at a time. Only the service worker sees `closed_frozen`.
+- **The pages of the extension usually share one process.** A long task in the background page (`engine`) also
+  holds the review tab, which then sends a freeze with `script` = `none` (none of its own scripts ran) while the
+  background page sends one with `ours`. Look at `engine` first when the review tab's freezes say `none`.
+- **Copy diagnostics** lists the last 30 freezes with which scripts ran longest (the script's file in the extension, its
+  function and position, what started it, and layout it forced), and the last 20 batches of preview timings. The
+  extension's code is minified: a function name like `a` and a position are found again in that version's build.
+- **Preview time** is from asking Google Photos (through the service worker and a Photos tab) to having the preview. A
+  preview's wait in its tab's own queue before it is asked for is not in it (Search and Clutter ask six at a time),
+  nor the time to draw it; a slow page then shows as a freeze instead.
+- **What to look at.** Many `page_froze` from one `surface` with `library_size` large: that tab's work grows with the
+  library. `closed_frozen` means people gave up on a frozen page. `preview_speed` with `at_once_bucket` = `21_plus` and
+  a slow `slow_bucket`: more previews asked for at once than the Photos tab serves quickly.
+
 ### Failure reasons
 
 `feature_failed`'s `reason` is one of a complete fixed list (`FAILURE_REASONS` in `shared/usage.ts`), worked out by

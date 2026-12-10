@@ -13,7 +13,7 @@ import { albumsReadAtMs, NOT_RESPONDING_TEXT, notResponding, type AnalysisJob, t
 import type { AccountAnswer, ReviewTab } from './messages';
 import type { ReviewSummary } from '../duplicates/reviewStore';
 import type { ProtectionChoices } from './preferences';
-import type { ProblemEntry, RunEntry } from './problemLog';
+import type { FreezeEntry, PreviewEntry, ProblemEntry, RunEntry } from './problemLog';
 import type { UsageAnswer } from './usage';
 
 /**
@@ -442,7 +442,7 @@ export function copyButtonText(copied: boolean, label: string): string {
  * (null until then, when the button can't be pressed yet).
  */
 export function diagnosticsCopyText(input: {
-  log: { problems: ProblemEntry[]; runs: RunEntry[] } | undefined;
+  log: { problems: ProblemEntry[]; runs: RunEntry[]; freezes: FreezeEntry[]; previews: PreviewEntry[] } | undefined;
   usageAnswer: UsageAnswer | null | undefined;
   usageConfig: unknown;
   version: string;
@@ -453,7 +453,7 @@ export function diagnosticsCopyText(input: {
 }): string | null {
   const { log, usageAnswer, usageConfig, version, nowMs, scan, analysis, report } = input;
   if (log === undefined || usageAnswer === undefined) return null;
-  return diagnosticsText({ version, nowMs, scan, analysis, problems: log.problems, runs: log.runs, report, usageAnswer, usageConfigured: usageConfig !== null });
+  return diagnosticsText({ version, nowMs, scan, analysis, problems: log.problems, runs: log.runs, freezes: log.freezes, previews: log.previews, report, usageAnswer, usageConfigured: usageConfig !== null });
 }
 
 /** One of Settings' protection checkboxes: which choice, its words, and whether it is ticked. */

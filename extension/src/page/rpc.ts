@@ -68,25 +68,69 @@ interface WizGlobalData {
   oPEP7c?: unknown;
 }
 
-/** Reads the page's session tokens on every call; they never leave the page. */
-export function readSessionTokens(wiz: WizGlobalData | undefined): SessionTokens {
+/**
+ * What else the page shows about being signed in, apart from the session values (see [readSessionTokens]): each
+ * only whether it is there, never what it holds.
+ */
+export interface SignInSigns {
+  /** Google's account button, the link to the account's sign-out options, which only a signed-in page has. */
+  accountButton: boolean;
+  /** A link to Google's sign-in page, which a signed-out page offers instead. */
+  signInLink: boolean;
+  /** The cookie Google's own pages sign their requests with (SAPISID), set only while signed in to Google. */
+  sessionCookie: boolean;
+}
+
+/** No signs read: a page that can't say either way. */
+export const NO_SIGNS: SignInSigns = { accountButton: false, signInLink: false, sessionCookie: false };
+
+/**
+ * Whether the page is signed in, by signs independent of its session values: so that a session value Google renamed
+ * is told from a sign-out. Settled only when the signs agree: signed in with Google's account button and no sign-in
+ * link; signed out with a sign-in link and neither of the others. Google's sign-in cookie alone settles nothing: it
+ * belongs to google.com, so it is there on Google's error pages, interstitials and pages still loading too.
+ */
+export function signInFrom(signs: SignInSigns): 'signed-in' | 'signed-out' | 'unsure' {
+  if (signs.signInLink && !signs.accountButton && !signs.sessionCookie) return 'signed-out';
+  if (signs.accountButton && !signs.signInLink) return 'signed-in';
+  return 'unsure';
+}
+
+/** The session values Photo Cleaner reads, by Google's names for them. */
+const SESSION_VALUES = 5;
+
+/**
+ * Reads the page's session tokens on every call; they never leave the page. When one is missing, [signs] (read only
+ * then) tell a sign-out (SESSION) from Google having changed its page. That needs it plainly to be Google Photos' app,
+ * signed in: WIZ_global_data there with only some values gone, and Google's account button with no sign-in link
+ * (PROTOCOL, which stops the work). Anything else, a page without WIZ_global_data included (an error page, one
+ * still loading), is a SESSION failure that rests and tries again, saying it may be Google's change
+ * ([OpError.maybeGoogleChange]), unless the page plainly shows it is signed out.
+ */
+export function readSessionTokens(wiz: WizGlobalData | undefined, signs: () => SignInSigns = () => NO_SIGNS): SessionTokens {
   const at = wiz?.SNlM0e;
   const fSid = wiz?.FdrFJe;
   const bl = wiz?.cfb2h;
   const path = wiz?.eptZe;
   const account = wiz?.oPEP7c;
-  if (
-    typeof at !== 'string' || at === '' ||
-    typeof fSid !== 'string' ||
-    typeof bl !== 'string' ||
-    typeof path !== 'string' ||
-    typeof account !== 'string' || account === ''
-  ) {
-    throw new OpFailure({ kind: 'SESSION', message: 'Google Photos session data not found on the page (signed out or page not loaded)' });
+  const missing = [
+    ...(typeof at !== 'string' || at === '' ? ['SNlM0e'] : []),
+    ...(typeof fSid !== 'string' ? ['FdrFJe'] : []),
+    ...(typeof bl !== 'string' ? ['cfb2h'] : []),
+    ...(typeof path !== 'string' ? ['eptZe'] : []),
+    ...(typeof account !== 'string' || account === '' ? ['oPEP7c'] : []),
+  ];
+  if (missing.length === 0) return { at: at as string, fSid: fSid as string, bl: bl as string, path: path as string, account: account as string };
+  // Google's names for the values, never what they hold.
+  const which = wiz === undefined ? 'the page has no WIZ_global_data' : `missing: ${missing.join(', ')}`;
+  const appLoaded = wiz !== undefined && missing.length < SESSION_VALUES;
+  const signIn = signInFrom(signs());
+  if (signIn === 'signed-out') throw new OpFailure({ kind: 'SESSION', message: `Google Photos is signed out on this page (${which})` });
+  if (signIn === 'signed-in' && appLoaded) {
+    throw new OpFailure({ kind: 'PROTOCOL', message: `Google Photos is signed in, but its page no longer has the session values Photo Cleaner reads (${which})` });
   }
-  return { at, fSid, bl, path, account };
+  throw new OpFailure({ kind: 'SESSION', maybeGoogleChange: true, message: `Google Photos session values not found, and the page doesn't plainly say whether it is signed in (${which})` });
 }
-
 export type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
 
 /** Maps a batchexecute error code (google.rpc.Code numbering, inferred) to a kind. */

@@ -141,7 +141,7 @@ describe('the trash queue with the real trash', () => {
     let now = NOW;
     const google = new FakeGoogle();
     const trash = new GoogleTrash(google.run, () => now);
-    const deps: TrashQueueDeps = { account: 'account-a', review, trash, classify: async () => classification, now: () => now };
+    const deps: TrashQueueDeps = { account: 'account-a', review, trash, classify: async () => classification, paused: async () => null, now: () => now };
     return { review, google, deps, later: (ms: number) => void (now += ms) };
   }
 

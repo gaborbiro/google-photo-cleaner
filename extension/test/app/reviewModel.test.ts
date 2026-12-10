@@ -673,7 +673,7 @@ describe('the Duplicates review', () => {
     const { review, view } = await opened(fakes);
     expect(view().group!.tiles[1]).toMatchObject({ imageUrl: null, error: 'Preview unavailable: open Google Photos' });
     expect(view().group!.tiles[2]).toMatchObject({ imageUrl: null, error: 'Preview unavailable: Photo Cleaner needs an update' });
-    review.setQueueStatus({ counts: { QUEUED: 1, COMPLETED: 3, RESTORED: 1 }, waitingReason: null, checkingFirst: false });
+    review.setQueueStatus({ counts: { QUEUED: 1, COMPLETED: 3, RESTORED: 1 }, waitingReason: null, checkingFirst: false, paused: false });
     expect(view().queueText).toBe('Trash queue: 1 queued · 3 in trash · 0 blocked · 0 failed · 0 cancelled · 1 restored');
   });
 
@@ -707,7 +707,7 @@ describe('the Duplicates review', () => {
     const { review, view } = await opened(new Fakes());
     const problems = new QueueProblemsModel();
     const counts = { QUEUED: 2, FAILED: 3, RESTORE_REQUESTED: 1 };
-    const status = { counts, waitingReason: null, checkingFirst: false };
+    const status = { counts, waitingReason: null, checkingFirst: false, paused: false };
     review.setQueueStatus(status);
     problems.set({
       stopped: false, failed: 3, failedReason: 'Google Photos accepted the request, but the photo is not in its trash', restoreFailing: 1, restoreReason: 'network.',
@@ -718,7 +718,7 @@ describe('the Duplicates review', () => {
     ]);
 
     // Stopped at an answer from Google it can't use: the shared words, once (not again in Duplicates as why it waits).
-    review.setQueueStatus({ counts, waitingReason: INCOMPATIBLE_TEXT, checkingFirst: false }, true);
+    review.setQueueStatus({ counts, waitingReason: INCOMPATIBLE_TEXT, checkingFirst: false, paused: false }, true);
     problems.set({ ...NO_QUEUE_PROBLEMS, stopped: true }, status);
     expect(problems.getView().lines).toEqual([QUEUE_STOPPED_TEXT]);
     expect(QUEUE_STOPPED_TEXT).toContain(INCOMPATIBLE_TEXT);
@@ -728,7 +728,7 @@ describe('the Duplicates review', () => {
     problems.readFailed();
     expect(problems.getView().lines).toEqual([QUEUE_UNREADABLE_TEXT, QUEUE_STOPPED_TEXT]);
     expect(view().queueText).toContain('3 failed');
-    const waiting = { counts: { QUEUED: 1 }, waitingReason: 'Waiting: no library scan.', checkingFirst: false };
+    const waiting = { counts: { QUEUED: 1 }, waitingReason: 'Waiting: no library scan.', checkingFirst: false, paused: false };
     review.setQueueStatus(waiting);
     problems.set(NO_QUEUE_PROBLEMS, waiting);
     expect(problems.getView().lines).toEqual([]);
@@ -738,7 +738,7 @@ describe('the Duplicates review', () => {
   it('while the queue checks for new photos first, the banner says how many photos wait and to keep Google Photos open, once', async () => {
     const { review, view } = await opened(new Fakes());
     const problems = new QueueProblemsModel();
-    const checking = { counts: { QUEUED: 3, COMPLETED: 1 }, waitingReason: CHECKING_FIRST_TEXT, checkingFirst: true };
+    const checking = { counts: { QUEUED: 3, COMPLETED: 1 }, waitingReason: CHECKING_FIRST_TEXT, checkingFirst: true, paused: false };
     review.setQueueStatus(checking);
     problems.set(NO_QUEUE_PROBLEMS, checking);
     expect(problems.getView().lines).toEqual([checkingFirstText(3)]);
@@ -746,7 +746,7 @@ describe('the Duplicates review', () => {
     // Not again inside Duplicates.
     expect(view().queueWaitingText).toBeNull();
     // Once the check is done and they are sent, the line goes.
-    const sent = { counts: { COMPLETED: 4 }, waitingReason: null, checkingFirst: false };
+    const sent = { counts: { COMPLETED: 4 }, waitingReason: null, checkingFirst: false, paused: false };
     review.setQueueStatus(sent);
     problems.set(NO_QUEUE_PROBLEMS, sent);
     expect(problems.getView().lines).toEqual([]);

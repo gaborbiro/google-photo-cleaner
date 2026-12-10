@@ -13,7 +13,7 @@ import { plainMessage } from '../shared/errors';
 import { emitUsage } from '../shared/usageClient';
 import { durationBucket } from '../shared/usage';
 import { AnalysisStats } from '../shared/runStats';
-import { INCOMPATIBLE_TEXT, isIncompatible, logGoogleProblem, PREVIEWS_STOPPED_TEXT, refusedText, type GoogleProblem } from '../shared/googleProblems';
+import { analysisWhere, INCOMPATIBLE_TEXT, isIncompatible, logGoogleProblem, noteUnclearSignIn, PREVIEWS_STOPPED_TEXT, refusedText, type GoogleProblem } from '../shared/googleProblems';
 import { SourceError, waitingForPhotosText, waitsForPhotos, type AnalysisSource, type LibraryPhoto, type Preview } from '../scan/source';
 import type { IndexedDbAnalysisStore, PhotoInfo } from './analysisStore';
 import { chooseDetail, FALLBACK_DETAIL, modelKey, PREFERRED_DETAIL, PREVIEW_SIZE_PX, SPEED_CHECK_PHOTOS, type Detail } from './model';
@@ -541,10 +541,11 @@ class AnalysisSession {
             break;
           case 'SESSION':
           case 'NO_PHOTOS_TAB':
+            noteUnclearSignIn(analysisWhere('preview'), e);
             throw new Pause(waitingForPhotosText(e), true);
           case 'PROTOCOL':
           case 'BAD_REQUEST':
-            throw new Pause(INCOMPATIBLE_TEXT, false, logGoogleProblem('analysis: preview', e));
+            throw new Pause(INCOMPATIBLE_TEXT, false, logGoogleProblem(analysisWhere('preview'), e));
           case 'TRANSIENT': // the network, not the photo: waited out, then the same photo again
             waited = await this.waitForNetwork(waited, ++networkAttempts);
             break;
@@ -580,15 +581,18 @@ class AnalysisSession {
         return answer;
       } catch (e) {
         if (!(e instanceof SourceError)) throw e;
-        if (waitsForPhotos(e)) throw new Pause(waitingForPhotosText(e), true);
-        if (isIncompatible(e.kind)) throw new Pause(INCOMPATIBLE_TEXT, false, logGoogleProblem(`analysis: ${what}`, e));
+        if (waitsForPhotos(e)) {
+          noteUnclearSignIn(analysisWhere(what), e);
+          throw new Pause(waitingForPhotosText(e), true);
+        }
+        if (isIncompatible(e.kind)) throw new Pause(INCOMPATIBLE_TEXT, false, logGoogleProblem(analysisWhere(what), e));
         if (e.kind === 'TRANSIENT') {
           waited = await this.waitForNetwork(waited, ++networkAttempts);
           continue;
         }
         if (attempt >= MAX_PAGE_ATTEMPTS) {
           if (e.kind === 'RATE_LIMIT') throw new Pause('Google is limiting requests. Resume the analysis later.');
-          throw new Pause(refusedText('library', e.rpcCode ?? e.httpStatus), false, logGoogleProblem(`analysis: ${what}`, e));
+          throw new Pause(refusedText('library', e.rpcCode ?? e.httpStatus), false, logGoogleProblem(analysisWhere(what), e));
         }
         await this.sleep(5_000 * attempt);
       }

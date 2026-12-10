@@ -12,6 +12,8 @@ import { previewDataUrl } from '../shared/previews';
 import { loadKept, type KeptBy } from '../shared/kept';
 import { IndexedDbChoicesStore } from '../categories/choices';
 import { GoogleTrash, type RunPageOp } from './googleTrash';
+import { sharedTrashPause, type TrashPause } from './trashPause';
+import { BUILT_VERSION } from '../shared/version';
 import { asFinished } from './latestScan';
 import type { TrashQueueProblems } from './queueProblems';
 import type { LoadedQueue, ReviewDeps } from './reviewModel';
@@ -26,17 +28,20 @@ export interface DuplicatesStores {
   review: IndexedDbReviewStore;
   /** Google Photos' own trash. */
   trash: GoogleTrash;
+  /** The developer's switch that pauses trashing for everyone (site/status.json); tests pass their own. */
+  pause: TrashPause;
   preferences: IndexedDbPreferences;
   /** Keep and Stop keeping (shared/kept.ts), with Clutter's other choices. */
   choices: IndexedDbChoicesStore;
 }
 
-export function duplicatesStores(factory: IDBFactory = indexedDB, run: RunPageOp = runPageOp): DuplicatesStores {
+export function duplicatesStores(factory: IDBFactory = indexedDB, run: RunPageOp = runPageOp, pause: TrashPause = sharedTrashPause(BUILT_VERSION)): DuplicatesStores {
   return {
     inventory: new IndexedDbInventoryStore(factory),
     analysis: new IndexedDbAnalysisStore(factory),
     review: new IndexedDbReviewStore(factory),
     trash: new GoogleTrash(run),
+    pause,
     preferences: new IndexedDbPreferences(factory),
     choices: new IndexedDbChoicesStore(factory),
   };
@@ -144,7 +149,7 @@ function latestClassification(stores: DuplicatesStores): LatestClassification {
 }
 
 export function trashQueueDeps(account: string, stores: DuplicatesStores = sharedStores(), now: () => number = Date.now, checkForNewPhotos?: () => Promise<void>): TrashQueueDeps {
-  return { account, review: stores.review, trash: stores.trash, classify: () => latestClassification(stores).get(account, now()), now, checkForNewPhotos };
+  return { account, review: stores.review, trash: stores.trash, classify: () => latestClassification(stores).get(account, now()), paused: () => stores.pause.reason(), now, checkForNewPhotos };
 }
 
 /**

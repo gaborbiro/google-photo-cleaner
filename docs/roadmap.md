@@ -169,12 +169,18 @@ packaged app: out of scope.
 Rule: when an answer doesn't fit, stop before changing anything and say so plainly; never carry on
 and guess (see AGENTS.md).
 
-- [ ] Signed-in check reads values from Google's page; if Google renames them, users are told
-      "signed out" when they aren't. Tell the two apart, or word it "signed out, or Google changed
-      something"
-- [ ] A remote "pause trashing" switch (a setting fetched as data, e.g. Firebase Remote Config;
-      extensions may fetch data, not code) to stop trashing for everyone while a fix ships
-- [ ] Error reports must include these, so we know within hours (see usage reporting below)
+- [x] Signed-in check reads values from Google's page; if Google renames them, users are told
+      "signed out" when they aren't (2026-12-10): when a value is missing, the page's other signs
+      decide (Google's account button, a sign-in link, Google's sign-in cookie; `page/rpc.ts`).
+      Plainly signed in (the app's page with some values gone, and the account button; the cookie alone never decides): Google changed something, said in the shared words and logged ("account
+      check"). Plainly signed out: a sign-out, as before. Signs that can't settle it: "Google Photos
+      looks signed out, or Google changed something", logged too
+- [x] A remote "pause trashing" switch (2026-12-10): `site/status.json` on the website, read by
+      the trash queue before it sends anything, failing open; a static file rather than Firebase
+      Remote Config, which would send a lasting installation ID with every check
+      ([pause-switch.md](pause-switch.md))
+- [x] Error reports must include these, so we know within hours (2026-12-10: `google_problem`,
+      see usage reporting below; the owner's GA alert is set up separately)
 
 ### Data controls
 
@@ -260,10 +266,12 @@ Before each release: go through [extension-manual-checks.md](extension-manual-ch
         ([chrome-web-store.md](chrome-web-store.md), Privacy practices; 2026-11-13, with 0.5.12)
   - Failures already send a fixed category (Google changed something, rate limit, AI model,
     storage…), and trash results say when a request failed or was uncertain. Still open, the detail:
-  - [ ] Google changed something: where (scan: library / favourites / archive / album list /
-        album contents; analysis: library / previews; account check; previews in review), kind,
-        Google's request name, the fixed message (e.g. "Parser item count differs"), extension version
-  - [ ] Google keeps refusing a request: request name and error code
+  - [x] Google changed something (2026-12-10, `google_problem`): where (scan: library /
+        favourites / archive / screenshots / album list / album contents; analysis: library /
+        previews; account check; previews in review; the trash's send, restore and list), kind,
+        Google's request name, extension version. Not the message, even a fixed one: the owner
+        decided on fixed codes only, as the policy promises error messages are never sent
+  - [x] Google keeps refusing a request: request name and error code (the same event)
   - [ ] Previews stopped (25 in a row failed); rate limits (how often, to tune the pacing)
   - [ ] Unexpected errors: "Stopped by an unexpected error", screens that fail to draw, database
         errors (blocked upgrades, full disk)

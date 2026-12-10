@@ -334,6 +334,32 @@ and to check for an update.
 5. If it happens while trashing or restoring, the trash queue stops for that account: its line
    shows the message, nothing more is sent (not even after reloading or restarting Chrome), and the
    photos already waiting stay listed, not counted as trashed.
+6. **Signed out, or Google changed something.** In a signed-in Photos tab, open DevTools → Elements and
+   check the page has Google's account button, a link starting `https://accounts.google.com/SignOutOptions`
+   (the avatar, top right), and in the Console that `document.cookie` lists a `SAPISID` cookie (only its name
+   matters): these are the signs `page/rpc.ts` reads. Then sign out in another tab and reload the Photos tab:
+   Google sends it away from photos.google.com, and the popup says "Google Photos is signed out" (or that no
+   Photos tab is open), never that Google changed something. To see the other answers, in the signed-in tab
+   run `delete WIZ_global_data.SNlM0e` in the Console (the page itself keeps working until reloaded): the
+   popup says Photo Cleaner no longer understands Google Photos' answers, and Copy diagnostics lists an
+   "account check" problem. Reload the tab to undo.
+
+## 8a. Pausing trashing for everyone
+
+Check it with a copy of the switch you control, or on the real website at a quiet time, as it pauses every user.
+See [pause-switch.md](pause-switch.md).
+
+1. Set `"pauseTrashing": true` with a message and publish. Approve a photo in Duplicates within five minutes:
+   the banner above the tabs says "Trashing is paused for now. *your message* …", on every tab, and the
+   photo stays queued; Google Photos' trash doesn't get it. An undo's restore waits too. Scanning and the
+   analysis carry on.
+2. Set it back to `false` and publish: within about five minutes the photo goes to the trash and the banner
+   line goes away.
+3. DevTools → Network on the background page (`chrome://extensions` → Photo Cleaner → the offscreen page):
+   the request for `status.json?minute=…` carries no cookie and no referrer, and is made only while photos
+   wait for the trash.
+4. Block `gaborbiro.github.io` (for example in DevTools → Network request blocking) and approve a photo:
+   it still goes to the trash, and the console warns that the pause switch could not be read.
 
 ## 9. Privacy
 
@@ -341,7 +367,8 @@ and to check for an update.
    (`chrome://extensions` → Photo Cleaner → service worker): no photo keys, photo addresses
    (`googleusercontent.com/…`), album titles or tokens.
 2. DevTools → Network on the review tab: requests go only to Google Photos (through its tab) and,
-   for the AI models, Hugging Face. In a configured build, only after opting in, the service worker
+   for the AI models, Hugging Face; while photos wait for the trash, the background page also reads
+   `status.json` from Photo Cleaner's website (section 8a). In a configured build, only after opting in, the service worker
    may also send the allowlisted usage events directly to Google Analytics (see section 10).
 3. Copy diagnostics (review tab, Settings) and read what it copied: no photo or album keys
    (`AF1Qip…`), addresses, album titles, tokens, your email or the account's fingerprint.

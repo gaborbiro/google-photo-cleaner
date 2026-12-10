@@ -8,7 +8,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as usage from '../../src/app/shared/usageClient';
 import { modelKey } from '../../src/app/ai/model';
 import { FACE_MODEL } from '../../src/app/ai/faces';
-import { duplicateMoments, duplicatesStores, refreshReviewSummary, reviewDeps, trashQueueDeps, trashQueuePass, trashQueueProblems } from '../../src/app/duplicates/session';
+import { duplicateMoments, duplicatesStores, refreshReviewSummary, reviewDeps, trashQueueDeps, trashQueuePass, trashQueueProblems, trashQueueStatus } from '../../src/app/duplicates/session';
+import { STATUS_CACHE_MS } from '../../src/app/duplicates/trashPause';
 import { INCOMPATIBLE_TEXT } from '../../src/app/shared/googleProblems';
 import { CHECKING_FIRST_TEXT, processTrashQueue } from '../../src/app/duplicates/trash';
 import { searchDeps, searchStores } from '../../src/app/search/session';
@@ -19,7 +20,7 @@ import { AXIS_LIST, STARTING_AXIS_SETTINGS } from '../../src/app/search/clutterA
 import { ALL_PROTECTED } from '../../src/app/shared/preferences';
 import { ScanStats } from '../../src/app/shared/runStats';
 import { SourceError } from '../../src/app/scan/source';
-import { fakeDedupKey, fakeItem, FakeGoogle, FakePhotos, NOW, scan } from './fakes';
+import { fakeDedupKey, fakeItem, FakeGoogle, FakePhotos, FakeWebsite, NOW, scan } from './fakes';
 
 /** A unit vector at [degrees]: photos 3° apart are 99.9% similar. */
 const at = (degrees: number) => Float32Array.from([Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)]);
@@ -35,7 +36,8 @@ async function library() {
   const factory = new IDBFactory();
   const search = searchStores(factory);
   const google = new FakeGoogle();
-  const duplicates = duplicatesStores(factory, google.run);
+  const website = new FakeWebsite();
+  const duplicates = duplicatesStores(factory, google.run, website.pause());
   const source = new FakePhotos(Array.from({ length: 6 }, (_, i) => fakeItem(i, { isFavourite: i === 0 })));
   await scan(source, search.inventory);
   await search.analysis.saveSettings({ account: 'account-a', detail: 140, modelKey: modelKey(140), measuredPhotosPerSecond: 5, chosenAtMs: NOW });
@@ -55,6 +57,7 @@ async function library() {
     refreshSummary: () => refreshReviewSummary('account-a', duplicates, now),
     queuePass: () => trashQueuePass('account-a', duplicates, now),
     google,
+    website,
     stores: search,
     duplicates,
     /** As after a new library scan. */
@@ -626,5 +629,36 @@ describe("Google Photos' trash", () => {
     google.fail = { error: { kind: 'PROTOCOL', message: 'unexpected shape' }, workDone: false };
     expect(await queuePass()).toMatchObject({ waitingReason: INCOMPATIBLE_TEXT });
     expect(await problems()).toMatchObject({ stopped: true, failed: 1, restoreFailing: 0 });
+  });
+});
+
+describe("the developer's pause switch (site/status.json) holds the queue for every tab", () => {
+  it('photos are queued as usual, but neither trashed nor restored until the switch is off again', async () => {
+    const { search, duplicates, google, website, stores } = await library();
+    let clock = NOW;
+    const switched = { ...duplicates, pause: website.pause(() => clock) };
+    const pass = () => trashQueuePass('account-a', switched, () => clock);
+    website.status = { pauseTrashing: true, message: 'Google changed its trash.' };
+    expect(await search.sweep(['lib-3'])).toEqual({ queued: ['lib-3'], leftOut: [] });
+    expect(await pass()).toMatchObject({ counts: { QUEUED: 1 }, paused: true, waitingReason: expect.stringContaining('Google changed its trash.') });
+    expect(google.trash.size).toBe(0);
+    // The review tab reads the same for its banner, without sending anything.
+    expect(await trashQueueStatus('account-a', switched, () => clock)).toMatchObject({ counts: { QUEUED: 1 }, paused: true });
+
+    website.status = { pauseTrashing: false, message: '' };
+    clock += STATUS_CACHE_MS;
+    expect(await pass()).toMatchObject({ counts: { COMPLETED: 1 }, paused: false });
+    expect([...google.trash]).toEqual([fakeDedupKey(3)]);
+
+    // An undo's restore waits as well.
+    await stores.review.undoLast('account-a', clock);
+    website.status = { pauseTrashing: true, message: '' };
+    clock += STATUS_CACHE_MS;
+    expect(await pass()).toMatchObject({ counts: { RESTORE_REQUESTED: 1 }, paused: true });
+    expect([...google.trash]).toEqual([fakeDedupKey(3)]);
+    website.status = { pauseTrashing: false, message: '' };
+    clock += STATUS_CACHE_MS;
+    expect(await pass()).toMatchObject({ counts: { RESTORED: 1 }, paused: false });
+    expect(google.trash.size).toBe(0);
   });
 });

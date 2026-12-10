@@ -75,6 +75,9 @@ only requests that change the user's Google Photos are trash and restore, in
 tests in `extension/test/ops.test.ts` enforce this). Do not add any other (album edits, favourites…)
 unless the user explicitly asked for that change. Every write goes through the trash queue; every new
 write path needs tests for refusing protected photos.
+- The trash queue also waits, sending nothing, while the developer's switch on the website pauses trashing for
+  everyone (`site/status.json`, `duplicates/trashPause.ts`, `docs/pause-switch.md`); it fails open when the file
+  can't be read. Don't make it fail closed, and don't send anything with its request.
 - Search's sweep checks every photo again against the latest scan and the current protection choices
   just before queueing it; the trash queue checks it again against a fresh, complete scan just before
   sending. On a scan out of date (its albums read in full more than a day ago) the tabs still queue,

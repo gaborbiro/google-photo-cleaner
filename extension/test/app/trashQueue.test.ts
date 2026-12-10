@@ -30,7 +30,7 @@ async function setup(opts: { favourites?: number[]; videos?: number[] } = {}) {
   const source = new FakePhotos(Array.from({ length: 6 }, (_, i) => fakeItem(i, { isFavourite: opts.favourites?.includes(i) ?? false, mediaType: opts.videos?.includes(i) ? 'VIDEO' : 'PHOTO' })));
   await scan(source, inventory);
   let classification: Classification | null = await classifyLatest(inventory);
-  const deps: TrashQueueDeps = { account: 'account-a', review, trash, classify: async () => classification, now: () => NOW };
+  const deps: TrashQueueDeps = { account: 'account-a', review, trash, classify: async () => classification, paused: async () => null, now: () => NOW };
   return {
     review, trash, deps, source, inventory,
     /** As after a new library scan: classification follows the current library. */
@@ -169,9 +169,9 @@ describe('review decisions and the trash queue', () => {
     const checking = { ...deps, checkForNewPhotos: async () => { checks++; } };
     await review.recordDecision('account-a', 'g1', 'APPROVED', [item(1)], members(0, 1), NOW);
     await rescan(NOW + 25 * 3_600_000);
-    expect(await readTrashQueueStatus(checking)).toEqual({ counts: { QUEUED: 1 }, waitingReason: CHECKING_FIRST_TEXT, checkingFirst: true });
+    expect(await readTrashQueueStatus(checking)).toEqual({ counts: { QUEUED: 1 }, waitingReason: CHECKING_FIRST_TEXT, checkingFirst: true, paused: false });
     expect(checks).toBe(0);
-    expect(await processTrashQueue(checking)).toEqual({ counts: { QUEUED: 1 }, waitingReason: CHECKING_FIRST_TEXT, checkingFirst: true });
+    expect(await processTrashQueue(checking)).toEqual({ counts: { QUEUED: 1 }, waitingReason: CHECKING_FIRST_TEXT, checkingFirst: true, paused: false });
     expect(checks).toBe(1);
     expect(await trash.inTrash('account-a', [fakeDedupKey(1)])).toEqual(new Map([[fakeDedupKey(1), false]]));
     // Without a way to start one (no background page), it only waits.
@@ -185,7 +185,7 @@ describe('review decisions and the trash queue', () => {
     await review.recordDecision('account-a', 'g1', 'APPROVED', [item(1)], members(0, 1), NOW);
     await rescan(NOW, { stopEarly: true });
     expect(await processTrashQueue({ ...deps, checkForNewPhotos: async () => { checks++; } })).toEqual({
-      counts: { QUEUED: 1 }, waitingReason: 'Waiting: the library scan is unfinished. Finish it to continue.', checkingFirst: false,
+      counts: { QUEUED: 1 }, waitingReason: 'Waiting: the library scan is unfinished. Finish it to continue.', checkingFirst: false, paused: false,
     });
     expect(checks).toBe(0);
   });

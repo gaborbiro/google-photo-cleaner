@@ -15,8 +15,17 @@ export function waitsForPhotos(error: unknown): boolean {
   return error instanceof SourceError && (error.kind === 'SESSION' || error.kind === 'NO_PHOTOS_TAB');
 }
 
+/**
+ * Google Photos' page has lost the session values Photo Cleaner reads, and nothing else on it says whether it is signed in:
+ * a sign-out, or Google changed its page (page/rpc.ts). Both are said, with what to do for each.
+ */
+export const SIGNED_OUT_OR_CHANGED_TEXT =
+  'Google Photos looks signed out, or Google changed something. If it is signed out, sign in again at photos.google.com; ' +
+  'if not, check for a Photo Cleaner update.';
+
 /** What the user reads while it waits. */
 export function waitingForPhotosText(error: SourceError): string {
+  if (error.kind === 'SESSION' && error.maybeGoogleChange) return `${SIGNED_OUT_OR_CHANGED_TEXT} The scan continues by itself once it can.`;
   return error.kind === 'SESSION'
     ? 'Google Photos is signed out. Sign in again at photos.google.com; the scan continues by itself.'
     : 'Google Photos was closed. Open photos.google.com, signed in to this account; the scan continues by itself.';
@@ -33,6 +42,8 @@ export class SourceError extends Error {
     readonly request: RequestDetails | null = null,
     /** What the page script saw of Google's answer, as it reported it (checked before it is kept). */
     readonly diagnostic: unknown = null,
+    /** SESSION only: it may be Google's change rather than a sign-out (see OpError.maybeGoogleChange). */
+    readonly maybeGoogleChange = false,
   ) {
     super(message);
   }
@@ -116,7 +127,7 @@ export class OpPhotosSource implements PhotosSource, AnalysisSource {
     if (result === undefined) throw new SourceError('TRANSIENT', 'No answer from the extension');
     if (!result.ok) {
       const e = result.error;
-      throw new SourceError(e.kind, e.message, e.httpStatus ?? null, e.rpcCode ?? null, requestDetails(op, params), e.diagnostic ?? null);
+      throw new SourceError(e.kind, e.message, e.httpStatus ?? null, e.rpcCode ?? null, requestDetails(op, params), e.diagnostic ?? null, e.maybeGoogleChange === true);
     }
     return result.data as T;
   }

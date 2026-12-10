@@ -66,8 +66,11 @@ in a real packaged extension; no live GA configuration was available during auto
 Create event-scoped custom dimensions for the fields needed in reports: `schema_version`,
 `extension_version`, `setup_state`, `surface`, `source_surface`, `target_surface`, `result`, `feature`,
 `reason`, `actor`, `duration_bucket`, `attempt_kind`, `work_kind`, `state`, `milestone`, `decision`,
-`search_kind`, `action`, `source`, `blocked_reason` (Duplicates' blocked reason, since 0.6.14.17). Register before collecting production data. Do not register
-client/session IDs or local receipt keys as custom dimensions.
+`search_kind`, `action`, `source`, `blocked_reason` (Duplicates' blocked reason, since 0.6.14.17), and for `google_problem`
+(since 0.6.16.2) `stage`, `problem_kind`, `request` and `status_code` (Google's error code or the HTTP status, a
+number: register it as a dimension, not a metric). Register before collecting production data. Do not register
+client/session IDs or local receipt keys as custom dimensions. GA reserves parameter names that start with `google_`,
+`ga_` or `firebase_` and refuses to register them, so no parameter may be named that way.
 
 Use the seven funnels in [usage-events.md](usage-events.md). Filter each step by its event and fixed
 parameters (for example `surface_ready` with `surface=panel`, or `review_progress` with
@@ -88,6 +91,19 @@ before report exclusions; exclusions in one report do not clean every GA report.
 workflow can inspect raw events if needed, with separate cost/retention decisions. No such workflow
 or automation has been provisioned here. If spam requires revoking the submission secret, old
 legitimate extension versions using it also stop sending; replacement needs a new build.
+
+## Alert when Google changes something
+
+What is set up in GA: `feature_failed` is marked as a key event, and a custom insight emails hourly when Key events is
+at least 1, filtered to web traffic. The alert rides on the key event because GA couldn't build one on
+`google_problem`'s own count.
+
+Every `google_problem` (since 0.6.16.2, sent when Google Photos changes or refuses something, once a day per install
+for each different problem) comes with a `feature_failed`, so this alert covers it. When it fires, look at
+`google_problem` in an exploration: its `stage` and `request` say where to look first, and `status_code` gives
+Google's error code or the HTTP status. `problem_kind` `unclear_sign_in` alone, spread over several users, means
+Google's page lost the values Photo Cleaner reads while it couldn't tell whether the page was signed in. Then pause
+trashing if it is unsafe: [pause-switch.md](pause-switch.md).
 
 ## Publish as one coordinated release
 

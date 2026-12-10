@@ -3,6 +3,7 @@
 
 import { isReadOp, isWriteOp, type OpResult, type PageRequest, type PageResponse, type WriteOp } from '../shared/protocol';
 import { runOp, type PageEnvironment } from './ops';
+import type { SignInSigns } from './rpc';
 
 /** Runs a trash operation (trashOps.ts's runWriteOp); passed in only by Photo Cleaner's own page script. */
 export type WriteHandler = (env: PageEnvironment, op: WriteOp, params: Record<string, unknown>) => Promise<OpResult>;
@@ -32,6 +33,19 @@ export interface PageScriptConfig {
 }
 
 /**
+ * Whether the page shows Google's account button, a sign-in link and Google's sign-in cookie (only whether they are
+ * there: no address, name or cookie value is read). Links are found by where they go, not by their words or styling,
+ * so neither the user's language nor a new look changes the answer.
+ */
+export function readSignInSigns(doc: Document): SignInSigns {
+  return {
+    accountButton: doc.querySelector('a[href^="https://accounts.google.com/SignOutOptions"]') !== null,
+    signInLink: doc.querySelector('a[href^="https://accounts.google.com/ServiceLogin"], a[href^="https://accounts.google.com/signin"], a[href^="https://accounts.google.com/v3/signin"]') !== null,
+    sessionCookie: /(?:^|;\s*)(?:SAPISID|__Secure-3PAPISID)=/.test(doc.cookie),
+  };
+}
+
+/**
  * Answers this extension's requests from the page. After an extension reload the
  * previous page script stays alive in the page. Each injection claims ownership, and
  * older instances stop answering, so a request is never executed twice and never by
@@ -44,6 +58,7 @@ export function installPageScript({ channel, ownerKey, exposeAccountEmail = fals
 
   const env: PageEnvironment = {
     wiz: () => window.WIZ_global_data,
+    signIn: () => readSignInSigns(document),
     sourcePath: () => window.location.pathname,
     fetcher: (url, init) => window.fetch(url, init),
     sha256Hex: async (text) => {

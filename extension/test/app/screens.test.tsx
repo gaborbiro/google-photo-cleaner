@@ -26,7 +26,7 @@ import { ALL_PROTECTED, IndexedDbPreferences } from '../../src/app/shared/prefer
 import { IndexedDbProblemLog } from '../../src/app/shared/problemLog';
 import { IndexedDbJobStore } from '../../src/app/shared/store';
 import type { PageOp } from '../../src/shared/protocol';
-import { fakeAlbum, fakeDedupKey, fakeItem, FakeGoogle, FakePhotos, NOW, scan } from './fakes';
+import { fakeAlbum, fakeDedupKey, fakeItem, FakeGoogle, FakePhotos, FakeWebsite, NOW, scan } from './fakes';
 
 /** Every root a page creates, so each test can take its page down again. */
 const roots = vi.hoisted(() => [] as Root[]);
@@ -79,6 +79,8 @@ let sidePanelCalls: [string, unknown][];
 let runtimeListeners: Set<(message: unknown, sender: chrome.runtime.MessageSender) => void>;
 /** Google Photos' trash. */
 let google: FakeGoogle;
+/** Photo Cleaner's website, for the pause switch (site/status.json): the tabs read it while photos wait for the trash. */
+let website: FakeWebsite;
 let errors: MockInstance;
 
 /** Chrome's side of the extension: the background page answers who is signed in, previews, and Google Photos' trash. */
@@ -223,6 +225,8 @@ beforeEach(() => {
   sidePanelCalls = [];
   runtimeListeners = new Set();
   google = new FakeGoogle();
+  website = new FakeWebsite();
+  vi.stubGlobal('fetch', website.fetch);
   pretendExtension();
   pretendLayout();
   localStorage.clear();
@@ -1014,6 +1018,21 @@ describe('clicks and keys reach what they should', () => {
     await vi.waitFor(() => expect(labels(root)).toHaveLength(3), { timeout: 3_000 });
     expect(root.querySelectorAll('.queue-problems strong')).toHaveLength(2);
     expect(root.querySelector('.status-lines')!.textContent).not.toContain('could not be moved');
+  });
+
+  it("says above the tabs, whichever is open, when the developer's switch pauses trashing for everyone; not again in Duplicates", async () => {
+    await scannedAndAnalysed(indexedDB);
+    website.status = { pauseTrashing: true, message: 'Google changed its trash; an update is on its way.' };
+    const reviewStore = new IndexedDbReviewStore(indexedDB);
+    await reviewStore.recordDecision('account-a', 'elsewhere-4', 'APPROVED', [{ mediaKey: 'lib-4', dedupKey: fakeDedupKey(4) }], ['lib-4'], NOW);
+    const root = await open('review', '?account=account-a#categories');
+    await shows(root, 'Trashing is paused for now. Google changed its trash; an update is on its way.', 'Nothing in your library was changed');
+    expect(root.querySelector('header .queue-problems')!.textContent).toContain('Trashing is paused for now.');
+    expect(website.requests).not.toHaveLength(0);
+    await click(root, 'Duplicates');
+    await vi.waitFor(() => expect(labels(root)).toHaveLength(3), { timeout: 3_000 });
+    expect(root.querySelector('header .queue-problems')!.textContent).toContain('Trashing is paused for now.');
+    expect(root.querySelector('.status-lines')!.textContent).not.toContain('Trashing is paused');
   });
 
   // 2026-12-09: no warning before anything is queued (the owner's wish); the banner above the tabs speaks once photos wait.

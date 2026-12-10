@@ -10,7 +10,7 @@
 // every two seconds.
 
 import { MAX_TRASH_BATCH, type OpError, type OpResult, type PageOp } from '../../shared/protocol';
-import { INCOMPATIBLE_TEXT, isIncompatible, logGoogleProblem } from '../shared/googleProblems';
+import { INCOMPATIBLE_TEXT, isIncompatible, logGoogleProblem, trashWhere } from '../shared/googleProblems';
 import { StopTrashQueue, type TrashOutcome, type TrashService, type TrashTarget } from './trash';
 
 /** Runs one operation in a Photos tab signed in to [account]. */
@@ -84,7 +84,7 @@ export class GoogleTrash implements TrashService {
       const result = await this.call(account, 'listTrashPage', token ? { pageToken: token } : {});
       if (!result.ok) {
         // Rests too while Google limits requests or no Photos tab is signed in, as after a trash request.
-        this.noteProblem(result.error, 'trash: list');
+        this.noteProblem(result.error, 'list');
         if (isIncompatible(result.error.kind)) throw new StopTrashQueue(INCOMPATIBLE_TEXT);
         throw new Error(`The trash could not be read: ${result.error.message}`);
       }
@@ -106,7 +106,7 @@ export class GoogleTrash implements TrashService {
         ? { ok: false, error: { kind: 'TRANSIENT', message: 'Waiting before trying again' } }
         : await this.call(account, op, { account, dedupKeys: keys });
       const problem = answer.ok ? null : answer.error;
-      if (problem) this.noteProblem(problem, `trash: ${op}`);
+      if (problem) this.noteProblem(problem, op);
       if (problem && isIncompatible(problem.kind)) throw new StopTrashQueue(INCOMPATIBLE_TEXT);
 
       let where: Map<string, boolean>;
@@ -150,8 +150,8 @@ export class GoogleTrash implements TrashService {
     return { dedupKey, succeeded: false, error: `Tried ${sends} times, but ${where} (last problem: ${problem.message})` };
   }
 
-  private noteProblem(problem: OpError, where: string): void {
-    if (isIncompatible(problem.kind)) logGoogleProblem(where, problem);
+  private noteProblem(problem: OpError, request: Parameters<typeof trashWhere>[0]): void {
+    if (isIncompatible(problem.kind)) logGoogleProblem(trashWhere(request), problem);
     if (problem.kind === 'RATE_LIMIT') this.rest(REST_AFTER_RATE_LIMIT_MS, 'Waiting: Google is limiting requests; trying again in a minute.');
     if (problem.kind === 'NO_PHOTOS_TAB' || problem.kind === 'SESSION') this.rest(REST_WITHOUT_PHOTOS_MS, 'Waiting: open Google Photos, signed in to this account.');
   }

@@ -5,6 +5,7 @@ import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runOp, type PageEnvironment } from '../../src/page/ops';
+import { NO_SIGNS } from '../../src/page/rpc';
 import { IndexedDbInventoryStore } from '../../src/app/scan/inventoryStore';
 import { latestReport } from '../../src/app/scan/report';
 import { runScan } from '../../src/app/scan/session';
@@ -171,6 +172,7 @@ describe('from a real-looking answer to the copied diagnostics', () => {
     };
     return {
       wiz: () => ({ SNlM0e: 'AT_SESSION_TOKEN_abcdefghijklmnop', FdrFJe: '1', cfb2h: 'bl', eptZe: '/_/PhotosUi/', oPEP7c: EMAIL }),
+      signIn: () => NO_SIGNS,
       sourcePath: () => '/',
       fetcher: async (url, init) => {
         const rpcid = new URL(url).searchParams.get('rpcids')!;

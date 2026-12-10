@@ -20,7 +20,7 @@ async function queued() {
   await scan(source, inventory);
   await review.recordDecision('account-a', 'group', 'APPROVED', [{ mediaKey: 'lib-1', dedupKey: fakeDedupKey(1) }], ['lib-0', 'lib-1'], NOW);
   const send = vi.spyOn(trash, 'moveToTrash');
-  const deps = { account: 'account-a', review, trash, now: () => NOW, classify: () => classifyLatest(inventory) };
+  const deps = { account: 'account-a', review, trash, now: () => NOW, classify: () => classifyLatest(inventory), paused: async () => null };
   return { inventory, review, source, trash, send, deps };
 }
 

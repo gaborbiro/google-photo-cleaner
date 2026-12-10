@@ -308,6 +308,29 @@ describe('privacy vocabulary and view', () => {
     expect(checkedUsage({ name: 'surface_view', params: { surface: 'settings' } })).not.toBeNull();
   });
 
+  it("a change or refusal of Google's is reported in fixed codes and one whole number, never words (2026-12-10)", () => {
+    const problem = { feature: 'scan', stage: 'scan_album_list', problem_kind: 'changed', request: 'Z5xsfc', status_code: 0 };
+    expect(checkedUsage({ name: 'google_problem', params: problem })).toEqual({ name: 'google_problem', params: problem });
+    expect(checkedUsage({ name: 'google_problem', params: { ...problem, feature: 'account', stage: 'account_check', problem_kind: 'unclear_sign_in', request: 'none' } })).not.toBeNull();
+    expect(checkedUsage({ name: 'google_problem', params: { ...problem, stage: 'trash_send', request: 'trash_write', status_code: 400 } })).not.toBeNull();
+    expect(checkedUsage({ name: 'google_problem', params: { ...problem, status_code: 999 } })).not.toBeNull();
+    // Anything else is refused: words where a code goes, a request id from no list, a number out of range or not whole, a missing or extra field.
+    for (const params of [
+      { ...problem, stage: 'scan: album list' },
+      { ...problem, problem_kind: 'PROTOCOL' },
+      { ...problem, request: 'abcdef' },
+      { ...problem, status_code: '400' },
+      { ...problem, status_code: 1000 },
+      { ...problem, status_code: -1 },
+      { ...problem, status_code: 3.5 },
+      { ...problem, status_code: NaN },
+      { ...problem, message: 'Album row 3 has no key' },
+      { feature: 'scan', stage: 'scan_album_list', problem_kind: 'changed', request: 'Z5xsfc' },
+    ]) expect(checkedUsage({ name: 'google_problem', params })).toBeNull();
+    // A number is only accepted where the schema says so.
+    expect(checkedUsage({ name: 'surface_view', params: { surface: 7 } })).toBeNull();
+  });
+
   it('asks once a scan has finished; Settings offers it at any time; the popup and panel keep the checkbox, the Scan tab does not', () => {
     for (const place of ['surface', 'question'] as const) {
       expect(usageView('unknown', true, place, false).shown).toBe(false);

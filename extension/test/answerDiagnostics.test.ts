@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { runOp, type PageEnvironment } from '../src/page/ops';
-import { envelopeSummary } from '../src/page/rpc';
+import { envelopeSummary, NO_SIGNS } from '../src/page/rpc';
 import { partAt, skeleton, stringShape } from '../src/page/skeleton';
 import { runWriteOp } from '../src/page/trashOps';
 import { MAX_TRASH_BATCH, type AnswerDiagnostic, type OpResult } from '../src/shared/protocol';
@@ -16,6 +16,7 @@ const wiz = { SNlM0e: 'AT_SESSION_TOKEN_abcdefghijklmnop', FdrFJe: '1', cfb2h: '
 function env(body: () => string): PageEnvironment {
   return {
     wiz: () => wiz,
+  signIn: () => NO_SIGNS,
     sourcePath: () => '/',
     fetcher: async (url) => ({ ok: true, status: 200, redirected: false, url, text: async () => body() }) as Response,
     sha256Hex: async () => 'abcdef0123456789abcdef',

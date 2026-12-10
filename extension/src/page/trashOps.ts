@@ -30,7 +30,7 @@ function dedupKeys(params: Record<string, unknown>): string[] {
 
 async function dispatchWrite(env: PageEnvironment, op: WriteOp, params: Record<string, unknown>): Promise<object> {
   const keys = dedupKeys(params);
-  const tokens = readSessionTokens(env.wiz());
+  const tokens = readSessionTokens(env.wiz(), env.signIn);
   const account = await accountFingerprint(env, tokens);
   if (requiredString(params, 'account') !== account) {
     throw new OpFailure({ kind: 'NO_PHOTOS_TAB', message: 'This tab is not signed in to the account the photos belong to' });

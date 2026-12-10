@@ -855,8 +855,8 @@ export class DuplicatesReview {
       problemText: this.problem,
       queueText: this.queueText(),
       // A stopped queue says why among its problems, in the shared words for Google's changed answers.
-      // Checking for new photos first is said in the banner too (checkingFirstText), with how many wait.
-      queueWaitingText: this.queueStopped || this.queue?.checkingFirst ? null : this.queue?.waitingReason ?? null,
+      // Checking for new photos first is said in the banner too (checkingFirstText), with how many wait, as is a pause for everyone.
+      queueWaitingText: this.queueStopped || this.queue?.checkingFirst || this.queue?.paused ? null : this.queue?.waitingReason ?? null,
       tilePx: this.size.current.tilePx,
       canShrink: this.size.canShrink,
       canGrow: this.size.canGrow,

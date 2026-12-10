@@ -1,8 +1,10 @@
 // Optional usage statistics. Only this closed vocabulary may leave the computer.
+import { GOOGLE_READ_REQUEST_IDS } from '../../shared/protocol';
 import type { Job } from './job';
 
 const surfaces = ['popup', 'panel', 'review', 'scan', 'duplicates', 'categories', 'search', 'settings'] as const;
-const features = ['scan', 'analysis', 'duplicates', 'categories', 'search', 'trash', 'engine'] as const;
+/** 'account': the popup's and panel's check of which account Google Photos is signed in to. */
+const features = ['scan', 'analysis', 'duplicates', 'categories', 'search', 'trash', 'engine', 'account'] as const;
 const sources = ['duplicates', 'search', 'categories'] as const;
 /**
  * The ids of the categories and tags the Categories tab shows (search/clutterAxes.ts' AXIS_LIST without its
@@ -18,6 +20,29 @@ export const CATEGORY_IDS = [
 ] as const;
 const reasons = ['unknown', 'user', 'photos_closed', 'signed_out', 'google_changed', 'network', 'rate_limit', 'model', 'storage', 'stale_scan', 'unfinished_scan', 'not_scanned', 'protection', 'gentle', 'launch'] as const;
 const durations = ['under_10s', '10s_1m', '1m_5m', '5m_30m', '30m_2h', '2h_8h', '8h_plus', 'unknown'] as const;
+/**
+ * Where Google changed or refused something (shared/googleProblems.ts): the scan's listings, the analysis's library
+ * and previews, previews in the review tabs, the trash's sending, restoring and listing, and the account check.
+ */
+export const GOOGLE_STAGES = [
+  'scan_library', 'scan_favourites', 'scan_archive', 'scan_screenshots', 'scan_album_list', 'scan_album_contents',
+  'analysis_library', 'analysis_preview', 'review_preview', 'trash_send', 'trash_restore', 'trash_list', 'account_check',
+] as const;
+/**
+ * What Google did: `changed` an answer's shape (PROTOCOL), `refused` a request that no longer fits (BAD_REQUEST),
+ * answered with an `error_code` Photo Cleaner doesn't know (RPC_ERROR); `unclear_sign_in`: its page lost the session
+ * values and nothing else on it says whether it is signed in (page/rpc.ts); `other` for anything else.
+ */
+export const GOOGLE_PROBLEM_KINDS = ['changed', 'refused', 'error_code', 'unclear_sign_in', 'other'] as const;
+/**
+ * Which request: Google's own name for a reading one ([GOOGLE_READ_REQUEST_IDS]), 	rash_write for trashing or restoring
+ * (its name stays in page/trashOps.ts alone), or none (a preview, the page's session values).
+ */
+const googleRequests = [...GOOGLE_READ_REQUEST_IDS, 'trash_write', 'none'] as const;
+/** A whole number in this range: the only kind of number a parameter may carry. */
+interface Code { readonly min: number; readonly max: number }
+/** An HTTP status or Google's error code; 0 when there is neither. */
+const statusCode: Code = { min: 0, max: 999 };
 const schema = {
   usage_enabled: {},
   surface_view: { surface: surfaces },
@@ -63,12 +88,21 @@ const schema = {
   job_resumed: { feature: features, actor: ['user', 'automatic'] },
   feature_failed: { feature: features, reason: reasons },
   feature_blocked: { feature: features, reason: reasons },
+  /**
+   * Google changed or refused something (shared/googleProblems.ts, logGoogleProblem), in fixed codes only: never the
+   * message, the answer or anything about photos or the account. Once a day per install for each different problem.
+   */
+  google_problem: { feature: features, stage: GOOGLE_STAGES, problem_kind: GOOGLE_PROBLEM_KINDS, google_request: googleRequests, google_code: statusCode },
 } as const;
 
-export type UsageEvent = { [N in keyof typeof schema]: { name: N; params: { [P in keyof typeof schema[N]]: typeof schema[N][P] extends readonly string[] ? typeof schema[N][P][number] : never } } }[keyof typeof schema];
+type ParamValue<F> = F extends readonly string[] ? F[number] : F extends Code ? number : never;
+export type UsageEvent = { [N in keyof typeof schema]: { name: N; params: { [P in keyof typeof schema[N]]: ParamValue<typeof schema[N][P]> } } }[keyof typeof schema];
 export type UsageSurface = typeof surfaces[number];
 export type UsageFeature = typeof features[number];
 export type UsageReason = typeof reasons[number];
+export type GoogleStage = typeof GOOGLE_STAGES[number];
+export type GoogleProblemKind = typeof GOOGLE_PROBLEM_KINDS[number];
+export type GoogleRequest = typeof googleRequests[number];
 export type UsageAnswer = 'yes' | 'no' | 'unknown';
 export interface UsageConfig { measurementId: string; apiSecret: string; debug: boolean }
 declare const __PHOTO_CLEANER_USAGE__: UsageConfig | null;
@@ -80,17 +114,22 @@ export function checkedUsage(value: unknown): UsageEvent | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const event = value as Record<string, unknown>;
   if (Object.keys(event).sort().join(',') !== 'name,params' || typeof event.name !== 'string' || !Object.hasOwn(schema, event.name)) return null;
-  const fields = schema[event.name as keyof typeof schema] as Record<string, readonly string[]>;
+  const fields = schema[event.name as keyof typeof schema] as Record<string, readonly string[] | Code>;
   if (!event.params || typeof event.params !== 'object' || Array.isArray(event.params)) return null;
   const params = event.params as Record<string, unknown>;
   if (Object.keys(params).sort().join(',') !== Object.keys(fields).sort().join(',')) return null;
-  const clean: Record<string, string> = {};
+  const clean: Record<string, string | number> = {};
   for (const [key, allowed] of Object.entries(fields)) {
-    if (typeof params[key] !== 'string' || !allowed.includes(params[key] as string)) return null;
-    clean[key] = params[key] as string;
+    const value = params[key];
+    if (isCodeField(allowed) ? !isCode(value, allowed) : typeof value !== 'string' || !allowed.includes(value)) return null;
+    clean[key] = value as string | number;
   }
   return { name: event.name, params: clean } as UsageEvent;
 }
+
+const isCodeField = (field: readonly string[] | Code): field is Code => !Array.isArray(field);
+const isCode = (value: unknown, range: Code): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= range.min && value <= range.max;
 
 export function durationBucket(ms: number): typeof durations[number] {
   if (!Number.isFinite(ms) || ms < 0) return 'unknown';

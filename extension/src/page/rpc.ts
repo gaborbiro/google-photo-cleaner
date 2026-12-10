@@ -68,23 +68,62 @@ interface WizGlobalData {
   oPEP7c?: unknown;
 }
 
-/** Reads the page's session tokens on every call; they never leave the page. */
-export function readSessionTokens(wiz: WizGlobalData | undefined): SessionTokens {
+/**
+ * What else the page shows about being signed in, apart from the session values (see [readSessionTokens]): each
+ * only whether it is there, never what it holds.
+ */
+export interface SignInSigns {
+  /** Google's account button, the link to the account's sign-out options, which only a signed-in page has. */
+  accountButton: boolean;
+  /** A link to Google's sign-in page, which a signed-out page offers instead. */
+  signInLink: boolean;
+  /** The cookie Google's own pages sign their requests with (SAPISID), set only while signed in to Google. */
+  sessionCookie: boolean;
+}
+
+/** No signs read: a page that can't say either way. */
+export const NO_SIGNS: SignInSigns = { accountButton: false, signInLink: false, sessionCookie: false };
+
+/**
+ * Whether the page is signed in, by signs independent of its session values: so that a session value Google renamed
+ * is told from a sign-out. Settled only when the signs agree: signed in with the account button or the cookie and no
+ * sign-in link; signed out with a sign-in link and neither of the others.
+ */
+export function signInFrom(signs: SignInSigns): 'signed-in' | 'signed-out' | 'unsure' {
+  if (signs.signInLink && !signs.accountButton && !signs.sessionCookie) return 'signed-out';
+  if (!signs.signInLink && (signs.accountButton || signs.sessionCookie)) return 'signed-in';
+  return 'unsure';
+}
+
+/**
+ * Reads the page's session tokens on every call; they never leave the page. When one is missing, [signs] (read only then) tell a
+ * sign-out (SESSION) from Google having changed its page (PROTOCOL: the page is plainly signed in); when they can't,
+ * it is a SESSION failure that says it may be Google's change ([OpError.maybeGoogleChange]).
+ */
+export function readSessionTokens(wiz: WizGlobalData | undefined, signs: () => SignInSigns = () => NO_SIGNS): SessionTokens {
   const at = wiz?.SNlM0e;
   const fSid = wiz?.FdrFJe;
   const bl = wiz?.cfb2h;
   const path = wiz?.eptZe;
   const account = wiz?.oPEP7c;
-  if (
-    typeof at !== 'string' || at === '' ||
-    typeof fSid !== 'string' ||
-    typeof bl !== 'string' ||
-    typeof path !== 'string' ||
-    typeof account !== 'string' || account === ''
-  ) {
-    throw new OpFailure({ kind: 'SESSION', message: 'Google Photos session data not found on the page (signed out or page not loaded)' });
+  const missing = [
+    ...(typeof at !== 'string' || at === '' ? ['SNlM0e'] : []),
+    ...(typeof fSid !== 'string' ? ['FdrFJe'] : []),
+    ...(typeof bl !== 'string' ? ['cfb2h'] : []),
+    ...(typeof path !== 'string' ? ['eptZe'] : []),
+    ...(typeof account !== 'string' || account === '' ? ['oPEP7c'] : []),
+  ];
+  if (missing.length === 0) return { at: at as string, fSid: fSid as string, bl: bl as string, path: path as string, account: account as string };
+  // Google's names for the values, never what they hold.
+  const which = wiz === undefined ? 'the page has no WIZ_global_data' : `missing: ${missing.join(', ')}`;
+  switch (signInFrom(signs())) {
+    case 'signed-out':
+      throw new OpFailure({ kind: 'SESSION', message: `Google Photos is signed out on this page (${which})` });
+    case 'signed-in':
+      throw new OpFailure({ kind: 'PROTOCOL', message: `Google Photos is signed in, but its page no longer has the session values Photo Cleaner reads (${which})` });
+    case 'unsure':
+      throw new OpFailure({ kind: 'SESSION', maybeGoogleChange: true, message: `Google Photos session values not found, and the page doesn't say whether it is signed in (${which})` });
   }
-  return { at, fSid, bl, path, account };
 }
 
 export type Fetcher = (url: string, init: RequestInit) => Promise<Response>;

@@ -30,6 +30,8 @@ export interface TrashQueueStatus {
   counts: Partial<Record<TrashJobState, number>>;
   /** Why queued jobs are not moving, e.g. the library scan needs refreshing; null when they are. */
   waitingReason: string | null;
+  /** Trashing and restoring are paused for everyone ([TrashQueueDeps.paused]): [waitingReason] says so, in the banner above the tabs. */
+  paused: boolean;
   /**
    * Queued photos wait for a check for new photos, which the queue starts by itself when the scan is out of date
    * ([TrashQueueDeps.checkForNewPhotos]): the banner above the tabs says so.
@@ -61,6 +63,11 @@ export interface TrashQueueDeps {
    * where nothing may start a scan (a tab reading the queue's status).
    */
   checkForNewPhotos?: () => Promise<void>;
+  /**
+   * Why trashing and restoring wait for everyone, by the developer's switch on the website (trashPause.ts), or null.
+   * Asked before anything would be sent to Google; it never throws (it fails open).
+   */
+  paused: () => Promise<string | null>;
   now: () => number;
   batchSize?: number;
 }
@@ -83,27 +90,36 @@ export async function recoverInterrupted(deps: TrashQueueDeps): Promise<void> {
   }
 }
 
+/** Whether [counts] hold photos to send to Google: to the trash, or back from it. */
+const hasWrites = (counts: TrashQueueStatus['counts']) => (counts.QUEUED ?? 0) + (counts.RESTORE_REQUESTED ?? 0) > 0;
+
 /**
  * One pass of the trash queue:
  * 1. UNCERTAIN jobs are reconciled against the trash before anything is retried.
- * 2. Restorations requested by undo are carried out.
- * 3. Queued jobs are checked against a fresh, complete library scan: a photo no longer eligible
+ * 2. While the developer's switch pauses trashing ([TrashQueueDeps.paused]), nothing more happens: queued photos and
+ *    restores wait, unchanged.
+ * 3. Restorations requested by undo are carried out.
+ * 4. Queued jobs are checked against a fresh, complete library scan: a photo no longer eligible
  *    (now a favourite, in an album, archived, unknown) is BLOCKED; the rest are sent.
  */
 export async function processTrashQueue(deps: TrashQueueDeps): Promise<TrashQueueStatus> {
   const stopped = await deps.review.stoppedTrashReason(deps.account);
-  if (stopped) return { counts: await deps.review.jobCounts(deps.account), waitingReason: stopped, checkingFirst: false };
+  if (stopped) return { counts: await deps.review.jobCounts(deps.account), waitingReason: stopped, checkingFirst: false, paused: false };
   const resting = deps.trash.waitingReason?.() ?? null;
-  if (resting !== null) return { counts: await deps.review.jobCounts(deps.account), waitingReason: resting, checkingFirst: false };
+  if (resting !== null) return { counts: await deps.review.jobCounts(deps.account), waitingReason: resting, checkingFirst: false, paused: false };
   try {
     await reconcileUncertain(deps);
+    // Asked only with something to send, so the website hears from those who are trashing, not from every queue pass.
+    const counts = await deps.review.jobCounts(deps.account);
+    const paused = hasWrites(counts) ? await deps.paused() : null;
+    if (paused !== null) return { counts, waitingReason: paused, checkingFirst: false, paused: true };
     await restoreRequested(deps);
     const waiting = await sendQueued(deps);
-    return { counts: await deps.review.jobCounts(deps.account), waitingReason: waiting?.reason ?? null, checkingFirst: waiting?.checking ?? false };
+    return { counts: await deps.review.jobCounts(deps.account), waitingReason: waiting?.reason ?? null, checkingFirst: waiting?.checking ?? false, paused: false };
   } catch (error) {
     if (!(error instanceof StopTrashQueue)) throw error;
     await deps.review.stopTrashWork(deps.account, error.message, deps.now());
-    return { counts: await deps.review.jobCounts(deps.account), waitingReason: error.message, checkingFirst: false };
+    return { counts: await deps.review.jobCounts(deps.account), waitingReason: error.message, checkingFirst: false, paused: false };
   }
 }
 
@@ -111,11 +127,14 @@ export async function processTrashQueue(deps: TrashQueueDeps): Promise<TrashQueu
 export async function readTrashQueueStatus(deps: TrashQueueDeps): Promise<TrashQueueStatus> {
   const counts = await deps.review.jobCounts(deps.account);
   const stopped = await deps.review.stoppedTrashReason(deps.account);
-  if (stopped) return { counts, waitingReason: stopped, checkingFirst: false };
+  if (stopped) return { counts, waitingReason: stopped, checkingFirst: false, paused: false };
   const resting = deps.trash.waitingReason?.() ?? null;
-  if (resting !== null || (counts.QUEUED ?? 0) === 0) return { counts, waitingReason: resting, checkingFirst: false };
+  if (resting !== null || !hasWrites(counts)) return { counts, waitingReason: resting, checkingFirst: false, paused: false };
+  const paused = await deps.paused();
+  if (paused !== null) return { counts, waitingReason: paused, checkingFirst: false, paused: true };
+  if ((counts.QUEUED ?? 0) === 0) return { counts, waitingReason: null, checkingFirst: false, paused: false };
   const waiting = waitingOn(await deps.classify());
-  return { counts, waitingReason: waiting?.reason ?? null, checkingFirst: waiting?.checking ?? false };
+  return { counts, waitingReason: waiting?.reason ?? null, checkingFirst: waiting?.checking ?? false, paused: false };
 }
 
 const batch = (deps: TrashQueueDeps) => deps.batchSize ?? 25;

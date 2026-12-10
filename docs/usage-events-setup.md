@@ -66,7 +66,9 @@ in a real packaged extension; no live GA configuration was available during auto
 Create event-scoped custom dimensions for the fields needed in reports: `schema_version`,
 `extension_version`, `setup_state`, `surface`, `source_surface`, `target_surface`, `result`, `feature`,
 `reason`, `actor`, `duration_bucket`, `attempt_kind`, `work_kind`, `state`, `milestone`, `decision`,
-`search_kind`, `action`, `source`, `blocked_reason` (Duplicates' blocked reason, since 0.6.14.17). Register before collecting production data. Do not register
+`search_kind`, `action`, `source`, `blocked_reason` (Duplicates' blocked reason, since 0.6.14.17), and for `google_problem`
+(since 0.6.16.2) `stage`, `problem_kind`, `google_request` and `google_code` (Google's error code or the HTTP status, a
+number: register it as a dimension, not a metric). Register before collecting production data. Do not register
 client/session IDs or local receipt keys as custom dimensions.
 
 Use the seven funnels in [usage-events.md](usage-events.md). Filter each step by its event and fixed
@@ -88,6 +90,15 @@ before report exclusions; exclusions in one report do not clean every GA report.
 workflow can inspect raw events if needed, with separate cost/retention decisions. No such workflow
 or automation has been provisioned here. If spam requires revoking the submission secret, old
 legitimate extension versions using it also stop sending; replacement needs a new build.
+
+## Alert when Google changes something
+
+`google_problem` (since 0.6.16.2) is sent when Google Photos changes or refuses something, once a day per install for
+each different problem. For an email within hours, create a GA custom insight (Insights → Create → custom) on the
+event count of `google_problem`, checked hourly, firing when it is above 0 (or when two or more users have it, to skip
+one-off oddities), and add a second, daily one. Its `stage` and `google_request` say where to look first; `problem_kind`
+`unclear_sign_in` alone, spread over several users, means Google's page lost the values Photo Cleaner reads while it
+couldn't tell whether the page was signed in. Then pause trashing if it is unsafe: [pause-switch.md](pause-switch.md).
 
 ## Publish as one coordinated release
 

@@ -2,7 +2,7 @@
 // (line numbers in comments). No mutating RPC is reachable from here: the trash operations live in
 // trashOps.ts, which only Photo Cleaner's own page script includes.
 
-import type { AnswerDiagnostic, OpError, OpResult, ReadOp } from '../shared/protocol';
+import type { AnswerDiagnostic, GoogleReadRequestId, OpError, OpResult, ReadOp } from '../shared/protocol';
 import { scrubbed } from '../shared/scrub';
 import {
   DOCUMENTS_GROUP,
@@ -14,11 +14,13 @@ import {
   normalizeTimelinePage,
   normalizeTrashPage,
 } from './normalize';
-import { callRpc, OpFailure, readBody, readSessionTokens, type Fetcher, type SessionTokens } from './rpc';
+import { callRpc, OpFailure, readBody, readSessionTokens, type Fetcher, type SessionTokens, type SignInSigns } from './rpc';
 import { ANSWER_LIMITS, FOCUS_LIMITS, partAt, skeleton } from './skeleton';
 
 export interface PageEnvironment {
   wiz: () => Parameters<typeof readSessionTokens>[0];
+  /** What else the page shows about being signed in, read only when a session value is missing (rpc.ts). */
+  signIn: () => SignInSigns;
   sourcePath: () => string;
   fetcher: Fetcher;
   sha256Hex: (text: string) => Promise<string>;
@@ -139,10 +141,10 @@ export function diagnosed(error: unknown, rpcId: string, payload: unknown): OpFa
 async function dispatch(env: PageEnvironment, op: ReadOp, params: Record<string, unknown>): Promise<object> {
   if (op === 'fetchPreview') return fetchPreview(env, params);
 
-  const tokens = readSessionTokens(env.wiz());
+  const tokens = readSessionTokens(env.wiz(), env.signIn);
   const account = await accountFingerprint(env, tokens);
   /** Asks Google, and reads its answer with [normalize]; a failure of either says what was seen. */
-  const read = async <T extends object>(rpcId: string, data: unknown, normalize: (payload: unknown) => T): Promise<object> => {
+  const read = async <T extends object>(rpcId: GoogleReadRequestId, data: unknown, normalize: (payload: unknown) => T): Promise<object> => {
     let payload: unknown;
     try {
       payload = await callRpc(rpcId, data, tokens, env.sourcePath(), env.fetcher);

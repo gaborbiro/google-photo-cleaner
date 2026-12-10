@@ -7,7 +7,7 @@ import type { IndexedDbInventoryStore } from './inventoryStore';
 import { emitUsage } from '../shared/usageClient';
 import { durationBucket } from '../shared/usage';
 import type { AlbumStatus, ScanPhase, ScanRun } from './model';
-import { INCOMPATIBLE_TEXT, logGoogleProblem, refusedText, type GoogleProblem } from '../shared/googleProblems';
+import { INCOMPATIBLE_TEXT, logGoogleProblem, noteUnclearSignIn, refusedText, scanWhere, type GoogleProblem, type ScanRead } from '../shared/googleProblems';
 import { ScanStats } from '../shared/runStats';
 import { scrubbed } from '../../shared/scrub';
 import { canCarryAlbum, fullReadStartedAtMs, refreshBasis } from './quickRefresh';
@@ -373,7 +373,7 @@ class ScanSession {
    * Pages through one phase from its saved resume point. A saved page token that Google no
    * longer accepts restarts the phase from the beginning, once.
    */
-  private async pagedPhase(phase: ScanPhase, scope: string, label: string, fetchAndSave: (token: string | null) => Promise<string | null>): Promise<void> {
+  private async pagedPhase(phase: ScanPhase, scope: string, label: ScanRead, fetchAndSave: (token: string | null) => Promise<string | null>): Promise<void> {
     const cursor = await this.deps.store.cursor(this.run.id, phase, scope);
     if (cursor?.completed) return;
     let token = cursor?.nextPageToken ?? null;
@@ -392,7 +392,7 @@ class ScanSession {
         if (!(e instanceof RpcFailed)) throw e;
         if (!usingSavedToken) {
           if (phase === 'ALBUM_MEMBERS') throw e;
-          this.googleProblem = logGoogleProblem(`scan: ${label}`, e.error);
+          this.googleProblem = logGoogleProblem(scanWhere(label), e.error);
           throw new ScanStop('paused', refusedText(label, e.error.rpcCode ?? e.error.httpStatus), e.error);
         }
         this.notice = `The saved position in the ${label} expired; reading it again from the start.`;
@@ -411,7 +411,7 @@ class ScanSession {
 
   // --- request policy ---
 
-  private async request<T>(label: string, block: () => Promise<T>): Promise<T> {
+  private async request<T>(label: ScanRead, block: () => Promise<T>): Promise<T> {
     let transientFailures = 0;
     let rateLimits = 0;
     let rpcFailures = 0;
@@ -455,11 +455,12 @@ class ScanSession {
             break;
           case 'SESSION':
           case 'NO_PHOTOS_TAB':
+            noteUnclearSignIn(scanWhere(label), e);
             throw new ScanStop('paused', waitingForPhotosText(e), e);
           case 'PROTOCOL':
           case 'BAD_REQUEST':
           case 'PREVIEW_UNAVAILABLE': // a listing never fetches previews
-            this.googleProblem = logGoogleProblem(`scan: ${label}`, e);
+            this.googleProblem = logGoogleProblem(scanWhere(label), e);
             throw new ScanStop('failed', INCOMPATIBLE_TEXT, e);
         }
       }

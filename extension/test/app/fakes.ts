@@ -4,6 +4,7 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import type { TrashOutcome, TrashService, TrashTarget } from '../../src/app/duplicates/trash';
+import { TrashPause } from '../../src/app/duplicates/trashPause';
 import { IndexedDbInventoryStore } from '../../src/app/scan/inventoryStore';
 import type { AlbumRecord, EntryRef, InventoryItem } from '../../src/app/scan/model';
 import { classify, NONE_KEPT, type Classification } from '../../src/app/scan/report';
@@ -296,5 +297,26 @@ export class FakeGoogle {
   /** The trash and restore requests, oldest first: "moveToTrash: dedup-1,dedup-2". */
   changes(): string[] {
     return this.calls.filter((c) => c.op !== 'listTrashPage').map((c) => `${c.op}: ${(c.params['dedupKeys'] as string[]).join(',')}`);
+  }
+}
+
+/**
+ * Photo Cleaner's website, for the pause switch (duplicates/trashPause.ts): serves [status] as site/status.json,
+ * 'unreachable' as a failed request, or a string as the file's text (to test a broken file). Keeps what was asked.
+ */
+export class FakeWebsite {
+  status: unknown = { pauseTrashing: false, message: '' };
+  requests: { url: string; init: RequestInit }[] = [];
+
+  fetch = async (url: string, init: RequestInit): Promise<Response> => {
+    this.requests.push({ url, init });
+    if (this.status === 'unreachable') throw new TypeError('Failed to fetch');
+    if (this.status === 'not found') return new Response('Not found', { status: 404 });
+    return new Response(typeof this.status === 'string' ? this.status : JSON.stringify(this.status), { status: 200 });
+  };
+
+  /** A switch that reads this website, at [now], for [version]. */
+  pause(now: () => number = () => NOW, version = '0.6.16.1'): TrashPause {
+    return new TrashPause({ fetch: this.fetch, now, version, channel: null });
   }
 }

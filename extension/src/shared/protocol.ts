@@ -33,6 +33,17 @@ export function isWriteOp(value: unknown): value is WriteOp {
 
 export type PageOp = ReadOp | WriteOp;
 
+/**
+ * Google's names for the reading requests the page script sends (batchexecute rpcids): the library and archive
+ * listing, the favourites and Documents album listings, the album list, an album's contents, the Documents albums and
+ * the trash listing. The only ones page/ops.ts may send (its requests take this type), so usage statistics can name
+ * which one Google changed or refused by a fixed code. The trash request's own name stays in page/trashOps.ts alone
+ * (test/ops.test.ts): usage statistics call it trash_write.
+ */
+export const GOOGLE_READ_REQUEST_IDS = ['lcxiM', 'EzkLib', 'Z5xsfc', 'snAcKc', 'yQelMe', 'zy0IHe'] as const;
+
+export type GoogleReadRequestId = (typeof GOOGLE_READ_REQUEST_IDS)[number];
+
 /** At most this many photos in one trash or restore request. */
 export const MAX_TRASH_BATCH = 50;
 
@@ -59,6 +70,11 @@ export interface OpError {
   message: string;
   httpStatus?: number;
   rpcCode?: number;
+  /**
+   * SESSION only: the page's session values are missing, but nothing else on it says whether it is signed in
+   * (page/rpc.ts, readSessionTokens). It may be signed out, or Google may have changed its page: the user is told both.
+   */
+  maybeGoogleChange?: boolean;
   /** For a request to Google that failed: what the page script saw, for diagnosing it later. */
   diagnostic?: AnswerDiagnostic;
 }

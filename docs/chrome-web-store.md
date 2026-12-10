@@ -200,7 +200,9 @@ Find duplicate and unwanted photos in the user's Google Photos library and move 
 | Host: `https://photos.google.com/*` | Photo Cleaner works inside the user's signed-in Google Photos tab: it reads the photo list, favourites, archive and albums there, and trashes or restores the photos the user approves. |
 
 The AI model is downloaded from Hugging Face without a host permission: Hugging Face lets any page
-fetch model files (CORS), so the extension needs no access to its sites.
+fetch model files (CORS), so the extension needs no access to its sites. The same holds for the pause
+switch, `status.json` on Photo Cleaner's website (GitHub Pages answers with `Access-Control-Allow-Origin: *`,
+checked 2026-12-10; [pause-switch.md](pause-switch.md)).
 
 **Remote code:** No, I am not using remote code. (The AI runtime, ONNX Runtime Web, is packed into the
 extension under `ort/`; the model download is weights, which are data.)
@@ -211,7 +213,11 @@ extension under `ort/`; the model download is weights, which are data.)
 - **User activity**: the optional usage statistics (which screens were opened, how scans and reviews
   went, whether photos were approved for the trash, which of Photo Cleaner's own clutter categories was
   reviewed and what was done there), sent directly to Google Analytics only after consent. No photo,
-  account or search contents are sent.
+  account or search contents are sent. Since 0.6.16.2 this includes where Google Photos changed or
+  refused something, in fixed codes (`google_problem`): still User activity, nothing new to tick.
+
+The pause switch's check of the website sends no user data (no identifier, cookie or account detail; GitHub
+sees the IP address, as the policy says), so it adds no Data usage box either (checked 2026-12-10).
 
 Face detection finds where faces are (a box and five points), never who they are, so it is not
 biometric identification; there is no dashboard box for it beyond Website content. The privacy policy

@@ -14,7 +14,8 @@ import { pauseRunningJobs, resumeWaitingForPhotos } from '../shared/actions';
 import { CHANGES_CHANNEL } from '../shared/constants';
 import { eraseAllData } from '../shared/erase';
 import { plainMessage } from '../shared/errors';
-import { INCOMPATIBLE_TEXT, isIncompatible, logGoogleProblem, tabProblem } from '../shared/googleProblems';
+import { ACCOUNT_CHECK, INCOMPATIBLE_TEXT, isIncompatible, logGoogleProblem, tabProblem } from '../shared/googleProblems';
+import { SIGNED_OUT_OR_CHANGED_TEXT } from '../scan/source';
 import { ENGINE_FAILED_TEXT } from '../shared/job';
 import { keepProblemsHere, problemsSaved, recordUnexpectedReport } from '../shared/problemLog';
 import { IndexedDbJobStore } from '../shared/store';
@@ -163,9 +164,14 @@ async function accountOf(tab: chrome.tabs.Tab | undefined): Promise<AccountAnswe
   return reason.answer;
 }
 
+/**
+ * What the popup and panel say when a Photos tab couldn't say which account is signed in. A sign-out the page plainly
+ * shows is said as one; the rest is logged, and a sign-out that may be Google's change says both (page/rpc.ts).
+ */
 function accountProblem(error: OpError): string {
-  if (error.kind === 'SESSION') return 'Google Photos is signed out in this tab.';
-  logGoogleProblem('account check', error);
+  if (error.kind === 'SESSION' && !error.maybeGoogleChange) return 'Google Photos is signed out in this tab.';
+  logGoogleProblem(ACCOUNT_CHECK, error);
+  if (error.kind === 'SESSION') return SIGNED_OUT_OR_CHANGED_TEXT;
   if (isIncompatible(error.kind)) return INCOMPATIBLE_TEXT;
   return 'Google Photos is not answering right now. Reload the Google Photos tab, or try again in a minute.';
 }

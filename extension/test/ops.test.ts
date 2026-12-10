@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { previewUrl, runOp, type PageEnvironment } from '../src/page/ops';
+import { NO_SIGNS } from '../src/page/rpc';
 import { runWriteOp } from '../src/page/trashOps';
 import { isAllowedOp, isReadOp, READ_OPS, WRITE_OPS } from '../src/shared/protocol';
 import {
@@ -27,6 +28,7 @@ const wiz = { SNlM0e: 'AT', FdrFJe: '1', cfb2h: 'bl', eptZe: '/_/PhotosUi/', oPE
 function env(body: (url: string, init: RequestInit) => string, overrides: Partial<PageEnvironment> = {}): PageEnvironment {
   return {
     wiz: () => wiz,
+    signIn: () => NO_SIGNS,
     sourcePath: () => '/',
     fetcher: async (url, init) => ({
       ok: true,
@@ -109,9 +111,23 @@ describe('runOp', () => {
     expect(bad).toMatchObject({ ok: false, error: { kind: 'BAD_REQUEST' } });
   });
 
-  it('reports a signed-out page as a session failure', async () => {
-    const result = await runOp(env(() => '', { wiz: () => undefined }), 'listLibraryPage', {});
-    expect(result).toMatchObject({ ok: false, error: { kind: 'SESSION' } });
+  it("a page without its session values: signed out when it shows so, a change of Google's when it is plainly signed in, and both when it can't say", async () => {
+    const signedOut = { accountButton: false, signInLink: true, sessionCookie: false };
+    const signedIn = { accountButton: true, signInLink: false, sessionCookie: true };
+    const missing = { ...wiz, SNlM0e: undefined };
+    for (const op of ['status', 'listLibraryPage'] as const) {
+      expect(await runOp(env(() => '', { wiz: () => undefined, signIn: () => signedOut }), op, {}))
+        .toEqual({ ok: false, error: { kind: 'SESSION', message: 'Google Photos is signed out on this page (the page has no WIZ_global_data)' } });
+      expect(await runOp(env(() => '', { wiz: () => missing, signIn: () => signedIn }), op, {})).toEqual({ ok: false, error: {
+        kind: 'PROTOCOL', message: 'Google Photos is signed in, but its page no longer has the session values Photo Cleaner reads (missing: SNlM0e)',
+      } });
+      expect(await runOp(env(() => '', { wiz: () => missing }), op, {})).toMatchObject({ ok: false, error: { kind: 'SESSION', maybeGoogleChange: true } });
+    }
+    // A trash request too: nothing is sent.
+    let sent = 0;
+    const write = await runWriteOp(env(() => { sent++; return ''; }, { wiz: () => missing, signIn: () => signedIn }), 'moveToTrash', { account: 'abcdef0123456789', dedupKeys: [dedupKey('a')] });
+    expect(write).toMatchObject({ ok: false, error: { kind: 'PROTOCOL' } });
+    expect(sent).toBe(0);
   });
 
   it('a preview whose download breaks off is a network problem, not a changed answer', async () => {

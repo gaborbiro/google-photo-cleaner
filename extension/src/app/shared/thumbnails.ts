@@ -1,7 +1,7 @@
 // Thumbnails fetched through Google Photos for a workbench's photos, as Search fetches them: a few at a time, the
 // newest few hundred kept, a sharper one fetched once the photos are shown larger. Used by the Categories tab.
 
-import { previewProblem } from './googleProblems';
+import { previewProblem, type PreviewPlace } from './googleProblems';
 
 /** The most thumbnails kept: beyond them, the least recently fetched are dropped (and fetched again if needed). */
 export const THUMB_CACHE = 900;
@@ -16,7 +16,7 @@ export class Thumbnails {
   private fetching = 0;
 
   /** [where] names the workbench in a failure's log line; [changed] hears when a thumbnail arrives or fails. */
-  constructor(private readonly preview: (thumbUrl: string, sizePx: number) => Promise<string>, private readonly where: string, private readonly changed: () => void) {}
+  constructor(private readonly preview: (thumbUrl: string, sizePx: number) => Promise<string>, private readonly where: PreviewPlace, private readonly changed: () => void) {}
 
   url(mediaKey: string): string | null {
     return this.thumbs.get(mediaKey)?.url ?? null;

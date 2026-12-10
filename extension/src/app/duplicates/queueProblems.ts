@@ -39,6 +39,8 @@ export class QueueProblemsModel {
   private problems: TrashQueueProblems = NO_QUEUE_PROBLEMS;
   /** Photos queued while the queue checks for new photos first; 0 when it isn't. */
   private checkingFirst = 0;
+  /** Why trashing is paused for everyone (trashPause.ts), or null. */
+  private paused: string | null = null;
   private unreadable = false;
   private view: QueueProblemsView = { lines: [] };
 
@@ -50,9 +52,10 @@ export class QueueProblemsModel {
   getView = (): QueueProblemsView => this.view;
 
   /** The problems and the queue's status were read. */
-  set(problems: TrashQueueProblems, status: Pick<TrashQueueStatus, 'counts' | 'checkingFirst'>): void {
+  set(problems: TrashQueueProblems, status: Pick<TrashQueueStatus, 'counts' | 'checkingFirst' | 'paused' | 'waitingReason'>): void {
     this.problems = problems;
     this.checkingFirst = status.checkingFirst ? status.counts.QUEUED ?? 0 : 0;
+    this.paused = status.paused ? status.waitingReason : null;
     this.unreadable = false;
     this.publish();
   }
@@ -68,6 +71,7 @@ export class QueueProblemsModel {
     this.view = {
       lines: [
         ...(this.unreadable ? [QUEUE_UNREADABLE_TEXT] : []),
+        ...(this.paused !== null ? [this.paused] : []),
         ...(this.checkingFirst > 0 ? [checkingFirstText(this.checkingFirst)] : []),
         ...(p.stopped ? [QUEUE_STOPPED_TEXT] : []),
         ...(p.failed > 0 ? [`${count(p.failed, 'photo', 'photos')} could not be moved to the trash${reasonOf(p.failedReason)}.`] : []),

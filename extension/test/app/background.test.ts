@@ -300,6 +300,27 @@ describe('which account is signed in', () => {
     expect(await ask()).toEqual({ account: null, problem: 'Google Photos is signed out in this tab.', photosTabOpen: true, tabId: 2 });
   });
 
+  it("tells a sign-out from Google's change: a page plainly signed in without its session values is Google's change, logged; one that can't say is both (2026-12-10)", async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    tabs.query.mockResolvedValue([photos(2)]);
+    // A real sign-out (the page shows it, or a request was sent to sign-in): said as one, and nothing logged.
+    tabsAnswer({ 2: () => signedOut });
+    expect(await ask()).toMatchObject({ problem: 'Google Photos is signed out in this tab.' });
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('account check'), expect.anything());
+    // Plainly signed in, the values gone: Google changed its page.
+    tabsAnswer({ 2: () => ({ ok: false, error: { kind: 'PROTOCOL', message: 'Google Photos is signed in, but its page no longer has the session values Photo Cleaner reads (missing: SNlM0e)' } }) });
+    expect(await ask()).toMatchObject({ account: null, problem: expect.stringContaining('Google may have changed something') });
+    expect(warn).toHaveBeenCalledWith('Photo Cleaner: unexpected answer from Google Photos (account check)', expect.objectContaining({ kind: 'PROTOCOL' }));
+    // The signs can't settle it.
+    warn.mockClear();
+    tabsAnswer({ 2: () => ({ ok: false, error: { kind: 'SESSION', maybeGoogleChange: true, message: 'Google Photos session values not found' } }) });
+    expect(await ask()).toMatchObject({
+      account: null,
+      problem: 'Google Photos looks signed out, or Google changed something. If it is signed out, sign in again at photos.google.com; if not, check for a Photo Cleaner update.',
+    });
+    expect(warn).toHaveBeenCalledWith('Photo Cleaner: unexpected answer from Google Photos (account check)', expect.objectContaining({ kind: 'SESSION' }));
+  });
+
   it('without any answer, gives the first tab’s reason', async () => {
     tabs.query.mockResolvedValue([photos(1, { discarded: true }), photos(2, { discarded: true })]);
     expect(await ask()).toEqual({ account: null, problem: 'The Google Photos tab is asleep; click on it to wake it.', photosTabOpen: true, tabId: 1 });

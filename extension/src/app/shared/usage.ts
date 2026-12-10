@@ -112,6 +112,33 @@ export const USAGE_CONFIG: UsageConfig | null = typeof __PHOTO_CLEANER_USAGE__ =
 export const USAGE_POLICY = 'https://gaborbiro.github.io/google-photos-cleaner/privacy.html#usage';
 
 /** Rebuilds only exact approved fields; never spreads untrusted payloads into a request. */
+/**
+ * How long the same failure (feature and reason) counts once: a failure that comes back on every reload or every
+ * trashing (Clutter re-sorting after each one, 2026-12-10: 138 reports in an hour from one person) is one problem,
+ * and the error alert counts people, not retries. Hours apart it is reported again, so a weekly look still sees
+ * on how many days it came back.
+ */
+export const FAILURE_REPEAT_MS = 3_600_000;
+
+/**
+ * The local receipt (see UsageSender) that sends [event] at most once per [FAILURE_REPEAT_MS] for each feature and
+ * reason, for a failure; none for any other event.
+ */
+export function repeatReceipt(event: UsageEvent, atMs: number): string | undefined {
+  if (event.name !== 'feature_failed') return undefined;
+  return `failed:${event.params.feature}:${event.params.reason}:${Math.floor(atMs / FAILURE_REPEAT_MS)}`;
+}
+
+/**
+ * The receipts still worth keeping when [receipt] is added: a failure's receipts from earlier hours go, so a
+ * failure that comes back every hour for weeks never pushes the milestones' receipts out of the kept list.
+ */
+export function withReceipt(receipts: readonly string[], receipt: string): string[] {
+  const hour = /^failed:.*:(\d+)$/.exec(receipt)?.[1];
+  const kept = hour === undefined ? receipts : receipts.filter((r) => !r.startsWith('failed:') || r.endsWith(`:${hour}`));
+  return [...kept, receipt];
+}
+
 export function checkedUsage(value: unknown): UsageEvent | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const event = value as Record<string, unknown>;

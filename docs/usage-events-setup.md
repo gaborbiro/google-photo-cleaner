@@ -100,6 +100,11 @@ at least 1, filtered to web traffic. The alert rides on the key event because GA
 analysis after the AI failed part-way, which no one sees, is `analysis_restarted` instead (since 0.6.16.8), so it
 doesn't.
 
+The same failure (feature and reason) is sent at most once an hour per install (since 0.6.17.2,
+`repeatReceipt` in `usage.ts`). Before that, a failure that came back on every reload was sent every time: on
+2026-12-10 one person's Clutter tab failed on every re-sort while they trashed 118 photos, 138 events in an hour. So a
+count is now roughly "hours in which it happened", and the Users column is the one to read.
+
 Two saved explorations (Explore, owner's account): "Photo Cleaner errors (all feature_failed)" lists every error by
 feature, reason, extension version and date; "Google problems (open when the error alert fires)" breaks
 `google_problem` down by stage, problem_kind, request and status_code.
@@ -115,6 +120,8 @@ feature, reason, extension version and date; "Google problems (open when the err
   than one or two users? Also add `analysis_restarted` to its filter now and then: a few are normal, many from one user
   means the fresh start isn't helping.
 - **After each release**, look the next day and again after a week, filtered to the new `extension_version`.
+- **Times** in explorations (`Date + hour`) are in the property's reporting time zone (Admin → Property settings →
+  Property details), not the viewer's; GA has no time-zone column. The insight email says its hour in the same zone.
 - GA can't say who, or show messages and stacks. For a bug worth chasing, ask a user for Copy diagnostics.
 - The email can be quiet for other reasons: GA's insight emails are sometimes late or batched, and only users who agreed
   to usage statistics send anything. The weekly check is what catches slow trends the hourly alert doesn't.

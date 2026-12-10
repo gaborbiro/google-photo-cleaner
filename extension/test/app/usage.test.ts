@@ -70,6 +70,36 @@ describe('optional usage collection', () => {
     expect((await env.store.get()).sessionId).toBeGreaterThan(body.events[0].params.session_id);
   });
 
+  it('sends the same failure once an hour, however often it repeats, but each different failure and every other event', async () => {
+    // One person's Clutter tab failed on every re-sort while they trashed 118 photos (2026-12-10): 138 reports in an hour.
+    const env = environment();
+    const state = await env.sender.consent('yes');
+    const failed = (reason: string) => env.sender.record({ event: { name: 'feature_failed', params: { feature: 'categories', reason } }, epoch: state.epoch, atMs: env.now() });
+    const names = () => env.fetcher.mock.calls.map(([, init]) => JSON.parse(init.body).events.map((e: { name: string; params: { reason?: string } }) => `${e.name}:${e.params.reason ?? ''}`)).flat();
+    env.tick(3_600_000 - (env.now() % 3_600_000)); // the start of an hour
+    for (let i = 0; i < 20; i++) { await failed('unknown'); await env.send(); env.tick(60_000); }
+    await failed('google_changed');
+    expect(names().filter((n) => n.startsWith('feature_failed'))).toEqual(['feature_failed:unknown', 'feature_failed:google_changed']);
+    expect(names().filter((n) => n.startsWith('scan_started'))).toHaveLength(20); // other events are not held back
+    env.tick(40 * 60_000); // the next hour
+    await failed('unknown');
+    await failed('unknown');
+    expect(names().filter((n) => n === 'feature_failed:unknown')).toHaveLength(2);
+    // A restarted worker remembers it was sent.
+    const restarted = new UsageSender(new IndexedDbUsageStore(env.factory), config, env.fetcher, env.now);
+    await restarted.record({ event: { name: 'feature_failed', params: { feature: 'categories', reason: 'unknown' } }, epoch: state.epoch, atMs: env.now() });
+    expect(names().filter((n) => n === 'feature_failed:unknown')).toHaveLength(2);
+    // Only this hour's failure receipts are kept: weeks of one failure never push the milestones' receipts out.
+    expect((await env.store.get()).receipts.filter((r) => r.startsWith('failed:'))).toHaveLength(1);
+  });
+
+  it('keeps a repeating failure once before the answer, too', async () => {
+    const env = environment();
+    const state = await env.store.get();
+    for (let i = 0; i < 5; i++) await env.sender.record({ event: { name: 'feature_failed', params: { feature: 'categories', reason: 'unknown' } }, epoch: state.epoch, atMs: env.now() });
+    expect((await env.store.get()).kept).toHaveLength(1);
+  });
+
   it('rejects arbitrary strings, extra keys, stale epochs and pre-consent timestamps without leaking them', async () => {
     const env = environment();
     const first = await env.sender.consent('yes');

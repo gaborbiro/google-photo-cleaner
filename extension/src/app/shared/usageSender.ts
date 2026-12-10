@@ -2,7 +2,7 @@
 // Before the user answers, events are kept on this computer only and nothing is sent: at most
 // MAX_KEPT, none older than KEEP_MS. Allowing sends them, dated when they happened; declining drops them.
 import { BUILT_VERSION } from './version';
-import { checkedUsage, type UsageAnswer, type UsageConfig, type UsageEvent } from './usage';
+import { checkedUsage, repeatReceipt, withReceipt, type UsageAnswer, type UsageConfig, type UsageEvent } from './usage';
 import { IndexedDbUsageStore, type KeptUsage, type UsageState } from './usageStore';
 
 export interface UsageEnvelope { event: unknown; epoch: string; atMs: number; receipt?: string; engagementMs?: number }
@@ -112,6 +112,8 @@ export class UsageSender {
     if (!this.config || !event || typeof input.epoch !== 'string' || !Number.isFinite(input.atMs) ||
       (input.engagementMs !== undefined && (!Number.isFinite(input.engagementMs) || input.engagementMs < 1 || input.engagementMs > MAX_ENGAGEMENT_MS)) ||
       (input.receipt !== undefined && (typeof input.receipt !== 'string' || input.receipt.length > MAX_RECEIPT_LENGTH))) return;
+    // A failure without a receipt of its own gets one, so the same failure is sent once an hour (repeatReceipt).
+    const receipt = input.receipt ?? repeatReceipt(event, input.atMs);
     const generation = this.generation;
     if (this.waiting >= MAX_WAITING) return;
     this.waiting++;
@@ -124,8 +126,8 @@ export class UsageSender {
       const network = this.sent < MAX_SENDS_PER_MINUTE && this.active.size < MAX_REQUESTS_AT_ONCE;
       let send = false;
       const state = await this.store.change((state) => {
-        if (state.epoch !== input.epoch || (input.receipt && state.receipts.includes(input.receipt))) return state;
-        const receipts = input.receipt ? [...state.receipts, input.receipt].slice(-MAX_RECEIPTS) : state.receipts;
+        if (state.epoch !== input.epoch || (receipt && state.receipts.includes(receipt))) return state;
+        const receipts = receipt ? withReceipt(state.receipts, receipt).slice(-MAX_RECEIPTS) : state.receipts;
         if (state.answer === 'unknown') {
           // Kept, not sent. Engagement ticks every 15 seconds would crowd out the steps that matter.
           const kept = state.kept.filter((k) => now - k.atMs < KEEP_MS);

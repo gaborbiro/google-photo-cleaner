@@ -119,6 +119,11 @@ and copy the console (right-click the page → Inspect → Console).
    [speed-log.md](speed-log.md) for your computer (photos a second and the "Per photo (ms)"
    line, at full speed, after 10 minutes or more). More than 10% slower than its last row: find out why
    before releasing.
+   On a long analysis (an hour or more, thousands of photos), the background page's memory stays flat:
+   in the browser's task manager (Shift+Esc) the extension's "Photo Cleaner" background page and its
+   worker stay at about the same memory after the first few minutes, and Copy diagnostics shows no
+   "The face model failed: RangeError: Array buffer allocation failed" (0.6.16 kept about 2 MB of
+   previews a photo and ran out after about 7,600 photos).
 9. Copy diagnostics (review tab, Settings, the card above the version): under **Recent runs** there is one
    entry for the library read (pages and time per listing) and one for the analysis (photos done,
    where the time went, detail, full speed, the graphics card). The times roughly match what you

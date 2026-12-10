@@ -14,6 +14,7 @@ import { ALL_PROTECTED, IndexedDbPreferences } from '../shared/preferences';
 import { n } from '../shared/format';
 import { browserSizeMemory } from '../shared/photoSize';
 import { previewDataUrl } from '../shared/previews';
+import { timedPreview } from '../shared/previewTiming';
 import type { AxisList } from '../search/clutterAxes';
 import { ABOUT } from './about';
 import type { Batch, CategoriesDeps, CategoriesLibrary, CategoriesPhoto, CategoryTrashResult, PlaceInfo, ProtectionReason } from './categoriesModel';
@@ -214,7 +215,7 @@ export function categoriesDeps(account: string, stores: CategoriesStores = (shar
     },
     batches: () => batches(stores, account, places),
     embedQuery,
-    preview: (thumbUrl, sizePx) => previewDataUrl(account, thumbUrl, sizePx),
+    preview: timedPreview('clutter', (thumbUrl, sizePx) => previewDataUrl(account, thumbUrl, sizePx)),
     sizeMemory: browserSizeMemory('photo-cleaner.categories-photo-size'),
     now,
     random: Math.random,

@@ -9,6 +9,7 @@ import { runPageOp } from '../shared/pageOps';
 import { IndexedDbPreferences } from '../shared/preferences';
 import { browserSizeMemory } from '../shared/photoSize';
 import { previewDataUrl } from '../shared/previews';
+import { timedPreview } from '../shared/previewTiming';
 import { loadKept, type KeptBy } from '../shared/kept';
 import { IndexedDbChoicesStore } from '../categories/choices';
 import { GoogleTrash, type RunPageOp } from './googleTrash';
@@ -110,7 +111,7 @@ export function reviewDeps(account: string, stores: DuplicatesStores = sharedSto
       return undone;
     },
     stopKeeping: (groupId, mediaKey) => stores.choices.record(account, [{ mediaKey, kind: 'unkeep', atMs: now(), context: { tab: 'duplicates', groupId } }]),
-    preview: (thumbUrl, sizePx) => previewDataUrl(account, thumbUrl, sizePx),
+    preview: timedPreview('duplicates', (thumbUrl, sizePx) => previewDataUrl(account, thumbUrl, sizePx)),
     groupsLeft: async (count) => stores.review.saveSummary({ account, groupsToReview: count, atMs: now(), protection: await stores.preferences.protection(account) }),
     sizeMemory: browserSizeMemory('photo-cleaner.duplicates-photo-size'),
   };

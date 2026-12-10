@@ -350,6 +350,32 @@ running.
    pauses with "Photo Cleaner's background work couldn't start…", the background page closes, and
    Copy diagnostics lists "background page: could not start" with "Error: test". Resume carries on.
 
+## 7a. Freezes and slow previews
+
+What the tests can't do: a real browser's long frames, its "Page Unresponsive" dialog and Exit page
+(docs/usage-events.md, "Freezes and slow previews"). Use a big library if you can.
+
+1. **A freeze the page recovers from.** Open the review tab on Search, then its DevTools console
+   (F12), and freeze it for 10 s: `const t = Date.now(); while (Date.now() - t < 10000) {}`. Wait
+   a few seconds after it thaws, then Settings → Copy diagnostics: "Freezes" lists two for
+   `search`: one seen by the page (about 10 s, 1 long frame, "None of this page's scripts ran
+   long", as the console's code isn't one of them), one "stopped answering … seen by the service
+   worker". In a browser without Long Animation Frames the first says "long tasks" instead.
+2. **Exit page.** Freeze it for longer (`60000`); when the browser shows "Page Unresponsive —
+   Photo Cleaner", choose **Exit page**. Reopen the review tab and Copy diagnostics: a freeze for
+   `search` that "went away still frozen" (Exit page, or closed).
+3. **The background page.** During an analysis, `chrome://extensions` → Photo Cleaner → Inspect
+   views `engine.html`, and run the same 10 s loop there: Copy diagnostics lists a freeze of
+   `engine`, and, if the review tab was in front meanwhile, one for its tab with "None of this
+   page's scripts" (they share a process) and one from the service worker.
+4. **Hidden pages aren't freezes.** Leave the review tab in a background tab for 10 minutes, and
+   put the computer to sleep for a few minutes with it in front: no freeze is listed for it.
+5. **Preview timings.** Scroll through Search's results and Clutter's pages, then switch to another
+   browser tab: Copy diagnostics lists "Preview loading" lines for each tab, with typical and
+   slowest-tenth times and how many were fetched at once.
+6. With usage statistics on, the same show in GA's DebugView as `page_froze` (`seen_by` page and
+   service_worker) and `preview_speed`, with nothing but fixed codes.
+
 ## 8. When Google Photos changes
 
 These can't be triggered on purpose. If they ever appear, the message should say that Photo

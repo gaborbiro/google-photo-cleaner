@@ -26,10 +26,13 @@ import { IndexedDbJobStore, onJobsChanged } from '../shared/store';
 import { analyseAfterScan, checkForNewPhotosForQueue } from '../shared/actions';
 import { BUILT_VERSION } from '../shared/version';
 import { emitUsage } from '../shared/usageClient';
+import { watchThisPage } from '../shared/pageWatch';
 import { reportFailure } from '../shared/failureReason';
 import type { PauseReason } from '../shared/usage';
 
 keepProblemsHere();
+// Its long tasks can block the other pages of the extension too, which usually share its process: watched, without a heartbeat (it is never visible).
+watchThisPage('engine', false);
 
 const jobs = new IndexedDbJobStore();
 const inventory = new IndexedDbInventoryStore();

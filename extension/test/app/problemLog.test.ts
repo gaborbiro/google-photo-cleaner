@@ -19,7 +19,11 @@ import {
   IndexedDbProblemLog,
   keepProblems,
   MAX_PROBLEMS,
+  MAX_FREEZES,
+  MAX_PREVIEW_SUMMARIES,
   MAX_RUNS,
+  type FreezeEntry,
+  type PreviewEntry,
   PROBLEM_MAX_AGE_MS,
   problemsSaved,
   recordProblem,
@@ -209,7 +213,7 @@ describe('from a real-looking answer to the copied diagnostics', () => {
     });
 
     const job = endJob(reportProgress(startScanJob(FINGERPRINT, NOW), progress.at(-1)!, NOW), 'failed', INCOMPATIBLE_TEXT, NOW);
-    const text = diagnosticsText({ version: '0.4.13', nowMs: NOW, scan: job, analysis: null, problems: [entry!], runs: [], report: await latestReport(inventory, FINGERPRINT, ALL_PROTECTED, NOW), usageAnswer: 'yes', usageConfigured: true });
+    const text = diagnosticsText({ version: '0.4.13', nowMs: NOW, scan: job, analysis: null, problems: [entry!], runs: [], freezes: [], previews: [], report: await latestReport(inventory, FINGERPRINT, ALL_PROTECTED, NOW), usageAnswer: 'yes', usageConfigured: true });
     expect(text).toContain('scan: album list');
     expect(text).toContain('Request: listAlbumsPage (Z5xsfc) · sent with nothing');
     expect(text).toContain('Gave up at: [0][1]');
@@ -249,5 +253,27 @@ describe('run summaries in the log', () => {
     const problems = await log.recent(NOW);
     expect(problems).toHaveLength(MAX_PROBLEMS);
     expect(problems.at(-1)!.where).toBe('kept');
+  });
+});
+describe('freezes and preview timings in the log', () => {
+  const freeze = (i: number): FreezeEntry => ({
+    type: 'freeze', atMs: NOW + i, version: '1', surface: 'search', seenBy: 'page', durationMs: 1_000 + i, ending: 'recovered', measuredBy: 'long animation frames', frames: 1, scripts: [], libraryPhotos: null,
+  });
+  const previews = (i: number): PreviewEntry => ({ type: 'previews', atMs: NOW + i, version: '1', surface: 'clutter', count: 50, failed: 0, typicalMs: 300, slowMs: 900, slowestMs: 1_200 + i, mostAtOnce: 6 });
+
+  it(`keeps the newest ${MAX_FREEZES} freezes and ${MAX_PREVIEW_SUMMARIES} preview timings, each apart, without pushing out problems or runs`, async () => {
+    const log = new IndexedDbProblemLog(new IDBFactory());
+    await log.add({ ...problem('kept'), atMs: NOW, version: '1' });
+    await log.saveRun({ type: 'run', runKey: 'r', version: '1', startedAtMs: NOW, atMs: NOW, outcome: 'completed', stats: { stage: 'library read', listings: {} } });
+    for (let i = 0; i < MAX_FREEZES + 4; i++) await log.addFreeze(freeze(i));
+    for (let i = 0; i < MAX_PREVIEW_SUMMARIES + 4; i++) await log.addPreviews(previews(i));
+    const freezes = await log.recentFreezes(NOW);
+    expect(freezes).toHaveLength(MAX_FREEZES);
+    expect(freezes[0]).toEqual({ ...freeze(MAX_FREEZES + 3), id: expect.any(Number) });
+    const timings = await log.recentPreviews(NOW);
+    expect(timings).toHaveLength(MAX_PREVIEW_SUMMARIES);
+    expect(timings[0]!.slowestMs).toBe(1_200 + MAX_PREVIEW_SUMMARIES + 3);
+    expect((await log.recent(NOW)).map((p) => p.where)).toEqual(['kept']);
+    expect(await log.recentRuns(NOW)).toHaveLength(1);
   });
 });

@@ -11,6 +11,7 @@ import { IndexedDbInventoryStore } from '../scan/inventoryStore';
 import { IndexedDbPreferences } from '../shared/preferences';
 import { browserSizeMemory } from '../shared/photoSize';
 import { previewDataUrl } from '../shared/previews';
+import { timedPreview } from '../shared/previewTiming';
 import { type LibraryPhoto, type SearchDeps, type SearchLibrary, type SweepResult } from './searchModel';
 import type { MediaKey } from '../../shared/ids';
 
@@ -95,7 +96,7 @@ export function searchDeps(account: string, stores: SearchStores = (shared ??= s
       if (undone?.kind === 'APPROVED') wake();
       return undone;
     },
-    preview: (thumbUrl, sizePx) => previewDataUrl(account, thumbUrl, sizePx),
+    preview: timedPreview('search', (thumbUrl, sizePx) => previewDataUrl(account, thumbUrl, sizePx)),
     sizeMemory: browserSizeMemory('photo-cleaner.search-photo-size'),
   };
 }

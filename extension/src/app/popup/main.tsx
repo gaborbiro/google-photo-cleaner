@@ -2,11 +2,12 @@
 
 import { createRoot } from 'react-dom/client';
 import { UsageCard, useUsageSurface } from '../ui/UsageCard';
-import { openPhotos, send, showPanel, useSignedInScan, useStartOverWhenErased } from '../ui/hooks';
+import { openPhotos, send, showPanel, usePageWatch, useSignedInScan, useStartOverWhenErased } from '../ui/hooks';
 import { ScanCard, StorageProblem } from '../ui/JobCard';
 
 function Popup() {
   useUsageSurface('popup');
+  usePageWatch('popup');
   useStartOverWhenErased();
   const { view, scan, analysis, report, launch } = useSignedInScan();
   const { panelTab } = view;

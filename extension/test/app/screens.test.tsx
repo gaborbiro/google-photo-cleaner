@@ -74,6 +74,8 @@ let account: AccountAnswer | { error: string } | (() => Promise<AccountAnswer>);
 let sent: { kind: string; [key: string]: unknown }[];
 /** The background page's answer to erasing, or a function giving it (it may never come, or reject). */
 let eraseAnswer: { ok?: true; error?: string } | (() => Promise<unknown>);
+/** The heartbeat ports the pages opened to the service worker, with what each posted. */
+let ports: { name: string; posted: unknown[]; disconnected: boolean }[];
 /** What the pages asked of Chrome's side panel, in order. */
 let sidePanelCalls: [string, unknown][];
 let runtimeListeners: Set<(message: unknown, sender: chrome.runtime.MessageSender) => void>;
@@ -110,6 +112,11 @@ function pretendExtension() {
       },
       getURL: (path: string) => `chrome-extension://photo-cleaner/${path}`,
       getManifest: () => ({ version: '1.2.3' }),
+      connect: ({ name }: { name: string }) => {
+        const port = { name, posted: [] as unknown[], disconnected: false };
+        ports.push(port);
+        return { name, onDisconnect: { addListener: () => {} }, postMessage: (message: unknown) => port.posted.push(message), disconnect: () => { port.disconnected = true; } };
+      },
       onMessage: {
         addListener: (listener: (message: unknown, sender: chrome.runtime.MessageSender) => void) => { runtimeListeners.add(listener); },
         removeListener: (listener: (message: unknown, sender: chrome.runtime.MessageSender) => void) => { runtimeListeners.delete(listener); },
@@ -221,6 +228,7 @@ beforeEach(() => {
   vi.stubGlobal('indexedDB', new IDBFactory()); // each test its own saved data
   account = SIGNED_IN;
   sent = [];
+  ports = [];
   eraseAnswer = { ok: true };
   sidePanelCalls = [];
   runtimeListeners = new Set();
@@ -427,6 +435,21 @@ describe('the pages draw', () => {
     const root = await open('review', '?account=account-a');
     await click(root, 'Duplicates');
     await shows(root, '2 photos are not analysed yet', 'D · Trash selected');
+  });
+
+  it('each page beats to the service worker while shown, the review tab as its open tab, and stops when taken down (freezes)', async () => {
+    const popup = await open('popup');
+    await shows(popup, 'Photo Cleaner');
+    await vi.waitFor(() => expect(ports.map((p) => [p.name, p.posted[0]])).toEqual([['photo-cleaner-heartbeat', { kind: 'beat', surface: 'popup', visible: true }]]));
+    for (const mounted of roots.splice(0)) mounted.unmount();
+    expect(ports[0]!.disconnected).toBe(true);
+    const root = await open('review', '?account=account-a');
+    await shows(root, 'Scan library');
+    await vi.waitFor(() => expect(ports[1]?.posted[0]).toEqual({ kind: 'beat', surface: 'scan', visible: true }));
+    await click(root, 'Search');
+    // One port for the page, whichever tab shows; the next beat names the tab.
+    await vi.waitFor(() => expect(ports[1]!.posted.at(-1)).toEqual({ kind: 'beat', surface: 'search', visible: true }), { timeout: 3_000 });
+    expect(ports).toHaveLength(2);
   });
 
   it('review tab before any scan: every tab says what to do first', async () => {

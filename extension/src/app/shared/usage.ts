@@ -62,6 +62,29 @@ export const GOOGLE_PROBLEM_KINDS = ['changed', 'refused', 'error_code', 'unclea
  * (its name stays in page/trashOps.ts alone), or none (a preview, the page's session values).
  */
 const googleRequests = [...GOOGLE_READ_REQUEST_IDS, 'trash_write', 'none'] as const;
+/** Where a page froze: the popup, the panel, the review tab's tab (as surface_view names it) or the background page. */
+export const FREEZE_SURFACES = [...surfaces, 'engine'] as const;
+/**
+ * How long a freeze lasted (page_froze): a page is frozen from 1 s. closed_frozen: the page went away while frozen
+ * (Exit page, or closed), so how long it would have lasted is unknown.
+ */
+export const FREEZE_DURATIONS = ['1s_5s', '5s_30s', '30s_plus', 'closed_frozen'] as const;
+/** Who saw the freeze: the page itself once it could run again (its long frames), or the service worker (its beats stopped). */
+export const FREEZE_SEEN_BY = ['page', 'service_worker'] as const;
+/**
+ * What ran during a freeze the page saw: `ours`, Photo Cleaner's own script in that page; `none`, no script of that
+ * page (layout, garbage collection, or another page of the extension sharing its process, such as the background
+ * page); `unknown` when the browser can't say (no Long Animation Frames, or the service worker's heartbeat).
+ */
+export const FREEZE_SCRIPTS = ['ours', 'none', 'unknown'] as const;
+/** The library's size: the largest library read so far on this computer, `none` before any. */
+export const LIBRARY_SIZES = ['none', 'under_1k', '1k_10k', '10k_50k', '50k_100k', '100k_plus'] as const;
+/** The tabs that show previews of photos (preview_speed). */
+export const PREVIEW_SURFACES = ['duplicates', 'clutter', 'search'] as const;
+/** How long a preview took, from asking Google Photos for it to having it. */
+export const PREVIEW_SPEEDS = ['under_250ms', '250ms_1s', '1s_3s', '3s_10s', '10s_plus'] as const;
+/** The most previews being fetched at once, in the whole review tab. */
+export const PREVIEWS_AT_ONCE = ['1', '2_6', '7_20', '21_plus'] as const;
 /** A whole number in this range: the only kind of number a parameter may carry. */
 interface Code { readonly min: number; readonly max: number }
 /** An HTTP status or Google's error code; 0 when there is neither. */
@@ -118,7 +141,20 @@ const schema = {
    * message, the answer or anything about photos or the account. Once a day per install for each different problem.
    */
   google_problem: { feature: features, stage: GOOGLE_STAGES, problem_kind: GOOGLE_PROBLEM_KINDS, request: googleRequests, status_code: statusCode },
+  /**
+   * A page froze for a second or more (shared/pageWatch.ts, background/freezeWatch.ts): one per freeze, at most
+   * [MAX_FREEZES_SENT] per page from the page itself; the details stay in the problem log (Copy diagnostics).
+   */
+  page_froze: { surface: FREEZE_SURFACES, duration_bucket: FREEZE_DURATIONS, library_size: LIBRARY_SIZES, seen_by: FREEZE_SEEN_BY, script: FREEZE_SCRIPTS },
+  /**
+   * How fast previews came, per batch of previews in one tab (shared/previewTiming.ts): the typical (median) and
+   * the slowest tenth's (90th percentile) time, the most fetched at once, and whether any failed.
+   */
+  preview_speed: { surface: PREVIEW_SURFACES, typical_bucket: PREVIEW_SPEEDS, slow_bucket: PREVIEW_SPEEDS, at_once_bucket: PREVIEWS_AT_ONCE, failed: ['none', 'some', 'most'], library_size: LIBRARY_SIZES },
 } as const;
+
+/** The most page_froze events one page sends of the freezes it sees itself; beyond them only the problem log keeps them. */
+export const MAX_FREEZES_SENT = 50;
 
 type ParamValue<F> = F extends readonly string[] ? F[number] : F extends Code ? number : never;
 export type UsageEvent = { [N in keyof typeof schema]: { name: N; params: { [P in keyof typeof schema[N]]: ParamValue<typeof schema[N][P]> } } }[keyof typeof schema];
@@ -129,6 +165,13 @@ export type PauseReason = typeof PAUSE_REASONS[number];
 export type GoogleStage = typeof GOOGLE_STAGES[number];
 export type GoogleProblemKind = typeof GOOGLE_PROBLEM_KINDS[number];
 export type GoogleRequest = typeof googleRequests[number];
+export type FreezeSurface = typeof FREEZE_SURFACES[number];
+export type FreezeDuration = typeof FREEZE_DURATIONS[number];
+export type FreezeScript = typeof FREEZE_SCRIPTS[number];
+export type LibrarySize = typeof LIBRARY_SIZES[number];
+export type PreviewSurface = typeof PREVIEW_SURFACES[number];
+export type PreviewSpeed = typeof PREVIEW_SPEEDS[number];
+export type PreviewsAtOnce = typeof PREVIEWS_AT_ONCE[number];
 export type UsageAnswer = 'yes' | 'no' | 'unknown';
 export interface UsageConfig { measurementId: string; apiSecret: string; debug: boolean }
 declare const __PHOTO_CLEANER_USAGE__: UsageConfig | null;
@@ -160,6 +203,29 @@ const isCode = (value: unknown, range: Code): value is number =>
 export function durationBucket(ms: number): typeof durations[number] {
   if (!Number.isFinite(ms) || ms < 0) return 'unknown';
   return durations[[10_000, 60_000, 300_000, 1_800_000, 7_200_000, 28_800_000].findIndex((edge) => ms < edge)] ?? '8h_plus';
+}
+
+/** A freeze of [ms] (1 s or more); [closed] when the page went away while frozen. */
+export function freezeBucket(ms: number, closed = false): FreezeDuration {
+  if (closed) return 'closed_frozen';
+  return ms < 5_000 ? '1s_5s' : ms < 30_000 ? '5s_30s' : '30s_plus';
+}
+
+/** [photos] in the largest library read; null before any. */
+export function librarySizeBucket(photos: number | null): LibrarySize {
+  if (photos === null || !Number.isFinite(photos) || photos <= 0) return 'none';
+  const below = [1_000, 10_000, 50_000, 100_000].findIndex((edge) => photos < edge);
+  return below === -1 ? '100k_plus' : LIBRARY_SIZES[below + 1]!;
+}
+
+/** A preview that took [ms]. */
+export function previewSpeedBucket(ms: number): PreviewSpeed {
+  return PREVIEW_SPEEDS[[250, 1_000, 3_000, 10_000].findIndex((edge) => ms < edge)] ?? '10s_plus';
+}
+
+/** [count] previews fetched at once (at least one). */
+export function previewsAtOnceBucket(count: number): PreviewsAtOnce {
+  return count <= 1 ? '1' : count <= 6 ? '2_6' : count <= 20 ? '7_20' : '21_plus';
 }
 
 /**

@@ -5,7 +5,7 @@
 import type { ReportView } from '../scan/report';
 import { n } from './format';
 import type { AnalysisJob, ScanJob } from './job';
-import { MAX_PROBLEMS, MAX_RUNS, PROBLEM_MAX_AGE_MS, type ProblemEntry, type RunEntry } from './problemLog';
+import { MAX_FREEZES, MAX_PREVIEW_SUMMARIES, MAX_PROBLEMS, MAX_RUNS, PROBLEM_MAX_AGE_MS, type FreezeEntry, type FrameScript, type PreviewEntry, type ProblemEntry, type RunEntry } from './problemLog';
 import type { AnalysisRunStats, ListingStats, ReadKind, RefreshAuditOutcome, ScanRunStats } from './runStats';
 import type { UsageAnswer } from './usage';
 
@@ -19,6 +19,10 @@ export interface DiagnosticsInput {
   problems: ProblemEntry[];
   /** The recent runs' summaries, the latest-started first. */
   runs: RunEntry[];
+  /** The recent freezes of the extension's pages, newest first. */
+  freezes: FreezeEntry[];
+  /** The recent preview timings, newest first. */
+  previews: PreviewEntry[];
   /** The protection report of the account's latest scan; null without one (or while it is worked out). */
   report: ReportView | null;
   /** The answer to the usage statistics question; null when it could not be read. */
@@ -161,6 +165,32 @@ function runLines(run: RunEntry, number: number): string[] {
   ];
 }
 
+/** "review.js · renderGrid at 12,345": a script, as precisely as the browser said. */
+function scriptPlace(s: FrameScript): string {
+  const where = [s.file || 'no file', s.fn || null, s.at === null ? null : `at ${n(s.at)}`].filter((p) => p !== null).join(' · ');
+  return `${where}: ${spanText(s.durationMs)}${s.layoutMs > 0 ? ` (forced layout ${spanText(s.layoutMs)})` : ''}${s.invoker ? `, started by ${s.invoker}` : ''}`;
+}
+
+function freezeLines(f: FreezeEntry, number: number): string[] {
+  const how = f.seenBy === 'page'
+    ? `froze ${spanText(f.durationMs)}, seen by the page (${n(f.frames)} ${f.measuredBy === 'long tasks' ? 'long tasks' : 'long frames'} of 1 s or more)`
+    : f.ending === 'closed frozen' ? `stopped answering, then went away still frozen after ${spanText(f.durationMs)} (Exit page, or closed)`
+      : f.ending === 'still frozen' ? `stopped answering, still frozen after ${spanText(f.durationMs)}`
+        : `stopped answering for ${spanText(f.durationMs)}, seen by the service worker`;
+  const scripts = f.seenBy === 'service worker' ? []
+    : f.measuredBy === 'long tasks' ? ['   This browser does not say which scripts ran.']
+      : f.scripts.length === 0 ? ['   None of this page’s scripts ran long: layout, memory clean-up, or another page of the extension sharing its process.']
+        : ['   Scripts, the longest first:', ...f.scripts.map((s) => `     ${scriptPlace(s)}`)];
+  return [
+    `${number}. ${when(f.atMs)} · version ${f.version} · ${f.surface} · ${how} · library ${f.libraryPhotos === null ? 'not read yet' : `${n(f.libraryPhotos)} photos`}`,
+    ...scripts,
+  ];
+}
+
+function previewLines(p: PreviewEntry, number: number): string {
+  return `${number}. ${when(p.atMs)} · version ${p.version} · ${p.surface} · ${n(p.count)} previews · typical ${spanText(p.typicalMs)} · slowest tenth ${spanText(p.slowMs)} · slowest ${spanText(p.slowestMs)} · up to ${n(p.mostAtOnce)} at once${p.failed > 0 ? ` · ${n(p.failed)} failed` : ''}`;
+}
+
 /** The text Copy diagnostics copies. */
 export function diagnosticsText(input: DiagnosticsInput): string {
   const days = Math.round(PROBLEM_MAX_AGE_MS / 86_400_000);
@@ -184,6 +214,16 @@ export function diagnosticsText(input: DiagnosticsInput): string {
       ? `Runs: none in the last ${days} days.`
       : `Recent runs, the latest first (${input.runs.length}; the last ${MAX_RUNS} of ${days} days are kept):`,
     ...input.runs.flatMap((run, i) => runLines(run, i + 1)),
+    '',
+    input.freezes.length === 0
+      ? `Freezes: none in the last ${days} days.`
+      : `Freezes of a second or more, newest first (${input.freezes.length}; the last ${MAX_FREEZES} of ${days} days are kept):`,
+    ...input.freezes.flatMap((freeze, i) => freezeLines(freeze, i + 1)),
+    '',
+    input.previews.length === 0
+      ? `Preview loading: nothing timed in the last ${days} days.`
+      : `Preview loading, newest first, from asking Google Photos to having the preview (${input.previews.length}; the last ${MAX_PREVIEW_SUMMARIES} of ${days} days are kept):`,
+    ...input.previews.map((p, i) => previewLines(p, i + 1)),
     '',
     usageLine(input.usageAnswer, input.usageConfigured),
   ].join('\n');

@@ -11,6 +11,7 @@ import { addressAccount, erasedNotice, erasedSearch, reviewAccount, reviewPageVi
 import type { Erased } from '../shared/store';
 import { isShowEmbeddingStats, WORK_TABS, type ReviewTab } from '../shared/messages';
 import { browserTabMemory, ReviewTabs } from '../shared/reviewTabs';
+import { tabSurface } from '../shared/usageClient';
 import { LOCAL_BUILD, WORKTREE } from '../shared/version';
 import { extensionVersion, openPhotos, useAccount, useAllJobs, useAnalysisJob, useAutoAnalysisLimit, useProtectionChoices, useReport, useScanJob, useSpinningTabIcon, useStartOverWhenErased } from '../ui/hooks';
 import { ProtectionLine, ScanCard, StorageProblem } from '../ui/JobCard';
@@ -68,7 +69,7 @@ function Review() {
   const tabModel = useMemo(() => new ReviewTabs(browserTabMemory(), location.hash), []);
   const { tab, opened } = useSyncExternalStore(tabModel.subscribe, tabModel.getView);
   const open = (next: Tab) => tabModel.open(next);
-  useUsageSurface(tab, 'review');
+  useUsageSurface(tabSurface(tab), 'review');
   // Each tab scrolls in a frame of its own, kept as left; the page scrolls only to hide the header (scrollFrames.tsx).
   const header = useRef<HTMLElement>(null);
   useOneScroll(header);

@@ -558,7 +558,7 @@ export class CategoriesModel {
     const state = library.blocked ? 'blocked' : this.sortedFor === null ? null : this.listed('clutter').some((g) => g.shown > 0) ? 'usable' : 'empty';
     if (state === null || state === this.usageReady) return;
     this.usageReady = state;
-    emitUsage({ name: 'categories_ready', params: { state } });
+    emitUsage({ name: 'clutter_ready', params: { state } });
   }
 
   private say(text: string, tone: Tone): void {
@@ -685,7 +685,7 @@ export class CategoriesModel {
       this.refreshPages();
     } catch (error) {
       console.error('Photo Cleaner: the categories could not be worked out', error);
-      emitUsage({ name: 'feature_failed', params: { feature: 'categories', reason: 'unknown' } });
+      emitUsage({ name: 'feature_failed', params: { feature: 'clutter', reason: 'unknown' } });
       this.failure = `The categories could not be worked out: ${error instanceof Error ? error.message : String(error)}`;
     } finally {
       this.loadingText = null;
@@ -1469,7 +1469,7 @@ export class CategoriesModel {
       return this.sayAndPublish(error instanceof Error ? error.message : 'Trashing failed.', 'negative');
     }
     const { queued, leftOut } = result;
-    if (queued.length === 0) emitUsage({ name: 'feature_blocked', params: { feature: 'categories', reason: 'protection' } });
+    if (queued.length === 0) emitUsage({ name: 'feature_blocked', params: { feature: 'clutter', reason: 'protection' } });
     for (const key of queued) {
       const photo = this.library?.photos.get(key);
       if (photo) photo.approved = true;

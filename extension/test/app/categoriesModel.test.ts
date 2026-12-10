@@ -241,13 +241,13 @@ describe('the list', () => {
 });
 
 describe('what the shown tab offers (categories_ready)', () => {
-  const ready = () => events.filter((e) => (e as { name: string }).name === 'categories_ready');
+  const ready = () => events.filter((e) => (e as { name: string }).name === 'clutter_ready');
 
   it('says once per showing whether there is clutter to clean, never while the tab is hidden', async () => {
     const { model } = await opened();
     expect(ready()).toEqual([]); // sorted, but not shown
     model.setUsageActive(true);
-    expect(ready()).toEqual([{ name: 'categories_ready', params: { state: 'usable' } }]);
+    expect(ready()).toEqual([{ name: 'clutter_ready', params: { state: 'usable' } }]);
     model.listMove(1); // more drawing while shown says nothing new
     expect(ready()).toHaveLength(1);
     model.setUsageActive(false);
@@ -262,13 +262,13 @@ describe('what the shown tab offers (categories_ready)', () => {
     model.start();
     expect(ready()).toEqual([]);
     await settle();
-    expect(ready()).toEqual([{ name: 'categories_ready', params: { state: 'usable' } }]);
+    expect(ready()).toEqual([{ name: 'clutter_ready', params: { state: 'usable' } }]);
   });
 
   it('empty when no "Probably clutter" category has photos, however many others do', async () => {
     const { model } = await opened(SPECS.filter((s) => s.category !== 'receipts' && s.category !== 'parking'));
     model.setUsageActive(true);
-    expect(ready()).toEqual([{ name: 'categories_ready', params: { state: 'empty' } }]);
+    expect(ready()).toEqual([{ name: 'clutter_ready', params: { state: 'empty' } }]);
   });
 
   it('blocked when the photos cannot be sorted yet', async () => {
@@ -278,7 +278,7 @@ describe('what the shown tab offers (categories_ready)', () => {
     model.start();
     await settle();
     model.setUsageActive(true);
-    expect(ready()).toEqual([{ name: 'categories_ready', params: { state: 'blocked' } }]);
+    expect(ready()).toEqual([{ name: 'clutter_ready', params: { state: 'blocked' } }]);
   });
 });
 
@@ -765,7 +765,7 @@ describe('a clutter page', () => {
     model.enter();
     await settle();
     expect(fake.trashCalls).toMatchObject([{ place: 'parking' }]);
-    expect(events).not.toContainEqual({ name: 'feature_blocked', params: { feature: 'categories', reason: 'stale_scan' } });
+    expect(events).not.toContainEqual({ name: 'feature_blocked', params: { feature: 'clutter', reason: 'stale_scan' } });
   });
 
   it('leaving says how the page went, in buckets only', async () => {
@@ -1217,6 +1217,6 @@ describe('other tabs', () => {
     model.start();
     await settle();
     expect(model.getView().failureText).toBe('The categories could not be worked out: out of memory');
-    expect(events).toContainEqual({ name: 'feature_failed', params: { feature: 'categories', reason: 'unknown' } });
+    expect(events).toContainEqual({ name: 'feature_failed', params: { feature: 'clutter', reason: 'unknown' } });
   });
 });

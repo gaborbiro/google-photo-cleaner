@@ -4,7 +4,7 @@ Status: code implemented 2026-10-26 in 0.4.49; since 0.4.73 the question waits u
 scan has finished, and events are kept on the computer until the answer. Live collection verified
 and the privacy policy published (2026-10-30). Kept events are sent with the time each happened,
 tested 2026-12-08 (see Consent and privacy). Once a release has sent
-`categories_ready` (GA lists an event only after receiving it), add it, with `state` = usable, as a third
+`clutter_ready` (GA lists an event only after receiving it; it was `categories_ready` before 0.6.17.4), add it, with `state` = usable, as a third
 OR to the "Something to clean" step of the "New install to cleaned photos" funnel. Ordinary builds send
 nothing. See [setup and release checks](usage-events-setup.md).
 This develops the 2026-10-24 draft. The design below records the proposed reporting contract; the
@@ -13,6 +13,10 @@ The decision to ask first and send nothing until agreement is retained. User dec
 directly to GA4 with no relay; accept the extractable submission secret and use reporting checks
 to investigate suspicious traffic, without claiming event authenticity. See
 [analytics-findings.md](archive/analytics-findings.md) for verified external requirements and citations.
+
+The Clutter tab is "categories" in the code, but usage says `clutter`, as users see it: the `clutter` feature,
+source and surface and the `clutter_ready` event. Before 0.6.17.4 these were `categories` and `categories_ready`, so
+explorations over dates before and after that version need both.
 
 ## What we want to learn
 
@@ -108,15 +112,15 @@ fixed milestone labels or coarse ranges; only protocol identity/session/timestam
 | `analysis_finished` | Completed outcome; `work_kind`, `duration_bucket`, `result` = complete/with_skips/no_work. Completion does not claim every photo succeeded. |
 | `analysis_restarted` | The AI failed after real progress (20 or more photos this run) and the analysis started afresh on a new background page, carrying on unseen (since 0.6.16.8). No parameters. Before, it was a `feature_failed` with `reason` = model, so it set off the owner's error alert for a failure no one saw; `feature_failed` with `model` now means the model couldn't start or the AI failed before getting anywhere, which the person sees. Many per user means the fresh start isn't helping. |
 | `duplicates_ready` | Active view builds its queue; `state` = usable/empty/blocked, `blocked_reason` = not_scanned/unfinished_scan, or none when not blocked (since 0.6.14.17). Sent again when only the reason changes. A scan more than a day old is not blocked (groups can be reviewed), so it is usable or empty. |
-| `categories_ready` | The Clutter tab, shown, has sorted the photos (once per showing, and again when it changes); `state` = usable (a "Probably clutter" category has photos)/empty/blocked (no finished scan). With `duplicates_ready` and `search_results`, the "something to clean" step. |
+| `clutter_ready` | The Clutter tab, shown, has sorted the photos (once per showing, and again when it changes); `state` = usable (a "Probably clutter" category has photos)/empty/blocked (no finished scan). With `duplicates_ready` and `search_results`, the "something to clean" step. |
 | `review_progress` | Saved actions in this local review visit reach 1/10/50; `milestone`, `decision` = approve/keep/later. |
 | `search_submitted` / `search_results` | Accepted search action/latest result; `search_kind` = text/like/examples; result `state` = usable/empty/blocked and `duration_bucket`. No query text or example identifiers. |
 | `search_selected` | First nonempty selection for this accepted search. No per-photo events. |
 | `trash_confirmation` | Search's and the Categories tab's confirmation opens/is cancelled; `action` = shown/cancelled. No new confirmation added to Duplicates for analytics. |
-| `trash_approved` | Approval transaction actually queues photos; `source` = duplicates/search/categories. A sweep or category recheck that queues nothing is a blocked outcome instead. One per decision, not per photo: a Duplicates decision is one group (a few photos), a Search sweep or a Clutter trashing a whole batch, so event counts are not comparable across sources; compare users. |
+| `trash_approved` | Approval transaction actually queues photos; `source` = duplicates/search/clutter. A sweep or category recheck that queues nothing is a blocked outcome instead. One per decision, not per photo: a Duplicates decision is one group (a few photos), a Search sweep or a Clutter trashing a whole batch, so event counts are not comparable across sources; compare users. |
 | `trash_result` | Newly committed outcome; `source`, `result` = confirmed/failed/uncertain/blocked/cancelled/restored. Aggregate by decision/outcome, not photo or queue poll. A funnel step for trashed photos filters `result` (shown in GA as Outcome) on `confirmed`, not `complete` (that is `analysis_finished`'s). |
 | `job_paused` / `job_resumed` | Saved transition; `job_stage`, fixed `reason`, `actor` = user/automatic. Separately label bounded rate-limit/gentle-mode waiting transitions. |
-| `feature_blocked` / `feature_failed` | Cannot proceed; fixed `feature`, `reason`. Never raw errors or stacks. `feature` = scan/analysis/duplicates/categories/search/trash/engine, or `account` for the popup's and panel's check of which account is signed in (since 0.6.16.2; it and Clutter's previews used to count as `trash`). |
+| `feature_blocked` / `feature_failed` | Cannot proceed; fixed `feature`, `reason`. Never raw errors or stacks. `feature` = scan/analysis/duplicates/clutter/search/trash/engine, or `account` for the popup's and panel's check of which account is signed in (since 0.6.16.2; it and Clutter's previews used to count as `trash`). |
 | `google_problem` | Google changed or refused something (`logGoogleProblem`, since 0.6.16.2), beside its `feature_failed`. Fixed codes and one number only: `feature`; `stage` = scan_library/scan_favourites/scan_archive/scan_screenshots/scan_album_list/scan_album_contents, analysis_library/analysis_preview, review_preview, trash_send/trash_restore/trash_list, account_check; `problem_kind` = changed (PROTOCOL: an answer's shape)/refused (BAD_REQUEST: a request no longer fits)/error_code (RPC_ERROR)/unclear_sign_in (the page lost its session values and can't say whether it is signed in)/other; `request` = Google's name for a reading request (lcxiM, EzkLib, Z5xsfc, snAcKc, yQelMe, zy0IHe), `trash_write` for trashing or restoring (its name stays in `page/trashOps.ts` alone), or `none`; `status_code` = Google's error code, else the HTTP status, else 0 (a whole number 0–999). Once a day per install for each different combination (a local receipt). Never the message, the parser's path, the answer's structure, or anything about photos or the account. Feeds the owner's alert on Google changes. |
 | `undo_used` | Undo (or a Categories batch's Restore) successfully saved; original decision's `source`. Restoration is a separate outcome. |
 | `category_reviewed` | A Categories review page's tab is closed (docs/categories-tab.md, "Feedback to the developer"); `category` = one of our own category ids (shared/usage.ts' CATEGORY_IDS, never a user's words), `verdict` = clutter/keep/neutral/tag (Hard to say counts as neutral), `size_bucket` of the page as it opened, `set_aside` count bucket of the photos kept (K) on this visit (named before Keep replaced Doesn't belong on 2026-12-08), `set_aside_place` = where those sat in the Best order when kept (top/middle/least_sure tenth, mixed, none), `trashed` = none/some, `least_sure_question` = not_asked/show_them/trash_anyway/cancelled. |

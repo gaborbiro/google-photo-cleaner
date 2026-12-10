@@ -2,10 +2,11 @@
 import { GOOGLE_READ_REQUEST_IDS } from '../../shared/protocol';
 import type { Job } from './job';
 
-const surfaces = ['popup', 'panel', 'review', 'scan', 'duplicates', 'categories', 'search', 'settings'] as const;
+// The Clutter tab is called "categories" in the code; usage says clutter, as users see it (since 0.6.17.4).
+const surfaces = ['popup', 'panel', 'review', 'scan', 'duplicates', 'clutter', 'search', 'settings'] as const;
 /** 'account': the popup's and panel's check of which account Google Photos is signed in to. */
-const features = ['scan', 'analysis', 'duplicates', 'categories', 'search', 'trash', 'engine', 'account'] as const;
-const sources = ['duplicates', 'search', 'categories'] as const;
+const features = ['scan', 'analysis', 'duplicates', 'clutter', 'search', 'trash', 'engine', 'account'] as const;
+const sources = ['duplicates', 'search', 'clutter'] as const;
 /**
  * The ids of the categories and tags the Categories tab shows (search/clutterAxes.ts' AXIS_LIST without its
  * counter-forms, and Hard to say): our own words, never the user's. test/app/categories.test.ts checks they are what
@@ -63,7 +64,7 @@ const schema = {
   /** Duplicates, shown, has built its queue; `blocked_reason` says why it is blocked, `none` when it isn't. */
   duplicates_ready: { state: ['usable', 'empty', 'blocked'], blocked_reason: ['none', 'not_scanned', 'unfinished_scan'] },
   /** The Clutter tab, shown, has sorted the photos: usable when a "Probably clutter" category has photos. */
-  categories_ready: { state: ['usable', 'empty', 'blocked'] },
+  clutter_ready: { state: ['usable', 'empty', 'blocked'] },
   review_progress: { milestone: ['1', '10', '50'], decision: ['approve', 'keep', 'later'] },
   search_submitted: { search_kind: ['text', 'like', 'examples'] },
   search_results: { search_kind: ['text', 'like', 'examples'], state: ['usable', 'empty', 'blocked'], duration_bucket: durations },

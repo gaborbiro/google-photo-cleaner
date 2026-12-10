@@ -80,7 +80,7 @@ describe('Google Photos problems', () => {
     [trashWhere('list'), { kind: 'PROTOCOL', message: 'x', diagnostic: { rpcId: 'zy0IHe' } }, { feature: 'trash', stage: 'trash_list', problem_kind: 'changed', request: 'zy0IHe', status_code: 0 }],
     // Was counted as the trash's before 2026-12-10.
     [ACCOUNT_CHECK, { kind: 'SESSION', message: 'x', maybeGoogleChange: true }, { feature: 'account', stage: 'account_check', problem_kind: 'unclear_sign_in', request: 'none', status_code: 0 }],
-    [previewWhere('Categories viewer'), { kind: 'PROTOCOL', message: 'x' }, { feature: 'categories', stage: 'review_preview', problem_kind: 'changed', request: 'none', status_code: 0 }],
+    [previewWhere('Categories viewer'), { kind: 'PROTOCOL', message: 'x' }, { feature: 'clutter', stage: 'review_preview', problem_kind: 'changed', request: 'none', status_code: 0 }],
     [previewWhere('Search'), { kind: 'PROTOCOL', message: 'x' }, { feature: 'search', stage: 'review_preview', problem_kind: 'changed', request: 'none', status_code: 0 }],
     [previewWhere('Duplicates viewer'), { kind: 'PROTOCOL', message: 'x' }, { feature: 'duplicates', stage: 'review_preview', problem_kind: 'changed', request: 'none', status_code: 0 }],
     // A request id from no fixed list, or a code out of range, is sent as none and 0.

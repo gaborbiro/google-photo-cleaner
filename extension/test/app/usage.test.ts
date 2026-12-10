@@ -356,10 +356,16 @@ describe('privacy vocabulary and view', () => {
     expect(checkedUsage({ name: 'category_reviewed', params: { ...reviewed, category: 'my holiday' } })).toBeNull();
     expect(checkedUsage({ name: 'category_reviewed', params: { ...reviewed, category: 'photos' } })).toBeNull(); // Not a screenshot never shows
     expect(checkedUsage({ name: 'category_reviewed', params: { ...reviewed, set_aside: '3' } })).toBeNull();
-    expect(checkedUsage({ name: 'trash_approved', params: { source: 'categories' } })).not.toBeNull();
-    expect(checkedUsage({ name: 'surface_view', params: { surface: 'categories' } })).not.toBeNull();
-    expect(checkedUsage({ name: 'categories_ready', params: { state: 'usable' } })).not.toBeNull();
-    expect(checkedUsage({ name: 'categories_ready', params: { state: 'many' } })).toBeNull();
+    // The Clutter tab is "clutter" in usage, as users see it; the code's own name for it is never sent (since 0.6.17.4).
+    expect(checkedUsage({ name: 'trash_approved', params: { source: 'clutter' } })).not.toBeNull();
+    expect(checkedUsage({ name: 'surface_view', params: { surface: 'clutter' } })).not.toBeNull();
+    expect(checkedUsage({ name: 'clutter_ready', params: { state: 'usable' } })).not.toBeNull();
+    expect(checkedUsage({ name: 'clutter_ready', params: { state: 'many' } })).toBeNull();
+    expect(checkedUsage({ name: 'feature_failed', params: { feature: 'clutter', reason: 'unknown' } })).not.toBeNull();
+    expect(checkedUsage({ name: 'trash_approved', params: { source: 'categories' } })).toBeNull();
+    expect(checkedUsage({ name: 'surface_view', params: { surface: 'categories' } })).toBeNull();
+    expect(checkedUsage({ name: 'feature_failed', params: { feature: 'categories', reason: 'unknown' } })).toBeNull();
+    expect(checkedUsage({ name: 'categories_ready', params: { state: 'usable' } })).toBeNull();
     // Duplicates says why it is blocked, always in our own words, and always says it (none when it isn't).
     expect(checkedUsage({ name: 'duplicates_ready', params: { state: 'blocked', blocked_reason: 'unfinished_scan' } })).not.toBeNull();
     expect(checkedUsage({ name: 'duplicates_ready', params: { state: 'usable', blocked_reason: 'none' } })).not.toBeNull();

@@ -103,7 +103,7 @@ export const trashWhere = (request: keyof typeof TRASH_STAGES): GoogleWhere => (
 export const ACCOUNT_CHECK: GoogleWhere = { text: 'account check', feature: 'account', stage: 'account_check' };
 
 const PREVIEW_FEATURES = {
-  Duplicates: 'duplicates', 'Duplicates viewer': 'duplicates', Search: 'search', 'Search viewer': 'search', Categories: 'categories', 'Categories viewer': 'categories',
+  Duplicates: 'duplicates', 'Duplicates viewer': 'duplicates', Search: 'search', 'Search viewer': 'search', Categories: 'clutter', 'Categories viewer': 'clutter',
 } as const satisfies Record<PreviewPlace, UsageFeature>;
 export const previewWhere = (place: PreviewPlace): GoogleWhere => ({ text: `${place}: preview`, feature: PREVIEW_FEATURES[place], stage: 'review_preview' });
 

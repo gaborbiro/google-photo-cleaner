@@ -1,4 +1,5 @@
-import { USAGE_CONFIG, type UsageEvent } from './usage';
+import { USAGE_CONFIG, type UsageEvent, type UsageSurface } from './usage';
+import type { ReviewTab } from './messages';
 import { IndexedDbUsageStore } from './usageStore';
 import type { UsageState } from './usageStore';
 import { CHANGES_CHANNEL } from './constants';
@@ -61,6 +62,11 @@ export function emitUsage(event: UsageEvent, receipt?: string, engagementMs?: nu
   } catch (error) { lost(error); }
 }
 
-export function decisionSource(groupId: string): 'search' | 'duplicates' | 'categories' {
-  return groupId.startsWith('sweep:') ? 'search' : groupId.startsWith('category:') ? 'categories' : 'duplicates';
+export function decisionSource(groupId: string): 'search' | 'duplicates' | 'clutter' {
+  return groupId.startsWith('sweep:') ? 'search' : groupId.startsWith('category:') ? 'clutter' : 'duplicates';
+}
+
+/** The review tab's usage surface: the Clutter tab is "categories" in the code. */
+export function tabSurface(tab: ReviewTab): UsageSurface {
+  return tab === 'categories' ? 'clutter' : tab;
 }

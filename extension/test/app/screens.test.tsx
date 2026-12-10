@@ -259,6 +259,14 @@ describe('the pages draw', () => {
     await vi.waitFor(() => expect(events).toContainEqual({ name: 'surface_ready', params: { surface: 'panel' } }));
   });
 
+  it('the Clutter tab says it is the Clutter tab in usage, not the code\'s name for it', async () => {
+    const { bindUsageEmitter } = await import('../../src/app/shared/usageClient');
+    const events: import('../../src/app/shared/usage').UsageEvent[] = [];
+    bindUsageEmitter((event) => { events.push(event); });
+    await open('review', '?account=account-a#categories');
+    await vi.waitFor(() => expect(events).toContainEqual({ name: 'surface_view', params: { surface: 'clutter' } }));
+  });
+
   for (const page of ['popup', 'panel', 'review'] as const) {
     it(`${page}: asks for usage consent once a scan has finished, remembers refusal and can be enabled or disabled`, async () => {
       account = NO_TAB;

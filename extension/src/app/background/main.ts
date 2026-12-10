@@ -15,7 +15,7 @@ import { CHANGES_CHANNEL } from '../shared/constants';
 import { eraseAiData, eraseAllData } from '../shared/erase';
 import { plainMessage } from '../shared/errors';
 import { ACCOUNT_CHECK, INCOMPATIBLE_TEXT, isIncompatible, logGoogleProblem, tabProblem } from '../shared/googleProblems';
-import { SIGNED_OUT_OR_CHANGED_TEXT } from '../scan/source';
+import { SIGNED_OUT_OR_CHANGED_TEXT, TAB_NOT_RESPONDING } from '../scan/source';
 import { ENGINE_FAILED_TEXT } from '../shared/job';
 import { keepProblemsHere, problemsSaved, recordUnexpectedReport } from '../shared/problemLog';
 import { IndexedDbJobStore } from '../shared/store';
@@ -115,11 +115,14 @@ function readStatus(result: OpResult): { fingerprint: string; email: string | nu
 /** How long a Photos tab has to say which account it is signed in to, so the popup and panel never wait on a frozen tab. */
 const ACCOUNT_CHECK_MS = 5_000;
 
-/** [work]'s result, or a failure once [ms] have passed without one. */
+/** A tab that gave no answer within a time limit. */
+class TabSilent extends Error {}
+
+/** [work]'s result, or a [TabSilent] failure once [ms] have passed without one. */
 function timeLimit<T>(work: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`no answer within ${ms} ms`)), ms);
+    timer = setTimeout(() => reject(new TabSilent(`no answer within ${ms} ms`)), ms);
   });
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
@@ -182,14 +185,30 @@ function accountProblem(error: OpError): string {
 const tabAccounts = new Map<number, string>();
 const RELOAD_TIMEOUT_MS = 30_000;
 
-/** Chrome puts background tabs to sleep (Memory Saver); a sleeping tab runs no scripts until reloaded. */
-async function wake(tab: chrome.tabs.Tab): Promise<void> {
-  if (!tab.discarded || tab.id === undefined) return;
-  const tabId = tab.id;
+/**
+ * How long a scan's or analysis's read may wait for a Photos tab. The tab's relay has its own limit (90 s,
+ * content/relay.ts) for a page script that runs but is slow; this one is for a tab the browser froze (Edge's
+ * sleeping tabs, Efficiency mode), where the relay's timer does not run either and a read would wait forever:
+ * an analysis stalled until Google Photos was reloaded by hand (2026-12-10).
+ */
+export const TAB_READ_LIMIT_MS = 120_000;
+/** How long the account check before each request may wait: a tab that runs answers it at once. */
+export const TAB_STATUS_LIMIT_MS = 30_000;
+
+/** The reload under way in each tab, so the requests that found it frozen together reload it once. */
+const reloading = new Map<number, Promise<void>>();
+/** How many times each tab was reloaded here: a request sent before the latest reload needn't reload it again. */
+const reloads = new Map<number, number>();
+
+/** Reloads tab [tabId] and waits for it to load, or [RELOAD_TIMEOUT_MS]. A sleeping or frozen tab runs its scripts again. */
+function reload(tabId: number): Promise<void> {
+  const under = reloading.get(tabId);
+  if (under) return under;
+  reloads.set(tabId, (reloads.get(tabId) ?? 0) + 1);
   const loaded = new Promise<void>((resolve) => {
     const timer = setTimeout(() => {
       // Asked all the same: a tab still loading then does not answer, and says so.
-      console.warn(`Photo Cleaner: a sleeping Google Photos tab did not finish reloading within ${RELOAD_TIMEOUT_MS} ms`);
+      console.warn(`Photo Cleaner: a Google Photos tab did not finish reloading within ${RELOAD_TIMEOUT_MS} ms`);
       done();
     }, RELOAD_TIMEOUT_MS);
     function done() {
@@ -202,8 +221,36 @@ async function wake(tab: chrome.tabs.Tab): Promise<void> {
     }
     chrome.tabs.onUpdated.addListener(listener);
   });
-  await chrome.tabs.reload(tabId);
-  await loaded;
+  const reloaded = chrome.tabs.reload(tabId).then(() => loaded).finally(() => reloading.delete(tabId));
+  reloading.set(tabId, reloaded);
+  return reloaded;
+}
+
+/** Chrome puts background tabs to sleep (Memory Saver); a sleeping tab runs no scripts until reloaded. */
+async function wake(tab: chrome.tabs.Tab): Promise<void> {
+  if (!tab.discarded || tab.id === undefined) return;
+  await reload(tab.id);
+}
+
+/**
+ * [command]'s answer from tab [tabId] within [limitMs]. A tab that gives none is frozen: it is reloaded and asked
+ * once more, and if it still gives none, [TabSilent]. Only for reads, which may safely be sent twice.
+ */
+async function askThawing(tabId: number, command: TabCommand, limitMs: number): Promise<OpResult> {
+  const reloadsBefore = reloads.get(tabId) ?? 0;
+  try {
+    return await timeLimit(sendToTab(tabId, command), limitMs);
+  } catch (error) {
+    if (!(error instanceof TabSilent)) throw error;
+    if ((reloads.get(tabId) ?? 0) === reloadsBefore) {
+      console.warn(`Photo Cleaner: a Google Photos tab gave no answer to "${command.op}" within ${limitMs / 1000} s; reloading it`);
+      await reload(tabId);
+    } else {
+      // Another request found the tab frozen and reloaded it since this one was sent: only sent again.
+      await reloading.get(tabId);
+    }
+    return await timeLimit(sendToTab(tabId, command), limitMs);
+  }
 }
 
 /** The account [tab] is signed in to; its failed account check; or null when the tab did not answer at all. */
@@ -211,7 +258,7 @@ async function statusOf(tab: chrome.tabs.Tab): Promise<{ fingerprint: string } |
   if (tab.id === undefined) return null;
   try {
     await wake(tab);
-    const status = readStatus(await sendToTab(tab.id, { kind: 'pc-command', op: 'status', params: {} }));
+    const status = readStatus(await askThawing(tab.id, { kind: 'pc-command', op: 'status', params: {} }, TAB_STATUS_LIMIT_MS));
     if ('failure' in status) {
       tabAccounts.delete(tab.id);
       return status;
@@ -221,7 +268,8 @@ async function statusOf(tab: chrome.tabs.Tab): Promise<{ fingerprint: string } |
   } catch (error) {
     console.warn('Photo Cleaner: a Google Photos tab did not answer', error);
     tabAccounts.delete(tab.id);
-    return null;
+    // Open but silent even after a reload: said as such, not as a closed tab.
+    return error instanceof TabSilent ? { failure: TAB_NOT_RESPONDING } : null;
   }
 }
 
@@ -245,7 +293,9 @@ async function tabFor(account: string): Promise<{ tabId: number } | { failure: O
 /**
  * [op] in a Photos tab signed in to [account]. Always answers a result: a tab that stopped answering is
  * a passing failure (TRANSIENT). For a trash or restore that leaves it unknown whether Google got the
- * request; the trash queue reads the trash back to find out, and never has it sent twice here.
+ * request; the trash queue reads the trash back to find out, and never has it sent twice here. A read that
+ * gets no answer at all in [TAB_READ_LIMIT_MS] finds the tab frozen: it is reloaded and the read sent again,
+ * and a tab still silent after that is [TAB_NOT_RESPONDING], which a scan or analysis waits out like a closed tab.
  */
 async function runOp(account: string, op: PageOp, params: Record<string, unknown>): Promise<OpResult> {
   const command: TabCommand = { kind: 'pc-command', op, params };
@@ -253,7 +303,20 @@ async function runOp(account: string, op: PageOp, params: Record<string, unknown
     const found = await tabFor(account);
     if ('failure' in found) return { ok: false, error: found.failure };
     const { tabId } = found;
-    const result = await sendToTab(tabId, command);
+    let result: OpResult;
+    if (isReadOp(op)) {
+      try {
+        result = await askThawing(tabId, command, TAB_READ_LIMIT_MS);
+      } catch (error) {
+        if (!(error instanceof TabSilent)) throw error;
+        console.warn(`Photo Cleaner: a Google Photos tab gave no answer to "${op}", even after it was reloaded`);
+        return { ok: false, error: TAB_NOT_RESPONDING };
+      }
+    } else {
+      // A trash or restore gets no time limit here: the tab may still send it once it thaws, and the trash
+      // queue must not take it for one that failed.
+      result = await sendToTab(tabId, command);
+    }
     // A read in a tab that went to sleep mid-scan: one more try after waking it. Not a write: the page
     // script may have sent it to Google before the tab stopped answering (TRANSIENT after its time limit).
     if (!result.ok && isReadOp(op) && (result.error.kind === 'NO_PHOTOS_TAB' || result.error.kind === 'TRANSIENT')) {
@@ -266,7 +329,7 @@ async function runOp(account: string, op: PageOp, params: Record<string, unknown
       }
       if (tab.discarded) {
         await wake(tab);
-        return await sendToTab(tabId, command);
+        return await timeLimit(sendToTab(tabId, command), TAB_READ_LIMIT_MS);
       }
     }
     return result;

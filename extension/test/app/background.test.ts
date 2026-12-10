@@ -449,6 +449,100 @@ describe('running a request in a Google Photos tab', () => {
     expect(sent('listLibraryPage')).toBe(2);
   });
 
+  describe('a tab the browser froze (Edge’s sleeping tabs: the relay’s own time limit does not run either, 2026-12-10)', () => {
+    const never = () => new Promise(() => {});
+    const notResponding = { ok: false, error: { kind: 'NO_PHOTOS_TAB', message: 'The Google Photos tab did not answer, even after it was reloaded' } };
+    /** Lets every answer already given arrive, without moving the clock (vi.waitFor would move it). */
+    const settle = () => vi.advanceTimersByTimeAsync(0);
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    });
+
+    it('a read with no answer in 2 minutes reloads the tab and is sent again', async () => {
+      tabAnswers(never, done);
+      let answer: unknown;
+      void send(read).then((a) => { answer = a; });
+      await settle();
+      expect(sent('listLibraryPage')).toBe(1);
+      await vi.advanceTimersByTimeAsync(119_999);
+      expect(tabs.reload).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(answer).toEqual(done);
+      expect(tabs.reload).toHaveBeenCalledExactlyOnceWith(42);
+      expect(sent('listLibraryPage')).toBe(2);
+    });
+
+    it('a read still without an answer after the reload says the tab is not responding, instead of waiting forever', async () => {
+      tabAnswers(never, never);
+      let answer: unknown;
+      void send(read).then((a) => { answer = a; });
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(sent('listLibraryPage')).toBe(2);
+      expect(answer).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(answer).toEqual(notResponding);
+      expect(tabs.reload).toHaveBeenCalledOnce();
+    });
+
+    it('the account check before a request reloads a tab silent for 30 seconds', async () => {
+      let statusAsked = 0;
+      tabs.sendMessage.mockImplementation(async (_: number, command: { op: string }) => {
+        if (command.op === 'status') return ++statusAsked === 1 ? never() : signedIn;
+        return done;
+      });
+      let answer: unknown;
+      void send(read).then((a) => { answer = a; });
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(tabs.reload).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(answer).toEqual(done);
+      expect(tabs.reload).toHaveBeenCalledExactlyOnceWith(42);
+    });
+
+    it('a tab silent in the account check even after the reload is not responding, not closed', async () => {
+      tabs.sendMessage.mockImplementation(never);
+      let answer: unknown;
+      void send(read).then((a) => { answer = a; });
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(tabs.sendMessage).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(answer).toEqual(notResponding);
+      expect(sent('listLibraryPage')).toBe(0);
+    });
+
+    it('reads that find the tab frozen a few seconds apart reload it once, and are each sent again', async () => {
+      // Every read before the reload gets no answer; every one after it is answered.
+      let reloaded = false;
+      tabs.reload.mockImplementation(async (tabId: number) => {
+        reloaded = true;
+        updated.emit(tabId, { status: 'complete' }, { ...tab, id: tabId });
+      });
+      tabs.sendMessage.mockImplementation(async (_: number, command: { op: string }) => {
+        if (command.op === 'status') return signedIn;
+        return reloaded ? done : never();
+      });
+      const preview = { ...read, op: 'fetchPreview', params: { thumbUrl: 'u', sizePx: 100 } } as const;
+      const answers = [send(read)];
+      await vi.advanceTimersByTimeAsync(3_000);
+      answers.push(send(preview));
+      await vi.advanceTimersByTimeAsync(3_000);
+      answers.push(send(preview));
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(await Promise.all(answers)).toEqual([done, done, done]);
+      expect(tabs.reload).toHaveBeenCalledOnce();
+      expect(sent('listLibraryPage')).toBe(2);
+      expect(sent('fetchPreview')).toBe(4);
+    });
+
+    it('a trash request gets no time limit and no reload: the tab may still send it once it thaws', async () => {
+      tabAnswers(never);
+      void send(trash);
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect(tabs.reload).not.toHaveBeenCalled();
+      expect(sent('moveToTrash')).toBe(1);
+    });
+  });
+
   it('a tab whose answer is not a result says so, as an answer that does not fit', async () => {
     tabAnswers('not a result');
     expect(await send(read)).toMatchObject({ ok: false, error: { kind: 'PROTOCOL' } });

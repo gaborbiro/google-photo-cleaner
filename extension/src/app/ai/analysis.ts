@@ -330,9 +330,9 @@ class AnalysisSession {
       await this.stopIfAsked();
       const photo = this.photos.get(keys[i]!)!;
       if (!photo.thumbUrl) continue;
-      const image = await this.fetchImage(photo);
-      if (image) {
-        images.push({ photo, image });
+      const fetched = await this.fetchImage(photo);
+      if (fetched) {
+        images.push({ photo, image: fetched.image });
         failures.succeeded();
         continue;
       }
@@ -368,7 +368,7 @@ class AnalysisSession {
         // Its faces too, so the speed check's photos are analysed in full; a preview that fails leaves them to the analysis proper.
         if (this.faced.has(f.photo.mediaKey)) continue;
         const faces = await this.fetchImage(f.photo, FACE_INPUT);
-        if (faces) await this.saveFaces(f.photo, await this.deps.faces.find(faces));
+        if (faces) await this.saveFaces(f.photo, await this.deps.faces.find(faces.image));
       }
     }
     this.progress = { ...this.progress, speedCheckText: speedCheckText(rate, this.photoKeys.size, detail) };
@@ -450,7 +450,7 @@ class AnalysisSession {
         fingerprint: fingerprinted?.ms ?? 0, faces: faceSearch?.ms ?? 0, save: end - saveStart,
       };
       this.speed!.record(end, timing);
-      this.stats.photo(timing);
+      this.stats.photo(timing, images.tabHidden);
       await this.emit(false);
       lastEnd = end;
     }
@@ -541,14 +541,18 @@ class AnalysisSession {
       ]);
       if (print === null && !this.analysed.has(photo.mediaKey)) return null;
       if (faces === null && !this.faced.has(photo.mediaKey)) return null;
-      return { print, faces };
+      const said = [print, faces].flatMap((f) => (f === null || f.tabHidden === null ? [] : [f.tabHidden]));
+      return { print: print?.image ?? null, faces: faces?.image ?? null, tabHidden: said.length === 0 ? null : said.includes(true) };
     })();
     fetching.catch(() => {});
     return fetching;
   }
 
-  /** A preview as pixels, [sizePx] on its longer side, or null when this photo's preview can't be had right now (counted as failed). */
-  private async fetchImage(photo: LibraryPhoto, sizePx: number = PREVIEW_SIZE_PX): Promise<RgbaImage | null> {
+  /**
+   * A preview as pixels, [sizePx] on its longer side, and whether the Google Photos tab was out of sight meanwhile; null
+   * when this photo's preview can't be had right now (counted as failed).
+   */
+  private async fetchImage(photo: LibraryPhoto, sizePx: number = PREVIEW_SIZE_PX): Promise<{ image: RgbaImage; tabHidden: boolean | null } | null> {
     if (!photo.thumbUrl) return null;
     let rateLimits = 0;
     let waited = 0;
@@ -581,7 +585,7 @@ class AnalysisSession {
         continue;
       }
       try {
-        return await this.deps.decode(preview);
+        return { image: await this.deps.decode(preview), tabHidden: preview.tabHidden };
       } catch (e) {
         console.warn('Photo Cleaner: a photo preview could not be decoded', e);
         return null; // counted as failed, tried next time
@@ -678,6 +682,8 @@ class AnalysisSession {
 interface Previews {
   print: RgbaImage | null;
   faces: RgbaImage | null;
+  /** Whether the Google Photos tab was out of sight while either downloaded; null when its page script did not say. */
+  tabHidden: boolean | null;
 }
 
 /** The scan's photos (not its videos), newest first, with what the analysis needs of each. */

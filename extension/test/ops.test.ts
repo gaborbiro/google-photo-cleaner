@@ -38,6 +38,7 @@ function env(body: (url: string, init: RequestInit) => string, overrides: Partia
       text: async () => body(url, init),
     }) as Response,
     sha256Hex: async () => 'abcdef0123456789abcdef',
+    hidden: () => false,
     ...overrides,
   };
 }
@@ -136,9 +137,30 @@ describe('runOp', () => {
     });
     const params = { thumbUrl: 'https://lh3.googleusercontent.com/ABC', sizePx: 224 };
     expect(await runOp(preview(async () => Uint8Array.of(1, 2, 3).buffer), 'fetchPreview', params))
-      .toEqual({ ok: true, data: { contentType: 'image/jpeg', byteLength: 3, base64: 'AQID' } });
+      .toEqual({ ok: true, data: { contentType: 'image/jpeg', byteLength: 3, base64: 'AQID', tabHidden: false } });
     expect(await runOp(preview(async () => { throw new TypeError('network error'); }), 'fetchPreview', params))
       .toMatchObject({ ok: false, error: { kind: 'TRANSIENT' } });
+  });
+
+  it('a preview says whether the Google Photos tab was out of sight at either end of its download', async () => {
+    const params = { thumbUrl: 'https://lh3.googleusercontent.com/ABC', sizePx: 224 };
+    // The tab's visibility as the page script reads it: at the start of the download, then at its end.
+    const tabHidden = async (start: boolean, end: boolean) => {
+      let hidden = start;
+      const result = await runOp(env(() => '', {
+        hidden: () => hidden,
+        fetcher: async (url) => {
+          hidden = end;
+          return { ok: true, status: 200, url, headers: new Headers({ 'content-type': 'image/jpeg' }), arrayBuffer: async () => Uint8Array.of(1).buffer } as Response;
+        },
+      }), 'fetchPreview', params);
+      if (!result.ok) throw new Error('The preview failed');
+      return (result.data as { tabHidden: unknown }).tabHidden;
+    };
+    expect(await tabHidden(false, false)).toBe(false);
+    expect(await tabHidden(true, false)).toBe(true);
+    expect(await tabHidden(false, true)).toBe(true);
+    expect(await tabHidden(true, true)).toBe(true);
   });
 
   it('never sends the account e-mail or session token back', async () => {

@@ -24,6 +24,8 @@ export interface PageEnvironment {
   sourcePath: () => string;
   fetcher: Fetcher;
   sha256Hex: (text: string) => Promise<string>;
+  /** Whether the Google Photos tab is out of sight (a background tab, a minimised window), where the browser may slow it down. */
+  hidden: () => boolean;
 }
 
 /** Library timeline page size, as GPTK uses (api.ts:118). */
@@ -98,6 +100,8 @@ function toBase64(bytes: Uint8Array): string {
 
 async function fetchPreview(env: PageEnvironment, params: Record<string, unknown>): Promise<object> {
   const url = previewUrl(requiredString(params, 'thumbUrl'), optionalInteger(params, 'sizePx') ?? 256);
+  // Out of sight at either end of the download: the browser may have slowed it (Edge's sleeping tabs, 2026-12-10).
+  const hiddenAtStart = env.hidden();
   let response: Response;
   try {
     response = await env.fetcher(url, { method: 'GET', credentials: 'include' });
@@ -114,7 +118,7 @@ async function fetchPreview(env: PageEnvironment, params: Record<string, unknown
     throw new OpFailure({ kind: 'PREVIEW_UNAVAILABLE', message: 'Preview response is not an image' });
   }
   const bytes = new Uint8Array(await readBody(() => response.arrayBuffer(), 'a preview'));
-  return { contentType, byteLength: bytes.length, base64: toBase64(bytes) };
+  return { contentType, byteLength: bytes.length, base64: toBase64(bytes), tabHidden: hiddenAtStart || env.hidden() };
 }
 
 /**

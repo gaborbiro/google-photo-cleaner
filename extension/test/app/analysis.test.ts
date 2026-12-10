@@ -721,4 +721,17 @@ describe("the analysis run's numbers (for Copy diagnostics)", () => {
     await analyse(env, new FakeEmbedder(clock, 100), clock, { stats: nothingNew });
     expect(nothingNew.stats).toMatchObject({ photos: 40, alreadyAnalysed: 40, photosDone: 0, previewsFailed: 0, modelMs: 0 });
   });
+
+  it('counts the photos done while the Google Photos tab was out of sight, and their wait for previews', async () => {
+    const env = await setup(Array.from({ length: 40 }, (_, i) => fakeItem(i)));
+    // The oldest ten (the highest numbers) come while the tab is hidden: past the speed check, which takes the newest.
+    for (let i = 30; i < 40; i++) env.source.hiddenTabPreviews.add(i);
+    const clock = { now: 1_000 };
+    const stats = new AnalysisStats();
+    await analyse(env, new FakeEmbedder(clock, 100), clock, { stats });
+    const s = stats.stats;
+    expect(s.tabHidden?.photos).toBe(10);
+    expect((s.tabHidden?.photos ?? 0) + (s.tabShown?.photos ?? 0)).toBe(s.photosDone);
+    expect((s.tabHidden?.previewMs ?? 0) + (s.tabShown?.previewMs ?? 0)).toBe(s.previewMs);
+  });
 });

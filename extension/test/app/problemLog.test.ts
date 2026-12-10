@@ -182,6 +182,7 @@ describe('from a real-looking answer to the copied diagnostics', () => {
         return { ok: true, status: 200, redirected: false, url, text: async () => envelope(rpcid, answer) } as Response;
       },
       sha256Hex: async () => `${FINGERPRINT}ffff`,
+      hidden: () => false,
     };
   }
 

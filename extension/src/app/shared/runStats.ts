@@ -80,6 +80,19 @@ export interface AnalysisRunStats {
   fullSpeedNow: boolean | null;
   /** Which graphics card the browser offers ("intel / gen-12lp"); null when unknown. */
   graphics: string | null;
+  /**
+   * The photos done while the Google Photos tab was out of sight, where the browser may slow it down, and while it was
+   * in sight, each with its wait for previews (2026-12-10; absent in stats saved before). Photos whose page script
+   * did not say are in neither.
+   */
+  tabHidden?: TabShare;
+  tabShown?: TabShare;
+}
+
+/** Photos done in one state of the Google Photos tab, and their wait for previews. */
+export interface TabShare {
+  photos: number;
+  previewMs: number;
 }
 
 export type RunStats = ScanRunStats | AnalysisRunStats;
@@ -139,8 +152,13 @@ export class AnalysisStats {
     Object.assign(this.stats, { photos, alreadyAnalysed, detail, measuredPhotosPerSecond });
   }
 
-  photo(t: { ai: number; fingerprint?: number; faces?: number; preview: number; save: number; pace: number; other: number }): void {
+  photo(t: { ai: number; fingerprint?: number; faces?: number; preview: number; save: number; pace: number; other: number }, tabHidden: boolean | null): void {
     const s = this.stats;
+    if (tabHidden !== null) {
+      const share = tabHidden ? (s.tabHidden ??= { photos: 0, previewMs: 0 }) : (s.tabShown ??= { photos: 0, previewMs: 0 });
+      share.photos++;
+      share.previewMs += t.preview;
+    }
     s.photosDone++;
     s.aiMs += t.ai;
     s.fingerprintMs = (s.fingerprintMs ?? 0) + (t.fingerprint ?? 0);

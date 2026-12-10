@@ -6,7 +6,7 @@ import type { ReportView } from '../scan/report';
 import { n } from './format';
 import type { AnalysisJob, ScanJob } from './job';
 import { MAX_PROBLEMS, MAX_RUNS, PROBLEM_MAX_AGE_MS, type ProblemEntry, type RunEntry } from './problemLog';
-import type { AnalysisRunStats, ListingStats, ReadKind, RefreshAuditOutcome, ScanRunStats } from './runStats';
+import type { AnalysisRunStats, ListingStats, ReadKind, RefreshAuditOutcome, ScanRunStats, TabShare } from './runStats';
 import type { UsageAnswer } from './usage';
 
 export interface DiagnosticsInput {
@@ -141,12 +141,28 @@ function refreshAuditLines(outcome: RefreshAuditOutcome): string[] {
 
 const onOff = (value: boolean | null) => (value === null ? '?' : value ? 'on' : 'off');
 
+/** A tab's share of the photos, and its wait for previews per photo. */
+function tabShareText(share: TabShare | undefined): string {
+  if (share === undefined) return '0 photos';
+  return `${n(share.photos)} ${share.photos === 1 ? 'photo' : 'photos'}, waiting for previews ${spanText(share.previewMs)} (${(share.previewMs / share.photos / 1000).toFixed(2)} s a photo)`;
+}
+
+/**
+ * Where the Google Photos tab was while the photos were done: a browser that slows a tab out of sight (Edge's sleeping
+ * tabs) shows as a longer wait for previews while it was hidden (2026-12-10).
+ */
+function tabLines(s: AnalysisRunStats): string[] {
+  if (s.tabHidden === undefined && s.tabShown === undefined) return [];
+  return [`   Google Photos tab out of sight: ${tabShareText(s.tabHidden)} · in sight: ${tabShareText(s.tabShown)}`];
+}
+
 function analysisRunLines(s: AnalysisRunStats, spanMs: number): string[] {
   const rate = spanMs > 0 ? (s.photosDone * 1000) / spanMs : 0;
   return [
     `   ${n(s.photosDone)} photos done of ${n(s.photos)} (${n(s.alreadyAnalysed)} analysed before this run) · ${n(s.previewsFailed)} previews failed · ${rate.toFixed(1)} photos/s over the run`,
     `   Time: AI ${spanText(s.aiMs)}${s.fingerprintMs === undefined || s.facesMs === undefined ? '' : ` (fingerprints ${spanText(s.fingerprintMs)} · faces ${spanText(s.facesMs)}, side by side)`} · waiting for previews ${spanText(s.previewMs)} · saving ${spanText(s.saveMs)} · held back by gentle mode ${spanText(s.gentleMs)} · other ${spanText(s.otherMs)}` +
       ` · reading the library ${spanText(s.pagesMs)} · AI model ${spanText(s.modelMs)} (${s.modelCached === null ? 'files ?' : s.modelCached ? 'already on this computer' : 'downloaded'}) · speed check ${spanText(s.speedCheckMs)}`,
+    ...tabLines(s),
     ...(s.rateLimits > 0 ? [`   Google limited previews ${n(s.rateLimits)} ${s.rateLimits === 1 ? 'time' : 'times'}, ${spanText(s.rateLimitWaitMs)} waited`] : []),
     ...((s.networkWaits ?? 0) > 0 ? [`   Waited for the network ${n(s.networkWaits ?? 0)} ${s.networkWaits === 1 ? 'time' : 'times'}, ${spanText(s.networkWaitMs ?? 0)} in all`] : []),
     `   Detail ${s.detail ?? '?'}${s.measuredPhotosPerSecond === null ? '' : ` (speed check measured ${s.measuredPhotosPerSecond.toFixed(1)} photos/s)`} · full speed ${onOff(s.fullSpeedNow)} (${onOff(s.fullSpeedAtStart)} at start) · graphics: ${s.graphics ?? 'unknown'}`,

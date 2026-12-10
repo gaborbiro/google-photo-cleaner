@@ -20,6 +20,7 @@ function env(body: () => string): PageEnvironment {
     sourcePath: () => '/',
     fetcher: async (url) => ({ ok: true, status: 200, redirected: false, url, text: async () => body() }) as Response,
     sha256Hex: async () => 'abcdef0123456789abcdef',
+    hidden: () => false,
   };
 }
 

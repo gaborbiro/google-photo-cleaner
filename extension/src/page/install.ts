@@ -61,6 +61,7 @@ export function installPageScript({ channel, ownerKey, exposeAccountEmail = fals
     signIn: () => readSignInSigns(document),
     sourcePath: () => window.location.pathname,
     fetcher: (url, init) => window.fetch(url, init),
+    hidden: () => document.visibilityState === 'hidden',
     sha256Hex: async (text) => {
       const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
       return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');

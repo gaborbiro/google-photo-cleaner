@@ -157,6 +157,24 @@ describe('the recent runs in the diagnostics text', () => {
     expect(text).toContain('   Time: AI 46 min 50 s (fingerprints 46 min 40 s · faces 21 min 40 s, side by side) · waiting for previews 1 min 0 s · ');
   });
 
+  it('a run summary says how long previews took while the Google Photos tab was out of sight and in sight', () => {
+    const start = new Date(2026, 11, 10, 22, 25, 0).getTime();
+    const run = (tabs: { tabHidden?: { photos: number; previewMs: number }; tabShown?: { photos: number; previewMs: number } }): RunEntry => ({
+      type: 'run', runKey: 'analysis:acc1@5', version: '0.6.16.18', startedAtMs: start, atMs: start + 2_100_000, outcome: 'running',
+      stats: {
+        stage: 'analysis', photos: 17_354, alreadyAnalysed: 11, photosDone: 4_000, previewsFailed: 0, detail: 140, measuredPhotosPerSecond: 5.5,
+        modelMs: 15_000, modelCached: false, speedCheckMs: 8_000, pagesMs: 0, aiMs: 900_000, previewMs: 1_000_000, saveMs: 10_000, gentleMs: 0, otherMs: 2_000,
+        rateLimits: 0, rateLimitWaitMs: 0, fullSpeedAtStart: false, fullSpeedNow: true, graphics: 'nvidia / blackwell · win', ...tabs,
+      },
+    });
+    const text = (r: RunEntry) => diagnosticsText({ version: '0.6.16.18', nowMs: NOW, scan: null, analysis: null, problems: [], runs: [r], report: null, usageAnswer: 'unknown', usageConfigured: true });
+    expect(text(run({ tabHidden: { photos: 3_000, previewMs: 960_000 }, tabShown: { photos: 1_000, previewMs: 40_000 } })))
+      .toContain('\n   Google Photos tab out of sight: 3,000 photos, waiting for previews 16 min 0 s (0.32 s a photo) · in sight: 1,000 photos, waiting for previews 40 s (0.04 s a photo)\n');
+    expect(text(run({ tabShown: { photos: 1, previewMs: 50 } }))).toContain('   Google Photos tab out of sight: 0 photos · in sight: 1 photo, waiting for previews ');
+    // Stats saved before the tab was watched say nothing of it.
+    expect(text(run({}))).not.toContain('Google Photos tab');
+  });
+
   it('a finished library read says what a quick refresh would have skipped and missed', () => {
     const start = new Date(2026, 11, 7, 9, 0, 0).getTime();
     const run = (refreshAudit: NonNullable<Extract<RunEntry['stats'], { stage: 'library read' }>['refreshAudit']>): RunEntry => ({

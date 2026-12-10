@@ -103,6 +103,11 @@ export interface LibraryPhoto {
 export interface Preview {
   contentType: string;
   bytes: Uint8Array;
+  /**
+   * Whether the Google Photos tab was out of sight while it downloaded this preview, where the browser may slow it
+   * down (shown in Copy diagnostics); null when its page script did not say (one from before 0.6.17.7).
+   */
+  tabHidden: boolean | null;
 }
 
 /**
@@ -179,11 +184,11 @@ export class OpPhotosSource implements PhotosSource, AnalysisSource {
   }
 
   async preview(thumbUrl: string, sizePx: number): Promise<Preview> {
-    const dto = await this.call<{ contentType: string; base64: string }>('fetchPreview', { thumbUrl, sizePx });
+    const dto = await this.call<{ contentType: string; base64: string; tabHidden?: unknown }>('fetchPreview', { thumbUrl, sizePx });
     const binary = atob(dto.base64);
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    return { contentType: dto.contentType, bytes };
+    return { contentType: dto.contentType, bytes, tabHidden: typeof dto.tabHidden === 'boolean' ? dto.tabHidden : null };
   }
 
   private async refs(op: ReadOp, pageToken: string | null): Promise<Page<EntryRef>> {

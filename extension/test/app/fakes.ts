@@ -147,6 +147,8 @@ export class FakePhotos implements PhotosSource {
 
   /** Previews of these library indexes answer as unavailable. */
   unavailablePreviews = new Set<number>();
+  /** Photos whose previews come while the Google Photos tab is out of sight. */
+  hiddenTabPreviews = new Set<number>();
 
   /**
    * The scan's preview links have expired (a laptop slept, or the analysis resumed long after the scan): they are
@@ -174,7 +176,7 @@ export class FakePhotos implements PhotosSource {
     const index = Number.parseInt(thumbUrl.split('thumb-')[1]!, 10);
     if (this.scanLinksExpired && !thumbUrl.endsWith('?fresh')) throw new SourceError('PREVIEW_UNAVAILABLE', 'HTTP 403 fetching preview', 403);
     if (this.unavailablePreviews.has(index)) throw new SourceError('PREVIEW_UNAVAILABLE', 'HTTP 404 fetching preview', 404);
-    return { contentType: 'image/jpeg', bytes: new Uint8Array([index, 7]) };
+    return { contentType: 'image/jpeg', bytes: new Uint8Array([index, 7]), tabHidden: this.hiddenTabPreviews.has(index) };
   }
 
   /** Google's own screenshot album: its key among the Documents albums (null: the library has none), and its photos. */

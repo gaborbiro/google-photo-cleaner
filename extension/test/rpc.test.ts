@@ -130,8 +130,8 @@ describe('readSessionTokens', () => {
 
   it('a value missing on a page plainly signed in is a change of Google’s; one plainly signed out is a sign-out; otherwise it says both', () => {
     const sign = (accountButton: boolean, signInLink: boolean, sessionCookie: boolean): SignInSigns => ({ accountButton, signInLink, sessionCookie });
-    // Signed in: Google's account button or its sign-in cookie, and no sign-in link.
-    for (const s of [sign(true, false, true), sign(true, false, false), sign(false, false, true)]) {
+    // Signed in: Google's account button, and no sign-in link (the cookie may be there or not).
+    for (const s of [sign(true, false, true), sign(true, false, false)]) {
       expect(signInFrom(s)).toBe('signed-in');
       expect(failure(s)).toEqual({ kind: 'PROTOCOL', message: 'Google Photos is signed in, but its page no longer has the session values Photo Cleaner reads (missing: SNlM0e, oPEP7c)' });
     }
@@ -139,12 +139,35 @@ describe('readSessionTokens', () => {
     expect(signInFrom(sign(false, true, false))).toBe('signed-out');
     expect(failure(sign(false, true, false))).toEqual({ kind: 'SESSION', message: 'Google Photos is signed out on this page (missing: SNlM0e, oPEP7c)' });
     // Signs that disagree, or none: both.
-    for (const s of [NO_SIGNS, sign(true, true, false), sign(false, true, true), sign(true, true, true)]) {
+    // Google's sign-in cookie alone settles nothing: it is google.com's, there on error pages too (review, 2026-12-10).
+    for (const s of [NO_SIGNS, sign(false, false, true), sign(true, true, false), sign(false, true, true), sign(true, true, true)]) {
       expect(signInFrom(s)).toBe('unsure');
       expect(failure(s)).toMatchObject({ kind: 'SESSION', maybeGoogleChange: true });
     }
   });
 
+  it("says Google changed something only on the app's own page: WIZ_global_data there with some values gone, and the account button (review, 2026-12-10)", () => {
+    const kindAndFlag = (wiz: Parameters<typeof readSessionTokens>[0], signs: SignInSigns) => {
+      try {
+        readSessionTokens(wiz, () => signs);
+      } catch (error) {
+        if (error instanceof OpFailure) return { kind: error.error.kind, maybeGoogleChange: error.error.maybeGoogleChange ?? false };
+      }
+      throw new Error('no failure');
+    };
+    const cookieOnly = { accountButton: false, signInLink: false, sessionCookie: true };
+    const button = { accountButton: true, signInLink: false, sessionCookie: true };
+    const oneMissing = { SNlM0e: 'AT', FdrFJe: '1', cfb2h: 'b', eptZe: '/' };
+    // No WIZ_global_data (an error page, one still loading), with the cookie, even with the button: rests and tries again.
+    expect(kindAndFlag(undefined, cookieOnly)).toEqual({ kind: 'SESSION', maybeGoogleChange: true });
+    expect(kindAndFlag(undefined, button)).toEqual({ kind: 'SESSION', maybeGoogleChange: true });
+    // WIZ_global_data with every value gone is no app page either.
+    expect(kindAndFlag({}, button)).toEqual({ kind: 'SESSION', maybeGoogleChange: true });
+    // A value missing, the cookie, but no account button: unsure.
+    expect(kindAndFlag(oneMissing, cookieOnly)).toEqual({ kind: 'SESSION', maybeGoogleChange: true });
+    // A value missing and the account button: Google changed its page.
+    expect(kindAndFlag(oneMissing, button)).toEqual({ kind: 'PROTOCOL', maybeGoogleChange: false });
+  });
   it("never names a value's contents, only Google's names for the missing ones", () => {
     const { message } = failure({ accountButton: true, signInLink: false, sessionCookie: false });
     expect(message).not.toMatch(/AT|someone/);

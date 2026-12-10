@@ -172,7 +172,7 @@ and guess (see AGENTS.md).
 - [x] Signed-in check reads values from Google's page; if Google renames them, users are told
       "signed out" when they aren't (2026-12-10): when a value is missing, the page's other signs
       decide (Google's account button, a sign-in link, Google's sign-in cookie; `page/rpc.ts`).
-      Plainly signed in: Google changed something, said in the shared words and logged ("account
+      Plainly signed in (the app's page with some values gone, and the account button; the cookie alone never decides): Google changed something, said in the shared words and logged ("account
       check"). Plainly signed out: a sign-out, as before. Signs that can't settle it: "Google Photos
       looks signed out, or Google changed something", logged too
 - [x] A remote "pause trashing" switch (2026-12-10): `site/status.json` on the website, read by

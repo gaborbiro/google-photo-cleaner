@@ -4,9 +4,10 @@
 // Google's period is counted apart. Counts and photo keys for numbering; the page writes no keys.
 
 import { tagOutcome, type AxisCategory, type AxisMatch } from './clutterAxes';
+import type { MediaKey } from '../../shared/ids';
 
 export interface ScannedItem {
-  mediaKey: string;
+  mediaKey: MediaKey;
   takenAtMs: number;
   mediaType: 'PHOTO' | 'VIDEO' | null;
 }
@@ -23,9 +24,9 @@ export interface ScreenshotComparison {
   /** Google's analysed photos: what the tag is measured on. */
   googleAnalysed: number;
   /** Google's analysed photos the tag offers. */
-  found: string[];
+  found: MediaKey[];
   /** Google's analysed photos the tag doesn't offer, each with what the tag came to ("Not a screenshot, too close"). */
-  missed: { mediaKey: string; reason: string }[];
+  missed: { mediaKey: MediaKey; reason: string }[];
   /** [missed] by reason, most first. */
   missedReasons: { reason: string; count: number }[];
   /**
@@ -34,7 +35,7 @@ export interface ScreenshotComparison {
    */
   periodStartMs: number | null;
   /** Photos the tag offers that aren't in Google's album, taken from [periodStartMs] on, newest first. */
-  tagOnlyInPeriod: string[];
+  tagOnlyInPeriod: MediaKey[];
   /** As [tagOnlyInPeriod], taken before it: Google's album says nothing about those. */
   tagOnlyBefore: number;
   /** Every analysed photo the tag offers. */
@@ -51,16 +52,16 @@ const PERIOD_SHARE = 0.95;
  * analysed photos ([matches]), using the scan's [items] for dates and kinds. A photo counts as offered when the
  * tag's own outcome is clutter, protected or not: protection decides what may be trashed, not what is a screenshot.
  */
-export function compareScreenshots(google: ReadonlySet<string>, matches: readonly AxisMatch[], categories: readonly AxisCategory[], tag: string, items: readonly ScannedItem[]): ScreenshotComparison {
+export function compareScreenshots(google: ReadonlySet<MediaKey>, matches: readonly AxisMatch[], categories: readonly AxisCategory[], tag: string, items: readonly ScannedItem[]): ScreenshotComparison {
   const itemByKey = new Map(items.map((i) => [i.mediaKey, i]));
   const outcomes = new Map(matches.map((m) => [m.mediaKey, tagOutcome(m, categories, tag)]));
-  const offered = (key: string) => outcomes.get(key)?.verdict === 'clutter';
+  const offered = (key: MediaKey) => outcomes.get(key)?.verdict === 'clutter';
 
   let googleVideos = 0;
   let googleNotAnalysed = 0;
   let googleNotInLibrary = 0;
-  const found: string[] = [];
-  const missed: { mediaKey: string; reason: string }[] = [];
+  const found: MediaKey[] = [];
+  const missed: { mediaKey: MediaKey; reason: string }[] = [];
   for (const key of google) {
     const item = itemByKey.get(key);
     const outcome = outcomes.get(key);
@@ -81,8 +82,8 @@ export function compareScreenshots(google: ReadonlySet<string>, matches: readonl
   const inPeriod = tagOnly.filter((i) => periodStartMs !== null && i.takenAtMs >= periodStartMs).sort((a, b) => b.takenAtMs - a.takenAtMs);
 
   const years = new Map<number, { google: number; tag: number; both: number }>();
-  const year = (key: string) => { const i = itemByKey.get(key); return i ? new Date(i.takenAtMs).getFullYear() : null; };
-  const add = (key: string, field: 'google' | 'tag' | 'both') => {
+  const year = (key: MediaKey) => { const i = itemByKey.get(key); return i ? new Date(i.takenAtMs).getFullYear() : null; };
+  const add = (key: MediaKey, field: 'google' | 'tag' | 'both') => {
     const y = year(key);
     if (y === null) return;
     const row = years.get(y) ?? { google: 0, tag: 0, both: 0 };
@@ -152,7 +153,7 @@ export function documentKindName(kind: number): string {
 
 export interface OtherDocumentAlbums {
   /** Each of the photos asked about, with the names of the albums that hold it (none: empty). */
-  albumsOf: Map<string, string[]>;
+  albumsOf: Map<MediaKey, string[]>;
   /** Each album: its photos, and how many of the photos asked about it holds. Most of those first. */
   byAlbum: { album: string; photos: number; ofThese: number }[];
   /** The photos asked about that no album holds. */
@@ -163,7 +164,7 @@ export interface OtherDocumentAlbums {
  * Where Google filed [keys] among its Documents albums ([albums]: kind → its photos), for the photos the tag calls
  * screenshots and Google's screenshot album doesn't: Google may have sorted them into another album instead.
  */
-export function otherDocumentAlbums(keys: readonly string[], albums: ReadonlyMap<number, ReadonlySet<string>>): OtherDocumentAlbums {
+export function otherDocumentAlbums(keys: readonly MediaKey[], albums: ReadonlyMap<number, ReadonlySet<MediaKey>>): OtherDocumentAlbums {
   const kinds = [...albums.keys()].sort((a, b) => a - b);
   const albumsOf = new Map(keys.map((key) => [key, kinds.filter((k) => albums.get(k)!.has(key)).map(documentKindName)]));
   const byAlbum = kinds

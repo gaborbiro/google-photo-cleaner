@@ -26,7 +26,7 @@ import { ALL_PROTECTED, IndexedDbPreferences } from '../../src/app/shared/prefer
 import { IndexedDbProblemLog } from '../../src/app/shared/problemLog';
 import { IndexedDbJobStore } from '../../src/app/shared/store';
 import type { PageOp } from '../../src/shared/protocol';
-import { fakeAlbum, fakeDedupKey, fakeItem, FakeGoogle, FakePhotos, FakeWebsite, NOW, scan } from './fakes';
+import { fakeAlbum, fakeDedupKey, fakeItem, FakeGoogle, FakePhotos, FakeWebsite, NOW, scan, mk } from './fakes';
 
 /** Every root a page creates, so each test can take its page down again. */
 const roots = vi.hoisted(() => [] as Root[]);
@@ -155,8 +155,8 @@ async function scannedAndAnalysed(factory: IDBFactory, notAnalysed = 0) {
   for (const [i, degrees] of [0, 2, 4, 60, 120, 180].entries()) {
     const vector = Float32Array.from([Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)]);
     const quality = { sharpness: 100 + i, brightness: 128, clippedDark: 0, clippedBright: 0, width: 256, height: 256 };
-    await analysis.saveEmbedding({ modelKey: modelKey(140), mediaKey: `lib-${i}`, account: 'account-a', vector, quality, createdAtMs: NOW });
-    await analysis.saveFaces({ account: 'account-a', model: FACE_MODEL, mediaKey: `lib-${i}`, faces: [] });
+    await analysis.saveEmbedding({ modelKey: modelKey(140), mediaKey: mk(`lib-${i}`), account: 'account-a', vector, quality, createdAtMs: NOW });
+    await analysis.saveFaces({ account: 'account-a', model: FACE_MODEL, mediaKey: mk(`lib-${i}`), faces: [] });
   }
   const jobs = new IndexedDbJobStore(factory);
   const scanned = reportProgress(startScanJob('account-a', NOW), { ...NO_PROGRESS, phase: null, libraryEntries: 6 }, NOW);
@@ -589,7 +589,7 @@ describe('clicks and keys reach what they should', () => {
 
   it('Duplicates: a photo kept in another tab is labelled, says why when clicked, and Stop keeping lets it be selected for the trash', async () => {
     await scannedAndAnalysed(indexedDB);
-    await new IndexedDbChoicesStore(indexedDB).record('account-a', [{ mediaKey: 'lib-1', kind: 'keep', atMs: NOW, context: { tab: 'clutter', place: 'receipts', list: 'v1', where: 'review' } }]);
+    await new IndexedDbChoicesStore(indexedDB).record('account-a', [{ mediaKey: mk('lib-1'), kind: 'keep', atMs: NOW, context: { tab: 'clutter', place: 'receipts', list: 'v1', where: 'review' } }]);
     const root = await open('review', '?account=account-a');
     await click(root, 'Duplicates');
     await vi.waitFor(() => expect(labels(root)).toEqual(['KEEP · kept by you', 'TRASH', 'KEEP · protected (favourite)']), { timeout: 3_000 }); // the sharper of the two protected photos is the keeper
@@ -1038,7 +1038,7 @@ describe('clicks and keys reach what they should', () => {
   it('says what went wrong in the trash queue above the tabs, whichever is open, in the shared words when Google answered unexpectedly', async () => {
     await scannedAndAnalysed(indexedDB);
     const reviewStore = new IndexedDbReviewStore(indexedDB);
-    const decide = (i: number) => reviewStore.recordDecision('account-a', `elsewhere-${i}`, 'APPROVED', [{ mediaKey: `lib-${i}`, dedupKey: fakeDedupKey(i) }], [`lib-${i}`], NOW);
+    const decide = (i: number) => reviewStore.recordDecision('account-a', `elsewhere-${i}`, 'APPROVED', [{ mediaKey: mk(`lib-${i}`), dedupKey: fakeDedupKey(i) }], [mk(`lib-${i}`)], NOW);
     await decide(4);
     const [failed] = await reviewStore.jobs('account-a', ['QUEUED']);
     await reviewStore.transition(failed!.id, 'QUEUED', 'SENDING', null, NOW);
@@ -1066,7 +1066,7 @@ describe('clicks and keys reach what they should', () => {
     await scannedAndAnalysed(indexedDB);
     website.status = { pauseTrashing: true, message: 'Google changed its trash; an update is on its way.' };
     const reviewStore = new IndexedDbReviewStore(indexedDB);
-    await reviewStore.recordDecision('account-a', 'elsewhere-4', 'APPROVED', [{ mediaKey: 'lib-4', dedupKey: fakeDedupKey(4) }], ['lib-4'], NOW);
+    await reviewStore.recordDecision('account-a', 'elsewhere-4', 'APPROVED', [{ mediaKey: mk('lib-4'), dedupKey: fakeDedupKey(4) }], [mk('lib-4')], NOW);
     const root = await open('review', '?account=account-a#categories');
     await shows(root, 'Trashing is paused for now. Google changed its trash; an update is on its way.', 'Nothing in your library was changed');
     expect(root.querySelector('header .queue-problems')!.textContent).toContain('Trashing is paused for now.');

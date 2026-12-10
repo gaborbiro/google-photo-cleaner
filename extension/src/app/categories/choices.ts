@@ -4,6 +4,7 @@
 
 import { CHANGES_CHANNEL } from '../shared/constants';
 import { committed, openDatabase, request, STORES } from '../shared/db';
+import type { MediaKey } from '../../shared/ids';
 
 /**
  * keep: "never offer this photo for the trash" (Keep, in any tab; shared/kept.ts reads it); unkeep: Stop keeping;
@@ -45,7 +46,7 @@ export interface ChoiceContexts {
 }
 
 /** One choice; [context] is typed by [kind]. */
-export type NewChoice = { [K in ChoiceKind]: { mediaKey: string; kind: K; atMs: number; context: ChoiceContexts[K] } }[ChoiceKind];
+export type NewChoice = { [K in ChoiceKind]: { mediaKey: MediaKey; kind: K; atMs: number; context: ChoiceContexts[K] } }[ChoiceKind];
 
 export type Choice = NewChoice & { id: number; account: string };
 
@@ -60,15 +61,15 @@ export function trashedLabels(choices: readonly Choice[]): Map<number, string> {
  * The photos set aside now, by place: for each photo and place, its latest set-aside or put-back (by id, the order
  * they were made in) decides. Only the records saved before Keep (shared/kept.ts carries them over).
  */
-export function setAsideByPlace(choices: readonly Choice[]): Map<string, Set<string>> {
+export function setAsideByPlace(choices: readonly Choice[]): Map<string, Set<MediaKey>> {
   const latest = new Map<string, Choice>();
   for (const c of [...choices].sort((a, b) => a.id - b.id)) {
     if (c.kind === 'setAside' || c.kind === 'putBack') latest.set(`${c.context.place}\n${c.mediaKey}`, c);
   }
-  const out = new Map<string, Set<string>>();
+  const out = new Map<string, Set<MediaKey>>();
   for (const c of latest.values()) {
     if (c.kind !== 'setAside') continue;
-    const set = out.get(c.context.place) ?? new Set<string>();
+    const set = out.get(c.context.place) ?? new Set<MediaKey>();
     set.add(c.mediaKey);
     out.set(c.context.place, set);
   }

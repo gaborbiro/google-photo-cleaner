@@ -19,7 +19,7 @@ import { startScanJob } from '../../src/app/shared/job';
 import { loadKept } from '../../src/app/shared/kept';
 import { ALL_PROTECTED, IndexedDbPreferences } from '../../src/app/shared/preferences';
 import { IndexedDbJobStore, onErased } from '../../src/app/shared/store';
-import { fakeDedupKey, fakeItem, FakePhotos, FakeTrash, NOW, scan } from './fakes';
+import { fakeDedupKey, fakeItem, FakePhotos, FakeTrash, NOW, scan, mk } from './fakes';
 
 /** The browser's cache of downloaded files (the AI model), in memory. */
 class FakeCaches {
@@ -152,7 +152,7 @@ describe('erasing the AI data, keeping the choices', () => {
     const analysis = new IndexedDbAnalysisStore(factory);
     const preferences = new IndexedDbPreferences(factory);
     await jobs.update('library-scan:account-a', () => startScanJob('account-a', 1));
-    await analysis.saveEmbedding({ modelKey: 'm', mediaKey: 'lib-1', account: 'account-a', vector: new Float32Array([1, 0]), quality: { sharpness: 1, brightness: 1, clippedDark: 0, clippedBright: 0 } as never, createdAtMs: 1 });
+    await analysis.saveEmbedding({ modelKey: 'm', mediaKey: mk('lib-1'), account: 'account-a', vector: new Float32Array([1, 0]), quality: { sharpness: 1, brightness: 1, clippedDark: 0, clippedBright: 0 } as never, createdAtMs: 1 });
     await preferences.setProtection('account-a', { favourites: true, albums: false, archived: true });
 
     await eraseAiData(factory);
@@ -175,22 +175,22 @@ describe('erasing the AI data, keeping the choices', () => {
     const source = new FakePhotos(Array.from({ length: 7 }, (_, i) => fakeItem(i, { isFavourite: i === 6 })));
     await preferences.setProtection('account-a', { favourites: true, albums: true, archived: false });
     await scan(source, inventory);
-    await analysis.saveEmbedding({ modelKey: 'm', mediaKey: 'lib-0', account: 'account-a', vector: new Float32Array([1, 0]), quality: {} as never, createdAtMs: NOW });
+    await analysis.saveEmbedding({ modelKey: 'm', mediaKey: mk('lib-0'), account: 'account-a', vector: new Float32Array([1, 0]), quality: {} as never, createdAtMs: NOW });
     const latest = new LatestClassification(inventory, preferences, (account) => loadKept({ review, choices }, account));
     const trash = new FakeTrash();
     const deps: TrashQueueDeps = { account: 'account-a', review, trash, classify: () => latest.get('account-a', NOW), paused: async () => null, now: () => NOW };
-    const item = (i: number) => ({ mediaKey: `lib-${i}`, dedupKey: fakeDedupKey(i) });
+    const item = (i: number) => ({ mediaKey: mk(`lib-${i}`), dedupKey: fakeDedupKey(i) });
     const eligibility = async () => {
       const classification = await latest.get('account-a', NOW);
       return new Map<string, Eligibility>(classification?.items.map((i) => [i.mediaKey, i.eligibility]) ?? []);
     };
 
     // Photo 1 trashed; 2 and 3 kept in Duplicates; 4 kept in Clutter; then photo 5 approved, not sent yet.
-    const trashed = await review.recordDecision('account-a', 'search-0', 'APPROVED', [item(1)], ['lib-1'], NOW);
+    const trashed = await review.recordDecision('account-a', 'search-0', 'APPROVED', [item(1)], [mk('lib-1')], NOW);
     await processTrashQueue(deps);
-    await review.recordDecision('account-a', 'dupes-2', 'KEPT', [], ['lib-2', 'lib-3'], NOW);
-    await choices.record('account-a', [{ mediaKey: 'lib-4', kind: 'keep', atMs: NOW, context: { tab: 'clutter', place: 'screenshots', list: '1', where: 'review' } }]);
-    await review.recordDecision('account-a', 'search-1', 'APPROVED', [item(5)], ['lib-5'], NOW);
+    await review.recordDecision('account-a', 'dupes-2', 'KEPT', [], [mk('lib-2'), mk('lib-3')], NOW);
+    await choices.record('account-a', [{ mediaKey: mk('lib-4'), kind: 'keep', atMs: NOW, context: { tab: 'clutter', place: 'screenshots', list: '1', where: 'review' } }]);
+    await review.recordDecision('account-a', 'search-1', 'APPROVED', [item(5)], [mk('lib-5')], NOW);
     const eligibleBefore = await eligibility();
     expect([...eligibleBefore].filter(([, e]) => e === 'ELIGIBLE').map(([k]) => k).sort()).toEqual(['lib-0', 'lib-1', 'lib-5']);
 

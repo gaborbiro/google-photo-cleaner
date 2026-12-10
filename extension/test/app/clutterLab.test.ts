@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AXIS_LIST, STARTING_AXIS_TUNING, countAxes, kindOf, matchAxes, apart, PLAIN_AXIS_SETTINGS, STARTING_AXIS_SETTINGS, type AxisCategory, type ScoredAxis } from '../../src/app/search/clutterAxes';
 import { labCategoryLines, labRefusal, labReviewIds, labTarget, readLabRequest, type LabRequest } from '../../src/app/search/clutterLab';
+import { mk } from './fakes';
 
 const v = (...xs: number[]) => Float32Array.from(xs);
 const cat = (id: string, axis: 'subject' | 'setting', verdict: 'clutter' | 'keep' | 'neutral', descriptions: string[]): AxisCategory => ({ id, label: id[0]!.toUpperCase() + id.slice(1), kind: kindOf(verdict), axis, verdict, descriptions });
@@ -103,7 +104,7 @@ describe('the lab folder: requests an agent writes for the developer page', () =
     const scored: ScoredAxis[] = list.map((category, i) => ({ category, vectors: [v(...list.map((_, j) => (i === j ? 1 : 0)))] }));
     const rows: [string, Float32Array][] = [['a', v(0.7, 0.4, 0.6)], ['b', v(0.62, 0.6, 0.6)]];
     const photos = new Map(rows.map(([k]) => [k, { eligible: true, approved: false }]));
-    const count = (margin: number) => countAxes(rows.map(([k, row]) => matchAxes(k, row, scored, apart(3), { ...PLAIN_AXIS_SETTINGS.raw, subject: { minScore: 0, margin } })), list, [], photos, PLAIN_AXIS_SETTINGS.raw);
+    const count = (margin: number) => countAxes(rows.map(([k, row]) => matchAxes(mk(k), row, scored, apart(3), { ...PLAIN_AXIS_SETTINGS.raw, subject: { minScore: 0, margin } })), list, [], photos, PLAIN_AXIS_SETTINGS.raw);
     // b: Products 0.62, People 0.60. With a minimum lead of 0.05 People is heard and keeps it; with 0.01, Products counts.
     expect(labCategoryLines(count(0.05), count(0.01))).toEqual([
       { id: 'products', label: 'Products', axis: 'subject', verdict: 'clutter', before: 1, after: 2, closeCallsAfter: 0 },
@@ -116,7 +117,7 @@ describe('the lab folder: requests an agent writes for the developer page', () =
     // A selfie in a shop, made clutter by an exception: People by the exception is a line of its own beside People's (2026-12-04).
     const selfies: [string, Float32Array][] = [['selfie', v(0.3, 0.7, 0.6)], ['another', v(0.3, 0.7, 0.6)]];
     const selfiePhotos = new Map(selfies.map(([k]) => [k, { eligible: true, approved: false }]));
-    const counted = (exceptions: { subject: string; setting: string; verdict: 'clutter' | 'keep' }[]) => countAxes(selfies.map(([k, row]) => matchAxes(k, row, scored, apart(3), PLAIN_AXIS_SETTINGS.raw)), list, exceptions, selfiePhotos, PLAIN_AXIS_SETTINGS.raw);
+    const counted = (exceptions: { subject: string; setting: string; verdict: 'clutter' | 'keep' }[]) => countAxes(selfies.map(([k, row]) => matchAxes(mk(k), row, scored, apart(3), PLAIN_AXIS_SETTINGS.raw)), list, exceptions, selfiePhotos, PLAIN_AXIS_SETTINGS.raw);
     expect(labCategoryLines(counted([]), counted([{ subject: 'people', setting: 'shops', verdict: 'clutter' }]))).toEqual([
       // The clutter ones largest first, as the counts list them.
       { id: 'people', label: 'People (by an exception)', axis: 'subject', verdict: 'clutter', before: null, after: 2, closeCallsAfter: 0 },

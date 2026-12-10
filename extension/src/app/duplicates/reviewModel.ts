@@ -14,6 +14,7 @@ import type { KeptBy } from '../shared/kept';
 
 /** When saving or reading the decisions failed (details in the log). */
 import { emitUsage } from '../shared/usageClient';
+import type { DedupKey, MediaKey } from '../../shared/ids';
 
 export const ACTION_FAILED = "That didn't work: Photo Cleaner couldn't read or save its data. Try again.";
 
@@ -36,18 +37,18 @@ export interface LoadedQueue extends Omit<ReviewQueue, 'blocked'> {
   /** Where the words for how close a photo is to its keeper change, at the detail the library was analysed at. */
   similarityBreaks: SimilarityBreaks;
   /** The photos the user kept, with why (shared/kept.ts): the groups have them protected (KEPT_BY_YOU). */
-  kept: ReadonlyMap<string, KeptBy>;
+  kept: ReadonlyMap<MediaKey, KeptBy>;
 }
 
 export interface ReviewDeps {
   /** The groups still to review, built from the saved scan, analysis and decisions. */
   loadQueue(): Promise<LoadedQueue>;
   /** Saves a decision (and, for an approval, queues its photos for the trash). */
-  record(group: DuplicateGroup, kind: DecisionKind, items: { mediaKey: string; dedupKey: string }[]): Promise<void>;
+  record(group: DuplicateGroup, kind: DecisionKind, items: { mediaKey: MediaKey; dedupKey: DedupKey }[]): Promise<void>;
   /** Undoes the newest decision; null when there is none. */
   undo(): Promise<StoredDecision | null>;
   /** Stop keeping: [mediaKey], shown in group [groupId], is no longer kept, so it can be selected for the trash again. */
-  stopKeeping(groupId: string, mediaKey: string): Promise<void>;
+  stopKeeping(groupId: string, mediaKey: MediaKey): Promise<void>;
   /** A preview as an image address, fetched through Google Photos; throws (a SourceError saying why) when it can't be had. */
   preview(thumbUrl: string, sizePx: number): Promise<string>;
   /** How many groups are left to review now (skipped ones included), for the popup to say. */
@@ -69,7 +70,7 @@ const VIEWER_PX = 1024;
 const VIEWER_CACHE = 12;
 
 export interface TileView {
-  mediaKey: string;
+  mediaKey: MediaKey;
   imageUrl: string | null;
   /** Why there is no image; null while loading. */
   error: string | null;
@@ -102,7 +103,7 @@ export interface GroupView {
 }
 
 export interface ViewerView {
-  mediaKey: string;
+  mediaKey: MediaKey;
   imageUrl: string | null;
   loading: boolean;
   statusText: string | null;
@@ -245,12 +246,12 @@ export class DuplicatesReview {
   private notAnalysed = 0;
   private notice: Notice | null = null;
   private sequence = 0;
-  private kept: ReadonlyMap<string, KeptBy> = new Map();
+  private kept: ReadonlyMap<MediaKey, KeptBy> = new Map();
   /** The kept photo whose note shows (clicked, or Space on it), in the group it showed in. */
-  private keptNote: { groupId: string; mediaKey: string } | null = null;
+  private keptNote: { groupId: string; mediaKey: MediaKey } | null = null;
   private queue: TrashQueueStatus | null = null;
   private queueStopped = false;
-  private readonly selections = new Map<string, Set<string>>();
+  private readonly selections = new Map<string, Set<MediaKey>>();
   /** Each photo's preview, with the size it was fetched at (a larger photo size fetches a sharper one). */
   private readonly previews = new Map<string, { url: string; px: number }>();
   private readonly previewErrors = new Map<string, string>();
@@ -484,7 +485,7 @@ export class DuplicatesReview {
   }
 
   /** Starts with the proposals, except photos decided on in an earlier version of this moment. */
-  private selectionOf(group: DuplicateGroup): Set<string> {
+  private selectionOf(group: DuplicateGroup): Set<MediaKey> {
     let selected = this.selections.get(group.id);
     if (!selected) {
       selected = new Set(group.defaultSelection);
@@ -535,7 +536,7 @@ export class DuplicatesReview {
    * stays). Shift outlines the range from the photo last clicked; Ctrl/Cmd with Shift adds the
    * range, again without changing trash marks.
    */
-  tileClicked(mediaKey: string, shift = false, additive = false): void {
+  tileClicked(mediaKey: MediaKey, shift = false, additive = false): void {
     const group = this.pending[0];
     if (!group) return;
     const index = group.members.findIndex((m) => m.mediaKey === mediaKey);
@@ -570,13 +571,13 @@ export class DuplicatesReview {
     this.publish();
   }
 
-  private toggle(group: DuplicateGroup, mediaKey: string): void {
+  private toggle(group: DuplicateGroup, mediaKey: MediaKey): void {
     const selected = this.selectionOf(group);
     if (selected.has(mediaKey)) selected.delete(mediaKey);
     else selected.add(mediaKey);
   }
 
-  private toggleOrExplain(mediaKey: string): void {
+  private toggleOrExplain(mediaKey: MediaKey): void {
     const group = this.pending[0];
     if (!group) return;
     const member = group.members.find((m) => m.mediaKey === mediaKey)!;
@@ -625,7 +626,7 @@ export class DuplicatesReview {
   }
 
   /** "Search more like these": every photo of the group on screen (or why there is none). */
-  groupKeysOrSay(): string[] | null {
+  groupKeysOrSay(): MediaKey[] | null {
     return this.currentOrSay()?.members.map((m) => m.mediaKey) ?? null;
   }
 
@@ -654,7 +655,7 @@ export class DuplicatesReview {
     if (group) this.decide(group, 'DEFERRED', new Set());
   }
 
-  private decide(group: DuplicateGroup, kind: DecisionKind, selected: Set<string>): void {
+  private decide(group: DuplicateGroup, kind: DecisionKind, selected: ReadonlySet<MediaKey>): void {
     if (this.busy) return;
     this.busy = true;
     this.keptNote = null;
@@ -765,7 +766,7 @@ export class DuplicatesReview {
     if (member) this.openViewer(member.mediaKey);
   }
 
-  openViewer(mediaKey: string): void {
+  openViewer(mediaKey: MediaKey): void {
     const group = this.pending[0];
     const index = group?.members.findIndex((m) => m.mediaKey === mediaKey) ?? -1;
     if (!group || index < 0) return;

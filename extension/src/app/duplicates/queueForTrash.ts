@@ -3,13 +3,14 @@
 // choices and the photos kept now (a kept photo is protected). The trash queue (trash.ts) checks each batch once more
 // before sending it.
 
+import type { MediaKey } from '../../shared/ids';
 import { loadLatestScan, type LatestScanStores } from './latestScan';
 
 export interface QueuedForTrash {
   /** The photos queued, in the selection's order. */
-  queued: string[];
+  queued: MediaKey[];
   /** The rest of the selection, in its order: protected, gone, not a photo or approved elsewhere since. */
-  leftOut: string[];
+  leftOut: MediaKey[];
   /** The approval recorded for [queued]; null when nothing was. */
   decisionId: number | null;
 }
@@ -28,7 +29,7 @@ export const NOTHING_SELECTED = 'Nothing is selected for the trash.';
 export async function queueForTrash(
   stores: LatestScanStores,
   account: string,
-  mediaKeys: string[],
+  mediaKeys: MediaKey[],
   groupId: string,
   nowMs: number,
   wake: () => void,

@@ -60,7 +60,7 @@ import {
   type SideAxis,
   type Verdict,
 } from '../search/clutterAxes';
-import { tagOf } from '../search/clutterAxes';
+import { NO_PHOTO, tagOf } from '../search/clutterAxes';
 import { compareScreenshots, otherDocumentAlbums, screenshotComparisonSummary } from '../search/googleScreenshots';
 import { IndexedDbInventoryStore } from '../scan/inventoryStore';
 import { OpPhotosSource, SCREENSHOTS_DOCUMENT_KIND } from '../scan/source';
@@ -120,6 +120,8 @@ import { cachedRows, ClutterCache, packScores, scoresKey } from './clutterCache'
 import { useLabelBook } from './useLabelBook';
 import { duplicateMoments } from '../duplicates/session';
 import { AddField, ANSWER, CommitField, APPLIED, APPLY, APPLY_WAIT_MS, ASK, ChangePopup, CHUNK, Collapsible, Info, SettingsCheck, SettingsField, SettingsGroup, SettingsWide, HANDOVER_WAIT_MS, OptionalNumber, pause, PhotoGrid, plain, SAMPLE, useOverlayKeys, usePageScrollLocked, ZOOM_PX, TripReasoningContext, ZoomLabellingContext, type BuffOption, type ZoomLabelling, type Nudge, type Preview, type Tile, type TitledBreakdown } from './clutterUi';
+import { byMediaKey } from './devKeys';
+import type { MediaKey } from '../../shared/ids';
 
 /** Where the page keeps its list (with exceptions) and its settings in this browser. */
 const LIST_KEY = 'dev-clutter-axes-list';
@@ -271,7 +273,7 @@ function scoresOf(worked: AxisWorked, scoring: Scoring, settings: AxisSettings):
   if (!scores) {
     // Only the latest few: a slider dragged makes many.
     if (kept.size >= 6) kept.clear();
-    scores = withFaceVote(worked.scored, worked.overlap, rows, facesFound, settings.faces);
+    scores = withFaceVote(worked.scored, worked.overlap, byMediaKey(rows), byMediaKey(facesFound), settings.faces);
     kept.set(key, scores);
   }
   return scores;
@@ -1211,7 +1213,7 @@ export function AxesPage() {
   const scores = useMemo(() => (worked ? scoresOf(worked, scoring, settings) : null), [worked, scoring, settings, facesVersion]);
   const rows = scores?.rows ?? null;
   // Matched with trips found and applied (search/clutterTrips.ts): with trips off, the plain matches.
-  const matched = useMemo(() => (worked && scores ? matchLibrary(scores.rows, scores.scored, scores.overlap, settings, worked.photos, facedBy(settings.faces)) : null), [worked, scores, settings, facesVersion]);
+  const matched = useMemo(() => (worked && scores ? matchLibrary(byMediaKey(scores.rows), scores.scored, scores.overlap, settings, byMediaKey(worked.photos), facedBy(settings.faces)) : null), [worked, scores, settings, facesVersion]);
   const matches = matched?.matches ?? null;
   const tripsText = matched ? tripsLine(matched.trips, settings.trips) : null;
   // Why each photo is, or isn't, on a trip, for its card (2026-12-01).
@@ -1322,7 +1324,7 @@ export function AxesPage() {
     if (!pendingEdit || !matches || !worked) return null;
     const after: AxisSettings = { ...pendingEdit.settings[pendingEdit.scoring], descriptionWeights: pendingEdit.balance };
     const s = scoresOf(pendingEdit.worked, pendingEdit.scoring, after);
-    const afterMatches = matchLibrary(s.rows, s.scored, s.overlap, after, worked.photos, facedBy(after.faces)).matches;
+    const afterMatches = matchLibrary(byMediaKey(s.rows), s.scored, s.overlap, after, byMediaKey(worked.photos), facedBy(after.faces)).matches;
     const lists: AxisLists = { before: matchedCategories, after: s.scored.map((x) => x.category), exceptions: { before: list.exceptions, after: pendingEdit.exceptions } };
     const effects = axisEffects(matches, afterMatches, lists, new Map([...worked.photos].map(([k, p]) => [k, p as ClutterPhoto])));
     const raised = weightChanges(pendingEdit.settings[pendingEdit.scoring], after, pendingEdit.categories).map((c) => `${c.by > 0 ? '+' : '−'}${Math.abs(c.by).toFixed(4)} to “${c.description}”`);
@@ -1396,7 +1398,7 @@ export function AxesPage() {
   const cardWeighed = useMemo(() => {
     if (!cardSaving || !matches || !worked || cardEdits.length === 0) return null;
     const [now, carded] = [scoresOf(worked, scoring, settings), scoresOf(worked, cardScoring, cardSettings)];
-    const afterMatches = matchLibrary(carded.rows, carded.scored, carded.overlap, cardSettings, worked.photos, facedBy(cardSettings.faces)).matches;
+    const afterMatches = matchLibrary(byMediaKey(carded.rows), carded.scored, carded.overlap, cardSettings, byMediaKey(worked.photos), facedBy(cardSettings.faces)).matches;
     const lists: AxisLists = { before: now.scored.map((x) => x.category), after: carded.scored.map((x) => x.category), exceptions: { before: list.exceptions, after: list.exceptions } };
     const effects = axisEffects(matches, afterMatches, lists, new Map([...worked.photos].map(([k, p]) => [k, p as ClutterPhoto])));
     const tile = (c: AxisChange): Tile => {
@@ -1549,7 +1551,7 @@ export function AxesPage() {
     const afterScores = scoresOf(afterWorked, afterScoring, afterSettings);
     const afterRows = afterScores.rows;
     const photos = new Map([...worked.photos].map(([k, p]) => [k, { eligible: p.eligible, approved: p.approved }]));
-    const afterMatches = matchLibrary(afterRows, afterScores.scored, afterScores.overlap, afterSettings, worked.photos, facedBy(afterSettings.faces)).matches;
+    const afterMatches = matchLibrary(byMediaKey(afterRows), afterScores.scored, afterScores.overlap, afterSettings, byMediaKey(worked.photos), facedBy(afterSettings.faces)).matches;
     // The categories the matches name descriptions of: People with the face's vote when it is on.
     const afterCategories = afterScores.scored.map((s) => s.category);
     const afterCounts = countAxes(afterMatches, afterCategories, target.list.exceptions, photos, afterSettings);
@@ -1781,16 +1783,16 @@ export function AxesPage() {
         }
       };
       const itemByKey = new Map(snapshot.items.map((i) => [i.mediaKey, i]));
-      const monthOf = (key: string) => { const t = itemByKey.get(key)?.takenAtMs; return t === undefined ? '' : new Date(t).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }); };
+      const monthOf = (key: MediaKey) => { const t = itemByKey.get(key)?.takenAtMs; return t === undefined ? '' : new Date(t).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }); };
       await sheets('google-missed', comparison.missed.slice(0, GOOGLE_SHEETS_MAX).map((m) => ({ key: m.mediaKey, note: m.reason })));
       // Google's other Documents albums, read now from the Google Photos tab (not kept): the tag's screenshots Google
       // left out of its screenshot album may sit in one of them instead.
       const source = new OpPhotosSource((op, params) => runPageOp(account, op, params));
-      const albums = new Map<number, Set<string>>();
+      const albums = new Map<number, Set<MediaKey>>();
       for (const album of (await source.documentAlbums()).albums) {
         if (album.kind === SCREENSHOTS_DOCUMENT_KIND) continue;
         setLab((l) => ({ ...l, message: `${request.id}: reading Google’s Documents album of kind ${album.kind}…` }));
-        const keys = albums.get(album.kind) ?? new Set<string>();
+        const keys = albums.get(album.kind) ?? new Set<MediaKey>();
         let token: string | null = null;
         do {
           const page = await source.documentAlbumPage(album.albumKey, token);
@@ -1808,7 +1810,7 @@ export function AxesPage() {
     // focused category box and saved it. By number, no keys; kept as a draw "<id>-answers", to open or zoom on one.
     if (request.answerTimes !== null) {
       if (!labelBook) return refuse(['"answerTimes": the labels kept can’t be read']);
-      const byKey = new Map(afterMatches.map((m) => [m.mediaKey, m]));
+      const byKey: ReadonlyMap<string, AxisMatch> = new Map(afterMatches.map((m) => [m.mediaKey, m]));
       const listed = viewerAnswerRows(labelBook, YOU, request.answerTimes, (key) => {
         const m = byKey.get(key);
         return m ? offeredIn(m, target.list.categories, target.list.exceptions) : [];
@@ -2121,7 +2123,7 @@ export function AxesPage() {
   const edge = useMemo(() => (counts && Object.keys(seen).length > 0 ? edgeLines(edgeScores(counts, seen)) : null), [counts, seen]);
   // A photo opened large in Results or Review labels: your label, given or changed there (2026-11-28). None while the
   // labels kept can't be read, so nothing is written over them.
-  const matchByKey = useMemo(() => new Map((matches ?? []).map((m) => [m.mediaKey, m])), [matches]);
+  const matchByKey = useMemo((): ReadonlyMap<string, AxisMatch> => new Map((matches ?? []).map((m) => [m.mediaKey, m])), [matches]);
   // The clutter categories offering a photo, for the category asked with your label.
   const offeredOf = useCallback((key: string) => {
     const match = matchByKey.get(key);
@@ -2796,11 +2798,11 @@ export function AxesFindsPage({ id }: { id: string }) {
   const [applyProblem, setApplyProblem] = useState<string | null>(null);
   const [applied, setApplied] = useState<string[]>([]);
   // The trips are the clutter page's, as found when the tab opened; their rules are this tab's settings'.
-  const matches = useMemo(() => (finds && buffing && tuned ? withTrips(withSharpness([...buffing.rows].map(([key, row]) => matchAxes(key, row, finds.scored, finds.overlap, tuned, facedBy(tuned.faces)(key))), categories, tuned, buffing.photos), categories, tuned, finds.onTrip) : null), [finds, buffing, tuned, categories]);
+  const matches = useMemo(() => (finds && buffing && tuned ? withTrips(withSharpness([...byMediaKey(buffing.rows)].map(([key, row]) => matchAxes(key, row, finds.scored, finds.overlap, tuned, facedBy(tuned.faces)(key))), categories, tuned, buffing.photos), categories, tuned, finds.onTrip) : null), [finds, buffing, tuned, categories]);
   const weighed = useMemo(() => {
     if (!finds || !buffing || !tuned || !matches || !pending || pending.buff.by === null) return null;
     const after = withAxisBuff({ ...tuned, descriptionWeights: pending.balance }, pending.buff.description, pending.buff.by);
-    const afterMatches = withTrips(withSharpness([...buffing.rows].map(([key, row]) => matchAxes(key, row, finds.scored, finds.overlap, after, facedBy(after.faces)(key))), categories, after, buffing.photos), categories, after, finds.onTrip);
+    const afterMatches = withTrips(withSharpness([...byMediaKey(buffing.rows)].map(([key, row]) => matchAxes(key, row, finds.scored, finds.overlap, after, facedBy(after.faces)(key))), categories, after, buffing.photos), categories, after, finds.onTrip);
     const lists: AxisLists = { before: categories, after: categories, exceptions: { before: finds.exceptions, after: finds.exceptions } };
     const effects = axisEffects(matches, afterMatches, lists, buffing.photos);
     const changes = weightChanges(tuned, after, categories);
@@ -2859,7 +2861,7 @@ export function AxesFindsPage({ id }: { id: string }) {
                 ? {
                     options: () => {
                       // Not clutter any more on this tab's side, with the buffs applied from it: nothing to buff.
-                      const match = matchAxes('', p.row, finds.scored, finds.overlap, tuned, facedBy(tuned.faces)(p.mediaKey));
+                      const match = matchAxes(NO_PHOTO, p.row, finds.scored, finds.overlap, tuned, facedBy(tuned.faces)(p.mediaKey));
                       const now = sideOutcome(match, categories, finds.exceptions, finds.side);
                       if (now.verdict !== 'clutter') return null;
                       return axisBuffsFor(p.row, finds.scored, finds.overlap, tuned, finds.exceptions, finds.side, MAX_BUFFS[finds.scoring]).map((b): BuffOption => ({ key: String(b.category), label: axisBuffButton(b), onChoose: b.by === null ? null : () => chooseBuff(b, p.mediaKey) }));

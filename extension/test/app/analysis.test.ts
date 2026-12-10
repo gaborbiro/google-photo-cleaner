@@ -14,7 +14,7 @@ import { IndexedDbInventoryStore } from '../../src/app/scan/inventoryStore';
 import { SourceError } from '../../src/app/scan/source';
 import { INCOMPATIBLE_TEXT, PREVIEWS_STOPPED_TEXT } from '../../src/app/shared/googleProblems';
 import { AnalysisStats } from '../../src/app/shared/runStats';
-import { fakeItem, FakePhotos, scan } from './fakes';
+import { fakeItem, FakePhotos, scan, mk } from './fakes';
 
 /** A fake model: each photo's fingerprint points in its own direction; every call takes [msPerPhoto]. */
 class FakeEmbedder implements Embedder {
@@ -644,7 +644,7 @@ describe('AI analysis', () => {
     await scan(env.source, env.inventory);
     expect(await photosLeftToAnalyse(env.inventory, env.store, 'account-a')).toBe(2);
     // A photo with its faces looked for but no fingerprint yet is still to do, as the run counts it.
-    await env.store.saveFaces({ account: 'account-a', model: FACE_MODEL, mediaKey: 'lib-0', faces: [] });
+    await env.store.saveFaces({ account: 'account-a', model: FACE_MODEL, mediaKey: mk('lib-0'), faces: [] });
     expect(await photosLeftToAnalyse(env.inventory, env.store, 'account-a')).toBe(2);
     const { progress } = await analyse(env, new FakeEmbedder(clock, 100), clock);
     expect(progress.find((p) => p.stage === 'analysing')).toMatchObject({ newPhotos: 2 });

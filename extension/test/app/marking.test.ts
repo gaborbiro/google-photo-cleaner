@@ -5,10 +5,12 @@ import { describe, expect, it } from 'vitest';
 import { confirmLook } from '../../src/app/shared/confirm';
 import { clickClearsSelection, markStateOf, type Clicked } from '../../src/app/shared/gridSelection';
 import { markBoxLook, markedText, markOrUnmark, toggleMark } from '../../src/app/shared/marking';
+import { mk } from './fakes';
+import type { MediaKey } from '../../src/shared/ids';
 
 describe('marking for the trash', () => {
   it('Space marks the photos, or unmarks them when all are marked; with some marked it marks the rest', () => {
-    const marked = new Set<string>();
+    const marked = new Set<MediaKey>();
     markOrUnmark(marked, ['a', 'b']);
     expect([...marked].sort()).toEqual(['a', 'b']);
     markOrUnmark(marked, ['b', 'c']); // b marked, c not: marks c, b stays
@@ -20,7 +22,7 @@ describe('marking for the trash', () => {
   });
 
   it('Space in the viewer flips the photo shown only', () => {
-    const marked = new Set(['a']);
+    const marked = new Set([mk('a')]);
     toggleMark(marked, 'b');
     expect([...marked].sort()).toEqual(['a', 'b']);
     toggleMark(marked, 'a');
@@ -33,10 +35,10 @@ describe('marking for the trash', () => {
   });
 
   it("Space's checkbox: empty, half ticked, ticked; away (keeping its place) while nothing is selected", () => {
-    const marked = new Set(['a']);
-    expect(markBoxLook(markStateOf(['b'], marked))).toEqual({ checked: false, className: 'mark-box none' });
-    expect(markBoxLook(markStateOf(['a', 'b'], marked))).toEqual({ checked: 'mixed', className: 'mark-box some' });
-    expect(markBoxLook(markStateOf(['a'], marked))).toEqual({ checked: true, className: 'mark-box all' });
+    const marked = new Set([mk('a')]);
+    expect(markBoxLook(markStateOf([mk('b')], marked))).toEqual({ checked: false, className: 'mark-box none' });
+    expect(markBoxLook(markStateOf([mk('a'), mk('b')], marked))).toEqual({ checked: 'mixed', className: 'mark-box some' });
+    expect(markBoxLook(markStateOf([mk('a')], marked))).toEqual({ checked: true, className: 'mark-box all' });
     expect(markBoxLook(null)).toEqual({ checked: false, className: 'mark-box away' });
   });
 });

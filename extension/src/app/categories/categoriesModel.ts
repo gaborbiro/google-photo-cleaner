@@ -22,6 +22,7 @@ import { HARD_TO_SAY, type Place } from './places';
 import type { Face } from '../ai/faces';
 import type { Quality } from '../ai/quality';
 import { historyView, recentBatches, restorableFrom, type HistoryView } from './history';
+import type { DedupKey, MediaKey } from '../../shared/ids';
 
 /** How a category is offered: clutter is suggested for the trash; keep and neutral are not; a tag is like clutter; Hard to say is apart. */
 export type PlaceKind = 'clutter' | 'keep' | 'neutral' | 'tag' | 'hard';
@@ -39,8 +40,8 @@ export type PhotoStatus = 'trashable' | 'protected' | 'unknown';
 
 /** What the tab knows about one analysed photo of the latest library scan. */
 export interface CategoriesPhoto {
-  mediaKey: string;
-  dedupKey: string;
+  mediaKey: MediaKey;
+  dedupKey: DedupKey;
   takenAtMs: number;
   takenOffsetMs: number | null;
   thumbUrl: string | null;
@@ -66,12 +67,12 @@ export interface CategoriesLibrary {
   /** Out of date (duplicates/latestScan.ts): categories show, but nothing is trashed until it is checked again. */
   scanOutOfDate: boolean;
   /** The analysed photos, with a fingerprint and their faces looked for (videos and photos not analysed yet are not sorted). */
-  photos: Map<string, CategoriesPhoto>;
+  photos: Map<MediaKey, CategoriesPhoto>;
   /** Every photo in the library scan, analysed or not. */
   photosInLibrary: number;
   protection: ProtectionChoices;
   /** The photos the user kept, in any tab, with why (shared/kept.ts): never offered for the trash. */
-  kept: ReadonlyMap<string, KeptBy>;
+  kept: ReadonlyMap<MediaKey, KeptBy>;
 }
 
 /** One trashing from a category or a tag, as "Trashed from here" lists it. */
@@ -91,8 +92,8 @@ export interface Batch {
 }
 
 export interface CategoryTrashResult {
-  queued: string[];
-  leftOut: string[];
+  queued: MediaKey[];
+  leftOut: MediaKey[];
   /** The batch's decision, for its Undo; null when nothing was queued. */
   decisionId: number | null;
 }
@@ -108,7 +109,7 @@ export interface CategoriesDeps {
   /** Saves Keep and Stop keeping (the choices store), which every tab reads as the kept photos. */
   recordChoices(choices: NewChoice[]): Promise<void>;
   /** Checks each photo again against a fresh scan and queues those still trashable, as one batch of [place]; throws with the reason if it can't. */
-  trash(place: PlaceInfo, mediaKeys: string[]): Promise<CategoryTrashResult>;
+  trash(place: PlaceInfo, mediaKeys: MediaKey[]): Promise<CategoryTrashResult>;
   /** Undoes a batch: cancels what wasn't sent, restores what was; false when it was undone already. */
   undoBatch(decisionId: number): Promise<boolean>;
   batches(): Promise<Batch[]>;
@@ -165,7 +166,7 @@ export const SORTS: { id: Exclude<Sort, 'like'>; label: string }[] = [
 ];
 
 export interface PreviewTile {
-  mediaKey: string;
+  mediaKey: MediaKey;
   imageUrl: string | null;
   error: string | null;
   /** Kept by the user: drawn with the lock, like other protected photos, and "Kept by you". */
@@ -222,7 +223,7 @@ export interface ConfirmView extends ConfirmBarView {
 }
 
 export interface ReviewTile {
-  mediaKey: string;
+  mediaKey: MediaKey;
   imageUrl: string | null;
   error: string | null;
   selected: boolean;
@@ -291,7 +292,7 @@ export interface PageTabView {
 }
 
 export interface ViewerView {
-  mediaKey: string;
+  mediaKey: MediaKey;
   imageUrl: string | null;
   loading: boolean;
   statusText: string | null;
@@ -369,7 +370,7 @@ function classes(base: string, flags: Record<string, boolean>): string {
 
 /** A photo in a category or tag, with how sure it is there. */
 interface Entry {
-  mediaKey: string;
+  mediaKey: MediaKey;
   sureness: number;
   closest: string;
 }
@@ -395,7 +396,7 @@ interface Page {
   order: Entry[];
   showKept: boolean;
   /** The kept photos Show brought in, which the page shows together, first (the user, 2026-12-08: not scattered). */
-  keptFirst: Set<string>;
+  keptFirst: Set<MediaKey>;
   /** Kept before the page opened. */
   keptEarlier: number;
   sort: Sort;
@@ -419,10 +420,10 @@ interface Page {
    * them, and the selection can be built in several stretches): what D trashes. Only photos that can be trashed from
    * here are marked; one kept since is unmarked. Remembered while the page is open.
    */
-  marked: Set<string>;
+  marked: Set<MediaKey>;
   /** The least sure trashable photos (smallest leads), and those of them that have been on screen. */
-  leastSure: Set<string>;
-  seen: Set<string>;
+  leastSure: Set<MediaKey>;
+  seen: Set<MediaKey>;
   /**
    * The places in [order] the grid draws now (none: last < first). Kept so a new order (Like, a sort, a trashing)
    * fetches the thumbnails of the photos it brings there: the grid reports only when it scrolls or resizes.
@@ -433,7 +434,7 @@ interface Page {
   // For the usage event when the page is left: its size as it opened, and where in the Best order each photo kept
   // on this visit sat when it was (trashings since move the rest).
   openedSize: number;
-  keptHere: Map<string, 'top' | 'middle' | 'least_sure'>;
+  keptHere: Map<MediaKey, 'top' | 'middle' | 'least_sure'>;
   trashedAny: boolean;
   question: 'not_asked' | 'show_them' | 'trash_anyway' | 'cancelled';
   /** Its [PageTabView.opening]. */
@@ -442,7 +443,7 @@ interface Page {
 
 /** The large view of a review page's photos (a fold's preview doesn't open it: Review is where photos are looked at). */
 interface Viewer {
-  keys: string[];
+  keys: MediaKey[];
   index: number;
   /** The category or tag whose page it was opened from. */
   place: string;
@@ -459,7 +460,7 @@ export class CategoriesModel {
   /** The photo keys the categories were last worked out for: they are worked out again when these change. */
   private sortedFor: string | null = null;
   /** The photos kept now, in any tab: as read with the library, and changed at once by K here. */
-  private kept = new Set<string>();
+  private kept = new Set<MediaKey>();
   private batchList: Batch[] = [];
   private groups = new Map<string, Group>();
   private started = false;
@@ -478,7 +479,7 @@ export class CategoriesModel {
 
   private readonly openFolds = new Set<string>();
   /** Hard to say's random sample, drawn when its fold opens and kept until it closes. */
-  private readonly samples = new Map<string, string[]>();
+  private readonly samples = new Map<string, MediaKey[]>();
   private listFocus = 0;
   /** The category pages open in the second row of tabs, in the order they were opened. */
   private pages: Page[] = [];
@@ -491,13 +492,13 @@ export class CategoriesModel {
   private focusPulse = 0;
   private protectedNote: { text: string; settings: boolean; stopKeeping: string | null } | null = null;
   /** The kept photo [protectedNote] is about, for its Stop keeping. */
-  private protectedNoteKey: string | null = null;
+  private protectedNoteKey: MediaKey | null = null;
   private notice: Notice | null = null;
   private sequence = 0;
 
   private readonly size: PhotoSize;
   private readonly thumbs: Thumbnails;
-  private readonly large = new Map<string, string | null>();
+  private readonly large = new Map<MediaKey, string | null>();
   private readonly rotations = new ViewRotations();
   private readonly infoById: Map<string, PlaceInfo>;
 
@@ -850,7 +851,7 @@ export class CategoriesModel {
     return keys.flatMap((k) => byKey.get(k) ?? []);
   }
 
-  private previewKeys(id: string): string[] {
+  private previewKeys(id: string): MediaKey[] {
     return this.preview(id).flatMap((r) => r.entries.map((e) => e.mediaKey));
   }
 
@@ -1138,7 +1139,7 @@ export class CategoriesModel {
     }
   }
 
-  private trashable(key: string): boolean {
+  private trashable(key: MediaKey): boolean {
     const photo = this.library?.photos.get(key);
     return photo !== undefined && this.statusOf(photo) === 'trashable' && !photo.approved;
   }
@@ -1159,26 +1160,26 @@ export class CategoriesModel {
     return photo.status;
   }
 
-  private isKept(key: string): boolean {
+  private isKept(key: MediaKey): boolean {
     return this.kept.has(key);
   }
 
   /** Whether D trashes [key] when it is selected: it can be trashed (not protected, not kept). */
-  private trashableHere(_page: Page, key: string): boolean {
+  private trashableHere(_page: Page, key: MediaKey): boolean {
     return this.trashable(key);
   }
 
-  private orderKeys(page: Page): string[] {
+  private orderKeys(page: Page): MediaKey[] {
     return page.order.map((e) => e.mediaKey);
   }
 
   /** The selected photos, in the page's order. */
-  private selectedKeys(page: Page): string[] {
+  private selectedKeys(page: Page): MediaKey[] {
     return page.order.filter((e) => page.grid.selected.has(e.mediaKey)).map((e) => e.mediaKey);
   }
 
   /** The photos D would trash: the marked ones that can still be trashed from here, in the page's order. */
-  private keysToTrash(page: Page): string[] {
+  private keysToTrash(page: Page): MediaKey[] {
     return page.order.filter((e) => page.marked.has(e.mediaKey) && this.trashableHere(page, e.mediaKey)).map((e) => e.mediaKey);
   }
 
@@ -1225,7 +1226,7 @@ export class CategoriesModel {
     this.publish();
   }
 
-  private explainProtected(key: string): void {
+  private explainProtected(key: MediaKey): void {
     const photo = this.library?.photos.get(key);
     this.protectedNoteKey = null;
     const reasons = photo ? this.reasonsOf(photo) : [];
@@ -1291,7 +1292,7 @@ export class CategoriesModel {
   }
 
   /** Keeps [key], or stops keeping it (K in the viewer opened from [place]'s page). */
-  private flipKept(place: string, key: string): void {
+  private flipKept(place: string, key: MediaKey): void {
     this.markKept(place, [key], this.isKept(key) ? 'unkeep' : 'keep', 'viewer');
   }
 
@@ -1301,7 +1302,7 @@ export class CategoriesModel {
    * locked, with their label. Saved, the other tabs follow (a kept photo is protected there too), and the library is
    * read again here.
    */
-  private markKept(place: string, keys: string[], kind: 'keep' | 'unkeep', where: 'review' | 'viewer'): void {
+  private markKept(place: string, keys: MediaKey[], kind: 'keep' | 'unkeep', where: 'review' | 'viewer'): void {
     for (const key of keys) {
       if (kind === 'keep') this.kept.add(key);
       else this.kept.delete(key);

@@ -7,10 +7,10 @@ import { describe, expect, it } from 'vitest';
 import { IndexedDbReviewStore } from '../../src/app/duplicates/reviewStore';
 import { CHECKING_FIRST_TEXT, processTrashQueue, readTrashQueueStatus, recoverInterrupted, type TrashQueueDeps, type TrashTarget } from '../../src/app/duplicates/trash';
 import type { Classification } from '../../src/app/scan/report';
-import { classifyLatest, fakeDedupKey, fakeItem, FakePhotos, FakeTrash, newStore, NOW, scan } from './fakes';
+import { classifyLatest, fakeDedupKey, fakeItem, FakePhotos, FakeTrash, newStore, NOW, scan, mk } from './fakes';
 
-const item = (i: number) => ({ mediaKey: `lib-${i}`, dedupKey: fakeDedupKey(i) });
-const members = (...indexes: number[]) => indexes.map((i) => `lib-${i}`);
+const item = (i: number) => ({ mediaKey: mk(`lib-${i}`), dedupKey: fakeDedupKey(i) });
+const members = (...indexes: number[]) => indexes.map((i) => mk(`lib-${i}`));
 
 /** A trash that fails for chosen photos. */
 class FlakyTrash extends FakeTrash {
@@ -202,7 +202,7 @@ describe('review decisions and the trash queue', () => {
     const { review } = await setup();
     await review.recordDecision('account-a', 'g1', 'DEFERRED', [], members(0, 1), NOW);
     await review.recordDecision('account-a', 'g2', 'KEPT', [], members(2, 3), NOW);
-    await review.recordDecision('account-b', 'g9', 'KEPT', [], ['x'], NOW);
+    await review.recordDecision('account-b', 'g9', 'KEPT', [], [mk('x')], NOW);
     expect((await review.activeDecisions('account-a')).map((d) => d.groupId)).toEqual(['g2', 'g1']);
     expect(await review.undoLast('account-a', NOW)).toMatchObject({ groupId: 'g2', kind: 'KEPT' });
     expect(await review.undoLast('account-a', NOW)).toMatchObject({ groupId: 'g1', kind: 'DEFERRED' });

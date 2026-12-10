@@ -2,9 +2,10 @@
 // fingerprint shown on request. The screen only draws this view.
 
 import { IndexedDbAnalysisStore, type StoredEmbedding } from '../ai/analysisStore';
+import type { MediaKey } from '../../shared/ids';
 
 export interface EmbeddingStatsDeps {
-  load(mediaKey: string): Promise<StoredEmbedding | null>;
+  load(mediaKey: MediaKey): Promise<StoredEmbedding | null>;
 }
 
 export interface EmbeddingStatsView {
@@ -58,7 +59,7 @@ function shown(embedding: StoredEmbedding): EmbeddingStatsView {
 
 export class EmbeddingStats {
   private readonly listeners = new Set<() => void>();
-  private target: string | null = null;
+  private target: MediaKey | null = null;
   private request = 0;
   private current: EmbeddingStatsView = CLOSED;
 
@@ -72,7 +73,7 @@ export class EmbeddingStats {
   getView = (): EmbeddingStatsView => this.current;
 
   /** The photo under the browser menu. Kept only in this open review page. */
-  pointAt(mediaKey: string): void {
+  pointAt(mediaKey: MediaKey): void {
     this.target = mediaKey;
   }
 

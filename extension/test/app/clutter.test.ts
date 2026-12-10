@@ -28,6 +28,7 @@ import {
   type ScoredCategory,
   type Weights,
 } from '../../src/app/search/clutter';
+import { mk } from './fakes';
 
 // What the subject-and-setting matching (clutterAxes.test.ts) is built on.
 
@@ -200,7 +201,7 @@ describe('weights', () => {
 });
 
 describe("a category's photos on the page", () => {
-  const photo = (mediaKey: string, score: number, lead: number) => ({ mediaKey, description: 'a car park', score, lead });
+  const photo = (mediaKey: string, score: number, lead: number) => ({ mediaKey: mk(mediaKey), description: 'a car park', score, lead });
 
   it('samples a category as Search will show it (best, riskiest) and for the developer page (lowest scores, just missed)', () => {
     const count = {

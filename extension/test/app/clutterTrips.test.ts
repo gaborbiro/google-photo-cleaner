@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { apart, axisOutcome, tagOutcomes, kindOf, matchAxes, PLAIN_AXIS_SETTINGS, type AxisCategory, type AxisSettings, type ScoredAxis } from '../../src/app/search/clutterAxes';
 import { matchLibrary, tripPhotosOf, tripRuleRows, withTripRule, withTrips, type Dated } from '../../src/app/search/clutterTrips';
 import { STARTING_TRIP_SETTINGS } from '../../src/app/search/trips';
+import { mk } from './fakes';
+import type { MediaKey } from '../../src/shared/ids';
 
 const cat = (id: string, axis: 'subject' | 'setting' | 'form', verdict: 'clutter' | 'keep' | 'neutral', description: string): AxisCategory => ({ id, label: id[0]!.toUpperCase() + id.slice(1), kind: kindOf(verdict), axis, verdict, descriptions: [description] });
 const categories = [
@@ -49,11 +51,11 @@ const KINDS = {
 
 /** A library of 60 days of plain photos; on day 30 (a trip) and day 10 (at home) one photo of each kind to test, and on day 30 three away. */
 function library() {
-  const rows = new Map<string, Float32Array>();
-  const photos = new Map<string, Dated>();
+  const rows = new Map<MediaKey, Float32Array>();
+  const photos = new Map<MediaKey, Dated>();
   const add = (key: string, day: number, kind: keyof typeof KINDS) => {
-    rows.set(key, row(KINDS[kind]));
-    photos.set(key, { takenAtMs: Date.UTC(2020, 0, 1, 12) + day * DAY + rows.size * 60_000, takenOffsetMs: 0 });
+    rows.set(mk(key), row(KINDS[kind]));
+    photos.set(mk(key), { takenAtMs: Date.UTC(2020, 0, 1, 12) + day * DAY + rows.size * 60_000, takenOffsetMs: 0 });
   };
   for (let day = 0; day < 60; day++) for (let i = 0; i < 4; i++) add(`plain-${day}-${i}`, day, 'plain');
   for (let i = 0; i < 3; i++) add(`away-${i}`, 30, 'away');
@@ -98,7 +100,7 @@ describe('trips in clutter matching', () => {
 
   it('never makes clutter of anything: a rule only takes a say away', () => {
     const { rows } = library();
-    const plain = [...rows].map(([key, r]) => matchAxes(key, r, scored, overlap, settings));
+    const plain = [...rows].map(([key, r]) => matchAxes(mk(key), r, scored, overlap, settings));
     const everyone = new Map(plain.map((m) => [m.mediaKey, 'TIME_ZONE' as const]));
     const held = withTrips(plain, categories, { ...settings, tripRules: { products: 'keep', homeitems: 0, receipts: 1, accidental: 0.3, views: 'keep', streets: 'keep' } }, everyone);
     held.forEach((m, i) => {
@@ -111,8 +113,8 @@ describe('trips in clutter matching', () => {
 
   it('reads each photo for trips: away, travelling, and whether its date says where the user was', () => {
     const keys = ['away', 'plain', 'dark', 'airport'] as const;
-    const matches = keys.map((k) => matchAxes(k, row(KINDS[k]), scored, overlap, settings));
-    const photos = new Map(keys.map((k) => [k, { takenAtMs: 0, takenOffsetMs: 3_600_000 }]));
+    const matches = keys.map((k) => matchAxes(mk(k), row(KINDS[k]), scored, overlap, settings));
+    const photos = new Map(keys.map((k) => [mk(k), { takenAtMs: 0, takenOffsetMs: 3_600_000 }]));
     expect(tripPhotosOf(matches, categories, photos).map(({ mediaKey, counted, away, travelling }) => ({ mediaKey, counted, away, travelling }))).toEqual([
       { mediaKey: 'away', counted: true, away: true, travelling: false },
       { mediaKey: 'plain', counted: true, away: false, travelling: false },

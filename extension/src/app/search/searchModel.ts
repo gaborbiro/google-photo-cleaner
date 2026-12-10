@@ -19,6 +19,7 @@ import type { ProtectionChoices } from '../shared/preferences';
 import type { LocationField } from '../scan/model';
 import type { Quality } from '../ai/quality';
 import { rankSearch, type SearchHit } from './rules';
+import type { DedupKey, MediaKey } from '../../shared/ids';
 
 /** The result sizes − and + step through; 160 px at first. */
 export const TILE_SIZES: readonly SizeStep[] = [
@@ -31,8 +32,8 @@ const TILE_GAP_PX = 16;
 
 /** What Search knows about one analysed photo of the latest library scan. */
 export interface LibraryPhoto {
-  mediaKey: string;
-  dedupKey: string;
+  mediaKey: MediaKey;
+  dedupKey: DedupKey;
   takenAtMs: number;
   /** The time zone it was taken in, as an offset from UTC in milliseconds; null when unknown. */
   takenOffsetMs: number | null;
@@ -53,15 +54,15 @@ export interface SearchLibrary {
   blocked: SearchBlocked | null;
   /** The scan is out of date (latestScan.ts): its photos can be searched, but none can be trashed until it is checked again. */
   scanOutOfDate: boolean;
-  photos: Map<string, LibraryPhoto>;
+  photos: Map<MediaKey, LibraryPhoto>;
   /** The account's protection choices: which kinds of photo never appear. */
   protection: ProtectionChoices;
 }
 
 /** What a sweep did: the photos it queued, and those it left out (no longer eligible, or already queued). */
 export interface SweepResult {
-  queued: string[];
-  leftOut: string[];
+  queued: MediaKey[];
+  leftOut: MediaKey[];
 }
 
 export interface SearchDeps {
@@ -70,7 +71,7 @@ export interface SearchDeps {
   /** A description's fingerprint; the first call gets the AI model ready ([onProgress] 0–1 while downloading). */
   embedQuery(text: string, onProgress: (fraction: number) => void): Promise<Float32Array>;
   /** Checks each photo again against a fresh scan and queues those still trashable; throws with the reason if it can't queue any. */
-  sweep(mediaKeys: string[]): Promise<SweepResult>;
+  sweep(mediaKeys: MediaKey[]): Promise<SweepResult>;
   /** Undoes the newest decision (a sweep or one made in Duplicates); null when there is none. */
   undo(): Promise<StoredDecision | null>;
   /** A preview as an image address, fetched through Google Photos; throws when it can't be had. */
@@ -102,7 +103,7 @@ export interface Notice {
 }
 
 export interface SearchTile {
-  mediaKey: string;
+  mediaKey: MediaKey;
   imageUrl: string | null;
   /** A thumbnail (or a sharper one, after the photos were made larger) is to be fetched once the tile is in view. */
   imageWanted: boolean;
@@ -125,12 +126,12 @@ export interface SearchTile {
 }
 
 export interface ExampleView {
-  mediaKey: string;
+  mediaKey: MediaKey;
   imageUrl: string | null;
 }
 
 export interface ViewerView {
-  mediaKey: string;
+  mediaKey: MediaKey;
   imageUrl: string | null;
   loading: boolean;
   statusText: string | null;
@@ -223,7 +224,7 @@ function sweepText(queued: number, leftOut: number): string {
  * stays, otherwise the first one after it that stays (the last one when none does). After trashing
  * photos 1 to 50, that is photo 51, now first: not whichever photo slid into the old place.
  */
-function indexAfterRemoving(before: SearchHit[], index: number, gone: Set<string>): number {
+function indexAfterRemoving(before: SearchHit[], index: number, gone: Set<MediaKey>): number {
   const stayingBefore = before.slice(0, index).filter((hit) => !gone.has(hit.mediaKey)).length;
   const staying = before.length - before.filter((hit) => gone.has(hit.mediaKey)).length;
   return Math.min(stayingBefore, Math.max(0, staying - 1));
@@ -238,8 +239,8 @@ function photoDay(ms: number): string {
 interface Query {
   text: string | null;
   textVector: Float32Array | null;
-  more: string[];
-  less: string[];
+  more: MediaKey[];
+  less: MediaKey[];
 }
 
 export class SearchModel {
@@ -266,9 +267,9 @@ export class SearchModel {
    * Marked for the trash with Space, apart from the selection, as on a Clutter page: a click elsewhere keeps them, and
    * D trashes them. Only among the results on screen.
    */
-  private readonly marked = new Set<string>();
+  private readonly marked = new Set<MediaKey>();
   /** Hidden only in this search, including refinements and Show more; never a saved decision. */
-  private readonly hiddenResults = new Set<string>();
+  private readonly hiddenResults = new Set<MediaKey>();
   private hasMore = false;
   private searching = false;
   private modelReady = false;
@@ -287,12 +288,12 @@ export class SearchModel {
   private readonly size: PhotoSize;
 
   /** Each photo's thumbnail, with the size it was fetched at (a larger photo size fetches a sharper one). */
-  private readonly thumbs = new Map<string, { url: string; px: number }>();
-  private readonly thumbErrors = new Map<string, string>();
-  private readonly loading = new Set<string>();
+  private readonly thumbs = new Map<MediaKey, { url: string; px: number }>();
+  private readonly thumbErrors = new Map<MediaKey, string>();
+  private readonly loading = new Set<MediaKey>();
   private readonly waiting: LibraryPhoto[] = [];
   private fetching = 0;
-  private readonly large = new Map<string, string | null>();
+  private readonly large = new Map<MediaKey, string | null>();
   private viewerIndex: number | null = null;
   private readonly rotations = new ViewRotations();
 
@@ -346,7 +347,7 @@ export class SearchModel {
   }
 
   /** "Search more like these" from Duplicates: a new search by these example photos. */
-  searchLike(mediaKeys: string[]): void {
+  searchLike(mediaKeys: MediaKey[]): void {
     if (this.searching) return this.sayAndPublish('A search is still running. Try again when it has finished.', 'caution');
     this.queryText = '';
     this.say(`Searching for photos like the ${count(mediaKeys.length, 'photo', 'photos')} from the duplicate group.`, 'neutral');
@@ -367,7 +368,7 @@ export class SearchModel {
   }
 
   /** The × on an example: it no longer counts; the search runs again (unless nothing is left to look for). */
-  removeExample(mediaKey: string): void {
+  removeExample(mediaKey: MediaKey): void {
     if (!this.query) return;
     const next = { ...this.query, more: this.query.more.filter((k) => k !== mediaKey), less: this.query.less.filter((k) => k !== mediaKey) };
     if (next.text === null && next.more.length === 0) {
@@ -500,7 +501,7 @@ export class SearchModel {
   private rank(): void {
     const library = this.library!;
     const query = this.query!;
-    const vectorOf = (key: string) => library.photos.get(key)?.vector;
+    const vectorOf = (key: MediaKey) => library.photos.get(key)?.vector;
     const more = query.more.map(vectorOf).filter((v): v is Float32Array => v !== undefined);
     const less = query.less.map(vectorOf).filter((v): v is Float32Array => v !== undefined);
     if (query.textVector === null && more.length === 0) {
@@ -585,7 +586,7 @@ export class SearchModel {
   }
 
   /** Whether [mediaKey]'s thumbnail is missing, or smaller than the photo size now wants. */
-  private thumbWanted(mediaKey: string): boolean {
+  private thumbWanted(mediaKey: MediaKey): boolean {
     return (this.thumbs.get(mediaKey)?.px ?? 0) < this.size.current.previewPx;
   }
 
@@ -605,7 +606,7 @@ export class SearchModel {
     this.publish();
   }
 
-  private shownKeys(): string[] {
+  private shownKeys(): MediaKey[] {
     return this.shown.map((hit) => hit.mediaKey);
   }
 
@@ -649,12 +650,12 @@ export class SearchModel {
   }
 
   /** The × on a result hides only that photo, whether selected or not. */
-  hideResult(mediaKey: string): void {
+  hideResult(mediaKey: MediaKey): void {
     if (this.searching || !this.shown.some((hit) => hit.mediaKey === mediaKey)) return;
     this.hideResults([mediaKey], false);
   }
 
-  private hideResults(keys: string[], focusFeedback = true): void {
+  private hideResults(keys: MediaKey[], focusFeedback = true): void {
     const before = this.shown;
     for (const key of keys) {
       this.hiddenResults.add(key);
@@ -691,7 +692,7 @@ export class SearchModel {
   }
 
   /** The marked photos, in the order shown. */
-  private markedKeys(): string[] {
+  private markedKeys(): MediaKey[] {
     return this.shownKeys().filter((key) => this.marked.has(key));
   }
 
@@ -792,7 +793,7 @@ export class SearchModel {
   }
 
   /** A tile came into view: its thumbnail (or a sharper one) is fetched, a few at a time. */
-  tileVisible(mediaKey: string): void {
+  tileVisible(mediaKey: MediaKey): void {
     if (!this.thumbWanted(mediaKey) || this.loading.has(mediaKey)) return;
     const photo = this.library?.photos.get(mediaKey);
     if (!photo?.thumbUrl) return;
@@ -891,7 +892,7 @@ export class SearchModel {
       ...(this.hidden.alreadyApproved > 0 ? [`${n(this.hidden.alreadyApproved)} already in the trash queue hidden`] : []),
       ...(this.hidden.lessLike > 0 ? [`${n(this.hidden.lessLike)} more like the unwanted examples hidden`] : []),
     ];
-    const example = (mediaKey: string): ExampleView => ({ mediaKey, imageUrl: this.thumbs.get(mediaKey)?.url ?? null });
+    const example = (mediaKey: MediaKey): ExampleView => ({ mediaKey, imageUrl: this.thumbs.get(mediaKey)?.url ?? null });
     return {
       introText: searchIntroText(this.library?.protection ?? null),
       query: this.queryText,

@@ -12,6 +12,7 @@
 import { MAX_TRASH_BATCH, type OpError, type OpResult, type PageOp } from '../../shared/protocol';
 import { INCOMPATIBLE_TEXT, isIncompatible, logGoogleProblem, trashWhere } from '../shared/googleProblems';
 import { StopTrashQueue, type TrashOutcome, type TrashService, type TrashTarget } from './trash';
+import type { DedupKey } from '../../shared/ids';
 
 /** Runs one operation in a Photos tab signed in to [account]. */
 export type RunPageOp = (account: string, op: PageOp, params: Record<string, unknown>) => Promise<OpResult>;
@@ -65,7 +66,7 @@ export class GoogleTrash implements TrashService {
    * queue rests a minute (unless a longer rest already applies): a trash that just failed to load, as
    * behind a VPN that blocks it, rarely loads two seconds later, and each try reads it from the start.
    */
-  async inTrash(account: string, dedupKeys: string[]): Promise<Map<string, boolean>> {
+  async inTrash(account: string, dedupKeys: DedupKey[]): Promise<Map<DedupKey, boolean>> {
     try {
       return await this.readTrash(account, dedupKeys);
     } catch (error) {
@@ -74,9 +75,9 @@ export class GoogleTrash implements TrashService {
     }
   }
 
-  private async readTrash(account: string, dedupKeys: string[]): Promise<Map<string, boolean>> {
+  private async readTrash(account: string, dedupKeys: DedupKey[]): Promise<Map<DedupKey, boolean>> {
     const wanted = new Set(dedupKeys);
-    const found = new Set<string>();
+    const found = new Set<DedupKey>();
     let token: string | null = null;
     let pages = 0;
     do {
@@ -88,7 +89,7 @@ export class GoogleTrash implements TrashService {
         if (isIncompatible(result.error.kind)) throw new StopTrashQueue(INCOMPATIBLE_TEXT);
         throw new Error(`The trash could not be read: ${result.error.message}`);
       }
-      const page = result.data as { dedupKeys: string[]; nextPageToken: string | null; accountFingerprint: string };
+      const page = result.data as { dedupKeys: DedupKey[]; nextPageToken: string | null; accountFingerprint: string };
       if (page.accountFingerprint !== account) throw new Error('The trash was read in a tab signed in to another account');
       for (const key of page.dedupKeys) if (wanted.has(key)) found.add(key);
       token = page.nextPageToken;
@@ -109,7 +110,7 @@ export class GoogleTrash implements TrashService {
       if (problem) this.noteProblem(problem, op);
       if (problem && isIncompatible(problem.kind)) throw new StopTrashQueue(INCOMPATIBLE_TEXT);
 
-      let where: Map<string, boolean>;
+      let where: Map<DedupKey, boolean>;
       try {
         where = await this.inTrash(account, keys);
       } catch (error) {
@@ -142,7 +143,7 @@ export class GoogleTrash implements TrashService {
    * tried again later until MAX_SENDS_PER_PHOTO; otherwise, or after that, failed, saying why. (A
    * changed answer from Google never gets here: it stops the queue first.)
    */
-  private failure(dedupKey: string, problem: OpError | null, wantInTrash: boolean, sends: number): TrashOutcome {
+  private failure(dedupKey: DedupKey, problem: OpError | null, wantInTrash: boolean, sends: number): TrashOutcome {
     const where = wantInTrash ? "the photo is not in Google Photos' trash" : "the photo is still in Google Photos' trash";
     if (problem === null) return { dedupKey, succeeded: false, error: `Google Photos accepted the request, but ${where}` };
     if (!PASSING.has(problem.kind)) return { dedupKey, succeeded: false, error: `${problem.message}; ${where}` };

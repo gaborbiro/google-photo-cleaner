@@ -20,7 +20,7 @@ import { AXIS_LIST, STARTING_AXIS_SETTINGS } from '../../src/app/search/clutterA
 import { ALL_PROTECTED } from '../../src/app/shared/preferences';
 import { ScanStats } from '../../src/app/shared/runStats';
 import { SourceError } from '../../src/app/scan/source';
-import { fakeDedupKey, fakeItem, FakeGoogle, FakePhotos, FakeWebsite, NOW, scan } from './fakes';
+import { fakeDedupKey, fakeItem, FakeGoogle, FakePhotos, FakeWebsite, NOW, scan, mk } from './fakes';
 
 /** A unit vector at [degrees]: photos 3° apart are 99.9% similar. */
 const at = (degrees: number) => Float32Array.from([Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)]);
@@ -43,8 +43,8 @@ async function library() {
   await search.analysis.saveSettings({ account: 'account-a', detail: 140, modelKey: modelKey(140), measuredPhotosPerSecond: 5, chosenAtMs: NOW });
   const degrees = [0, 2, 4, 60, 120, 180];
   for (const [i, d] of degrees.entries()) {
-    await search.analysis.saveEmbedding({ modelKey: modelKey(140), mediaKey: `lib-${i}`, account: 'account-a', vector: at(d), quality, createdAtMs: NOW });
-    await search.analysis.saveFaces({ account: 'account-a', model: FACE_MODEL, mediaKey: `lib-${i}`, faces: [] });
+    await search.analysis.saveEmbedding({ modelKey: modelKey(140), mediaKey: mk(`lib-${i}`), account: 'account-a', vector: at(d), quality, createdAtMs: NOW });
+    await search.analysis.saveFaces({ account: 'account-a', model: FACE_MODEL, mediaKey: mk(`lib-${i}`), faces: [] });
   }
   const now = () => NOW;
   const wake = () => {};
@@ -68,7 +68,7 @@ async function library() {
 describe('Search sweeps: checked again just before anything is queued', () => {
   it('queues exactly the selection as one decision', async () => {
     const { search, stores } = await library();
-    expect(await search.sweep(['lib-4', 'lib-3'])).toEqual({ queued: ['lib-4', 'lib-3'], leftOut: [] });
+    expect(await search.sweep([mk('lib-4'), mk('lib-3')])).toEqual({ queued: ['lib-4', 'lib-3'], leftOut: [] });
     expect(await stores.review.activeDecisions('account-a')).toMatchObject([
       { groupId: `sweep:${NOW}`, kind: 'APPROVED', items: [{ mediaKey: 'lib-3', dedupKey: fakeDedupKey(3) }, { mediaKey: 'lib-4', dedupKey: fakeDedupKey(4) }] },
     ]);
@@ -76,18 +76,18 @@ describe('Search sweeps: checked again just before anything is queued', () => {
 
   it('a photo favourited since the search is left out, never queued; the rest of the sweep goes', async () => {
     const { search, stores, source, rescan } = await library();
-    expect((await search.loadLibrary()).photos.get('lib-3')!.eligible).toBe(true);
+    expect((await search.loadLibrary()).photos.get(mk('lib-3'))!.eligible).toBe(true);
     source.library[3] = fakeItem(3, { isFavourite: true });
     source.favourites = [source.library[0]!, source.library[3]!];
     await rescan();
-    expect(await search.sweep(['lib-3', 'lib-4'])).toEqual({ queued: ['lib-4'], leftOut: ['lib-3'] });
+    expect(await search.sweep([mk('lib-3'), mk('lib-4')])).toEqual({ queued: ['lib-4'], leftOut: ['lib-3'] });
     expect(await stores.review.activeDecisions('account-a')).toMatchObject([{ kind: 'APPROVED', items: [{ mediaKey: 'lib-4' }], members: ['lib-4'] }]);
   });
 
   it('a photo already queued, protected or gone is left out; with nothing left, nothing is recorded', async () => {
     const { search, stores } = await library();
-    await search.sweep(['lib-3']);
-    expect(await search.sweep(['lib-3', 'lib-0', 'lib-99'])).toEqual({ queued: [], leftOut: ['lib-3', 'lib-0', 'lib-99'] });
+    await search.sweep([mk('lib-3')]);
+    expect(await search.sweep([mk('lib-3'), mk('lib-0'), mk('lib-99')])).toEqual({ queued: [], leftOut: ['lib-3', 'lib-0', 'lib-99'] });
     await expect(search.sweep([])).rejects.toThrow('Nothing is selected for the trash.');
     expect(await stores.review.activeDecisions('account-a')).toMatchObject([{ items: [{ mediaKey: 'lib-3' }] }]);
   });
@@ -100,9 +100,9 @@ describe('Search sweeps: checked again just before anything is queued', () => {
     const dayLater = searchDeps('account-a', stores, () => DAY_LATER, () => {});
     const old = await dayLater.loadLibrary();
     expect(old).toMatchObject({ blocked: null, scanOutOfDate: true });
-    expect(old.photos.get('lib-3')!.eligible).toBe(true);
-    expect(old.photos.get('lib-0')!.eligible).toBe(false); // the favourite stays protected
-    expect(await dayLater.sweep(['lib-0', 'lib-3', 'lib-4'])).toEqual({ queued: ['lib-3', 'lib-4'], leftOut: ['lib-0'] });
+    expect(old.photos.get(mk('lib-3'))!.eligible).toBe(true);
+    expect(old.photos.get(mk('lib-0'))!.eligible).toBe(false); // the favourite stays protected
+    expect(await dayLater.sweep([mk('lib-0'), mk('lib-3'), mk('lib-4')])).toEqual({ queued: ['lib-3', 'lib-4'], leftOut: ['lib-0'] });
     // The queue sends nothing on the old scan: it starts a check for new photos.
     let checks = 0;
     const pass = () => trashQueuePass('account-a', duplicates, () => DAY_LATER, async () => { checks++; });
@@ -121,10 +121,10 @@ describe('Search sweeps: checked again just before anything is queued', () => {
   it('each photo comes with the quality the scan measured beside its fingerprint (2026-12-04, for Accidental shots)', async () => {
     const { search, stores } = await library();
     const dark = { sharpness: 3, brightness: 6, clippedDark: 0.9, clippedBright: 0, width: 512, height: 384 };
-    await stores.analysis.saveEmbedding({ modelKey: modelKey(140), mediaKey: 'lib-4', account: 'account-a', vector: at(120), quality: dark, createdAtMs: NOW });
+    await stores.analysis.saveEmbedding({ modelKey: modelKey(140), mediaKey: mk('lib-4'), account: 'account-a', vector: at(120), quality: dark, createdAtMs: NOW });
     const photos = (await search.loadLibrary()).photos;
-    expect(photos.get('lib-4')).toMatchObject({ vector: at(120), quality: dark });
-    expect(photos.get('lib-3')!.quality).toEqual(quality);
+    expect(photos.get(mk('lib-4'))).toMatchObject({ vector: at(120), quality: dark });
+    expect(photos.get(mk('lib-3'))!.quality).toEqual(quality);
   });
 });
 
@@ -146,7 +146,7 @@ describe('the Categories tab trashes a batch: checked again just before anything
     const lib = await withCategories();
     let woken = 0;
     const categories = categoriesOf(lib.categoryStores, () => NOW, () => woken++);
-    const result = await categories.trash(RECEIPTS, ['lib-4', 'lib-3']);
+    const result = await categories.trash(RECEIPTS, [mk('lib-4'), mk('lib-3')]);
     expect(result).toMatchObject({ queued: ['lib-4', 'lib-3'], leftOut: [], decisionId: expect.any(Number) });
     expect(woken).toBe(1);
     expect(await lib.stores.review.activeDecisions('account-a')).toMatchObject([
@@ -155,7 +155,7 @@ describe('the Categories tab trashes a batch: checked again just before anything
     expect(await categories.batches()).toEqual([
       { decisionId: result.decisionId, place: 'receipts', label: 'Receipts and invoices', photos: 2, atMs: NOW, undone: false, restoring: 0, restored: 0, cancelled: 0 },
     ]);
-    expect((await categories.loadLibrary()).photos.get('lib-3')).toMatchObject({ approved: true });
+    expect((await categories.loadLibrary()).photos.get(mk('lib-3'))).toMatchObject({ approved: true });
   });
 
   it('each photo comes with the quality the scan measured beside its fingerprint, for the shipped sharpness check', async () => {
@@ -163,23 +163,23 @@ describe('the Categories tab trashes a batch: checked again just before anything
     expect(STARTING_AXIS_SETTINGS.raw.sharpness.forms).not.toEqual([]);
     const { categories, stores } = await withCategories();
     const dark = { sharpness: 3, brightness: 6, clippedDark: 0.9, clippedBright: 0, width: 512, height: 384 };
-    await stores.analysis.saveEmbedding({ modelKey: modelKey(140), mediaKey: 'lib-4', account: 'account-a', vector: at(120), quality: dark, createdAtMs: NOW });
+    await stores.analysis.saveEmbedding({ modelKey: modelKey(140), mediaKey: mk('lib-4'), account: 'account-a', vector: at(120), quality: dark, createdAtMs: NOW });
     const photos = (await categories.loadLibrary()).photos;
-    expect(photos.get('lib-4')).toMatchObject({ vector: at(120), quality: dark });
-    expect(photos.get('lib-3')!.quality).toEqual(quality);
+    expect(photos.get(mk('lib-4'))).toMatchObject({ vector: at(120), quality: dark });
+    expect(photos.get(mk('lib-3'))!.quality).toEqual(quality);
   });
 
   it('a protected photo is never queued: favourites, and one favourited since the categories were shown', async () => {
     const { categories, stores, source, rescan } = await withCategories();
-    expect((await categories.loadLibrary()).photos.get('lib-0')).toMatchObject({ status: 'protected', protectedBy: ['FAVOURITE'] });
-    expect((await categories.loadLibrary()).photos.get('lib-3')).toMatchObject({ status: 'trashable' });
+    expect((await categories.loadLibrary()).photos.get(mk('lib-0'))).toMatchObject({ status: 'protected', protectedBy: ['FAVOURITE'] });
+    expect((await categories.loadLibrary()).photos.get(mk('lib-3'))).toMatchObject({ status: 'trashable' });
     source.library[3] = fakeItem(3, { isFavourite: true });
     source.favourites = [source.library[0]!, source.library[3]!];
     await rescan();
-    expect(await categories.trash(RECEIPTS, ['lib-0', 'lib-3', 'lib-4', 'lib-99'])).toMatchObject({ queued: ['lib-4'], leftOut: ['lib-0', 'lib-3', 'lib-99'] });
+    expect(await categories.trash(RECEIPTS, [mk('lib-0'), mk('lib-3'), mk('lib-4'), mk('lib-99')])).toMatchObject({ queued: ['lib-4'], leftOut: ['lib-0', 'lib-3', 'lib-99'] });
     expect(await stores.review.activeDecisions('account-a')).toMatchObject([{ items: [{ mediaKey: 'lib-4' }], members: ['lib-4'] }]);
     // Nothing left: nothing recorded.
-    expect(await categories.trash(RECEIPTS, ['lib-0', 'lib-4'])).toEqual({ queued: [], leftOut: ['lib-0', 'lib-4'], decisionId: null });
+    expect(await categories.trash(RECEIPTS, [mk('lib-0'), mk('lib-4')])).toEqual({ queued: [], leftOut: ['lib-0', 'lib-4'], decisionId: null });
     expect(await stores.review.activeDecisions('account-a')).toHaveLength(1);
   });
 
@@ -187,21 +187,21 @@ describe('the Categories tab trashes a batch: checked again just before anything
     const { categories, stores, source, rescan } = await withCategories();
     expect([...(await categories.loadLibrary()).photos.values()].filter((p) => p.googleScreenshot)).toEqual([]);
     // lib-0 is a favourite.
-    source.googleScreenshots = [0, 4].map((i) => ({ mediaKey: `lib-${i}`, dedupKey: fakeDedupKey(i) }));
+    source.googleScreenshots = [0, 4].map((i) => ({ mediaKey: mk(`lib-${i}`), dedupKey: fakeDedupKey(i) }));
     await rescan();
     const photos = (await categories.loadLibrary()).photos;
     expect([...photos.values()].filter((p) => p.googleScreenshot).map((p) => p.mediaKey).sort()).toEqual(['lib-0', 'lib-4']);
-    expect(photos.get('lib-0')).toMatchObject({ status: 'protected', protectedBy: ['FAVOURITE'] });
+    expect(photos.get(mk('lib-0'))).toMatchObject({ status: 'protected', protectedBy: ['FAVOURITE'] });
     const SCREENSHOTS: PlaceInfo = { id: 'screenshots', label: 'Screenshots', about: 'Screenshots.', kind: 'tag' };
-    expect(await categories.trash(SCREENSHOTS, ['lib-0', 'lib-4'])).toMatchObject({ queued: ['lib-4'], leftOut: ['lib-0'] });
+    expect(await categories.trash(SCREENSHOTS, [mk('lib-0'), mk('lib-4')])).toMatchObject({ queued: ['lib-4'], leftOut: ['lib-0'] });
     expect(await stores.review.activeDecisions('account-a')).toMatchObject([{ items: [{ mediaKey: 'lib-4' }] }]);
   });
 
   it('with favourite protection off, a favourite can go, and the tab knows what protection would have kept it', async () => {
     const { categories, stores } = await withCategories();
     await stores.preferences.setProtection('account-a', NO_FAVOURITES);
-    expect((await categories.loadLibrary()).photos.get('lib-0')).toMatchObject({ status: 'trashable', unprotected: ['FAVOURITE'] });
-    expect(await categories.trash(RECEIPTS, ['lib-0'])).toMatchObject({ queued: ['lib-0'], leftOut: [] });
+    expect((await categories.loadLibrary()).photos.get(mk('lib-0'))).toMatchObject({ status: 'trashable', unprotected: ['FAVOURITE'] });
+    expect(await categories.trash(RECEIPTS, [mk('lib-0')])).toMatchObject({ queued: ['lib-0'], leftOut: [] });
   });
 
   // Changed on 2026-12-08 at the owner's wish: it used to refuse.
@@ -210,7 +210,7 @@ describe('the Categories tab trashes a batch: checked again just before anything
     const DAY_LATER = NOW + 25 * 60 * 60 * 1000;
     const dayLater = categoriesOf(categoryStores, () => DAY_LATER);
     expect(await dayLater.loadLibrary()).toMatchObject({ blocked: null, scanOutOfDate: true });
-    expect(await dayLater.trash(RECEIPTS, ['lib-0', 'lib-3'])).toMatchObject({ queued: ['lib-3'], leftOut: ['lib-0'] });
+    expect(await dayLater.trash(RECEIPTS, [mk('lib-0'), mk('lib-3')])).toMatchObject({ queued: ['lib-3'], leftOut: ['lib-0'] });
     let checks = 0;
     expect(await trashQueuePass('account-a', duplicates, () => DAY_LATER, async () => { checks++; })).toMatchObject({ counts: { QUEUED: 1 }, checkingFirst: true });
     expect(checks).toBe(1);
@@ -219,9 +219,9 @@ describe('the Categories tab trashes a batch: checked again just before anything
 
   it('undo or restore by batch: only that batch, and the queue brings its photos back', async () => {
     const { categories, queuePass, google } = await withCategories();
-    const first = (await categories.trash(RECEIPTS, ['lib-3'])).decisionId!;
+    const first = (await categories.trash(RECEIPTS, [mk('lib-3')])).decisionId!;
     await queuePass();
-    await categories.trash(RECEIPTS, ['lib-4']);
+    await categories.trash(RECEIPTS, [mk('lib-4')]);
     expect(await categories.undoBatch(first)).toBe(true);
     expect(await categories.undoBatch(first)).toBe(false);
     await queuePass();
@@ -246,7 +246,7 @@ describe('Duplicates from a scan more than a day old', () => {
     const DAY_LATER = NOW + 25 * 60 * 60 * 1000;
     const review = reviewDeps('account-a', duplicates, () => DAY_LATER, () => {});
     const group = (await review.loadQueue()).pending[0]!;
-    await review.record(group, 'APPROVED', [{ mediaKey: 'lib-1', dedupKey: fakeDedupKey(1) }]);
+    await review.record(group, 'APPROVED', [{ mediaKey: mk('lib-1'), dedupKey: fakeDedupKey(1) }]);
     expect(await stores.review.activeDecisions('account-a')).toMatchObject([{ kind: 'APPROVED', items: [{ mediaKey: 'lib-1' }] }]);
     const pass = await trashQueuePass('account-a', duplicates, () => DAY_LATER);
     expect(pass).toMatchObject({ waitingReason: CHECKING_FIRST_TEXT, checkingFirst: true });
@@ -276,8 +276,8 @@ describe('after a quick refresh, trashing rests on the full read its albums come
     const later = searchDeps('account-a', stores, () => DAY_AFTER_FULL_READ, () => {});
     const library = await later.loadLibrary();
     expect(library).toMatchObject({ blocked: null, scanOutOfDate: true });
-    expect(library.photos.get('lib-3')!.eligible).toBe(true); // shown as it was when it finished
-    expect(await later.sweep(['lib-3'])).toMatchObject({ queued: ['lib-3'] });
+    expect(library.photos.get(mk('lib-3'))!.eligible).toBe(true); // shown as it was when it finished
+    expect(await later.sweep([mk('lib-3')])).toMatchObject({ queued: ['lib-3'] });
     expect(await trashQueuePass('account-a', duplicates, () => DAY_AFTER_FULL_READ)).toMatchObject({ checkingFirst: true });
     expect(google.trash.size).toBe(0);
   });
@@ -291,7 +291,7 @@ describe('after a quick refresh, trashing rests on the full read its albums come
       fingerprints: async () => new Map(),
     }, () => DAY_AFTER_FULL_READ, () => {});
     expect(await later.loadLibrary()).toMatchObject({ blocked: null, scanOutOfDate: true });
-    expect(await later.trash(RECEIPTS, ['lib-3'])).toMatchObject({ queued: ['lib-3'] });
+    expect(await later.trash(RECEIPTS, [mk('lib-3')])).toMatchObject({ queued: ['lib-3'] });
     expect(await trashQueuePass('account-a', duplicates, () => DAY_AFTER_FULL_READ)).toMatchObject({ checkingFirst: true });
     expect(google.trash.size).toBe(0);
   });
@@ -316,14 +316,14 @@ describe('after a quick refresh, trashing rests on the full read its albums come
     expect(queue.pending[0]!.members.filter((m) => m.selectable).map((m) => m.mediaKey).sort()).toEqual(['lib-1', 'lib-2']);
     const search = searchDeps('account-a', stores, () => resumedAt, () => {});
     expect(await search.loadLibrary()).toMatchObject({ blocked: null, scanOutOfDate: true });
-    expect(await search.sweep(['lib-3'])).toMatchObject({ queued: ['lib-3'] });
+    expect(await search.sweep([mk('lib-3')])).toMatchObject({ queued: ['lib-3'] });
     expect(await trashQueuePass('account-a', duplicates, () => resumedAt)).toMatchObject({ checkingFirst: true });
     expect(google.trash.size).toBe(0);
   });
 
   it('the trash queue: a photo approved after the check waits, starts a check itself, and goes once a check has read every album again', async () => {
     const { stores, duplicates, google, source } = await refreshed();
-    expect(await searchDeps('account-a', stores, () => CHECKED_AT, () => {}).sweep(['lib-3'])).toMatchObject({ queued: ['lib-3'] });
+    expect(await searchDeps('account-a', stores, () => CHECKED_AT, () => {}).sweep([mk('lib-3')])).toMatchObject({ queued: ['lib-3'] });
     let checks = 0;
     const pass = await trashQueuePass('account-a', duplicates, () => DAY_AFTER_FULL_READ, async () => { checks++; });
     expect(pass).toMatchObject({ waitingReason: CHECKING_FIRST_TEXT, checkingFirst: true });
@@ -365,18 +365,18 @@ describe('protection choices reach every check', () => {
 
   it('Search: a favourite can be swept only while favourites are unticked', async () => {
     const { search, stores } = await library();
-    expect((await search.loadLibrary()).photos.get('lib-0')!.eligible).toBe(false);
-    expect(await search.sweep(['lib-0'])).toEqual({ queued: [], leftOut: ['lib-0'] });
+    expect((await search.loadLibrary()).photos.get(mk('lib-0'))!.eligible).toBe(false);
+    expect(await search.sweep([mk('lib-0')])).toEqual({ queued: [], leftOut: ['lib-0'] });
     expect(await stores.review.activeDecisions('account-a')).toEqual([]);
     await stores.preferences.setProtection('account-a', NO_FAVOURITES);
-    expect((await search.loadLibrary()).photos.get('lib-0')!.eligible).toBe(true);
-    expect(await search.sweep(['lib-0'])).toEqual({ queued: ['lib-0'], leftOut: [] });
+    expect((await search.loadLibrary()).photos.get(mk('lib-0'))!.eligible).toBe(true);
+    expect(await search.sweep([mk('lib-0')])).toEqual({ queued: ['lib-0'], leftOut: [] });
   });
 
   it('the trash queue: ticking favourites again blocks a queued favourite; it is never sent', async () => {
     const { search, stores, queue } = await library();
     await stores.preferences.setProtection('account-a', NO_FAVOURITES);
-    await search.sweep(['lib-0', 'lib-3']);
+    await search.sweep([mk('lib-0'), mk('lib-3')]);
     await stores.preferences.setProtection('account-a', ALL_PROTECTED);
     await processTrashQueue(queue);
     expect(await stores.review.jobs('account-a', ['BLOCKED'])).toMatchObject([{ mediaKey: 'lib-0', lastError: 'No longer eligible (PROTECTED)' }]);
@@ -385,17 +385,17 @@ describe('protection choices reach every check', () => {
 });
 
 describe('a photo kept by you (shared/kept.ts) reaches every check', () => {
-  const clutterKeep = (mediaKey: string, atMs = NOW) => ({ mediaKey, kind: 'keep' as const, atMs, context: { tab: 'clutter' as const, place: 'receipts', list: 'v1', where: 'review' as const } });
+  const clutterKeep = (mediaKey: string, atMs = NOW) => ({ mediaKey: mk(mediaKey), kind: 'keep' as const, atMs, context: { tab: 'clutter' as const, place: 'receipts', list: 'v1', where: 'review' as const } });
   const keepIt = (lib: Awaited<ReturnType<typeof library>>, mediaKey: string, atMs = NOW) => lib.stores.choices.record('account-a', [clutterKeep(mediaKey, atMs)]);
 
   it('Search: a kept photo is never offered, and its sweep refuses it; once no longer kept, it can go', async () => {
     const lib = await library();
     await keepIt(lib, 'lib-3', NOW - 1); // before the Stop keeping below (at the same moment, a keep wins)
-    expect((await lib.search.loadLibrary()).photos.get('lib-3')!.eligible).toBe(false);
-    expect(await lib.search.sweep(['lib-3', 'lib-4'])).toEqual({ queued: ['lib-4'], leftOut: ['lib-3'] });
-    await lib.review.stopKeeping('g', 'lib-3'); // Duplicates' Stop keeping: for every tab
-    expect((await lib.search.loadLibrary()).photos.get('lib-3')!.eligible).toBe(true);
-    expect(await searchDeps('account-a', lib.stores, () => NOW + 1, () => {}).sweep(['lib-3'])).toEqual({ queued: ['lib-3'], leftOut: [] });
+    expect((await lib.search.loadLibrary()).photos.get(mk('lib-3'))!.eligible).toBe(false);
+    expect(await lib.search.sweep([mk('lib-3'), mk('lib-4')])).toEqual({ queued: ['lib-4'], leftOut: ['lib-3'] });
+    await lib.review.stopKeeping('g', mk('lib-3')); // Duplicates' Stop keeping: for every tab
+    expect((await lib.search.loadLibrary()).photos.get(mk('lib-3'))!.eligible).toBe(true);
+    expect(await searchDeps('account-a', lib.stores, () => NOW + 1, () => {}).sweep([mk('lib-3')])).toEqual({ queued: ['lib-3'], leftOut: [] });
   });
 
   it('Clutter: a kept photo is protected, kept by you, even with every protection off, and its trashing refuses it', async () => {
@@ -408,17 +408,17 @@ describe('a photo kept by you (shared/kept.ts) reaches every check', () => {
       fingerprints: async () => new Map(),
     }, () => NOW, () => {});
     const loaded = await categories.loadLibrary();
-    expect(loaded.photos.get('lib-3')).toMatchObject({ status: 'protected', protectedBy: ['KEPT_BY_YOU'] });
+    expect(loaded.photos.get(mk('lib-3'))).toMatchObject({ status: 'protected', protectedBy: ['KEPT_BY_YOU'] });
     expect(loaded.kept).toEqual(new Map([['lib-3', 'clutter']]));
     const receipts: PlaceInfo = { id: 'receipts', label: 'Receipts', about: 'Receipts.', kind: 'clutter' };
-    expect(await categories.trash(receipts, ['lib-3', 'lib-4'])).toMatchObject({ queued: ['lib-4'], leftOut: ['lib-3'] });
+    expect(await categories.trash(receipts, [mk('lib-3'), mk('lib-4')])).toMatchObject({ queued: ['lib-4'], leftOut: ['lib-3'] });
   });
 
   it('the trash queue: a photo kept after it was queued is blocked on the next batch, never sent', async () => {
     const lib = await library();
     const clock = { ms: NOW };
     const pass = () => processTrashQueue({ ...trashQueueDeps('account-a', lib.duplicates, () => clock.ms), batchSize: 1 });
-    await lib.search.sweep(['lib-3', 'lib-4']);
+    await lib.search.sweep([mk('lib-3'), mk('lib-4')]);
     await pass(); // sends lib-3
     await keepIt(lib, 'lib-4', NOW + 1);
     await pass();
@@ -431,12 +431,12 @@ describe('a photo kept by you (shared/kept.ts) reaches every check', () => {
     await lib.stores.preferences.setProtection('account-a', NO_FAVOURITES);
     const group = (await lib.review.loadQueue()).pending[0]!;
     expect(group.members.map((m) => m.mediaKey)).toEqual(['lib-0', 'lib-1', 'lib-2']);
-    await lib.stores.review.recordDecision('account-a', group.id, 'APPROVED', [1, 2].map((i) => ({ mediaKey: `lib-${i}`, dedupKey: fakeDedupKey(i) })), ['lib-0', 'lib-1', 'lib-2'], NOW);
+    await lib.stores.review.recordDecision('account-a', group.id, 'APPROVED', [1, 2].map((i) => ({ mediaKey: mk(`lib-${i}`), dedupKey: fakeDedupKey(i) })), [mk('lib-0'), mk('lib-1'), mk('lib-2')], NOW);
     expect((await lib.review.loadQueue()).kept).toEqual(new Map([['lib-0', 'leftBehind']]));
-    expect((await lib.search.loadLibrary()).photos.get('lib-0')!.eligible).toBe(false);
-    expect(await lib.search.sweep(['lib-0'])).toEqual({ queued: [], leftOut: ['lib-0'] });
+    expect((await lib.search.loadLibrary()).photos.get(mk('lib-0'))!.eligible).toBe(false);
+    expect(await lib.search.sweep([mk('lib-0')])).toEqual({ queued: [], leftOut: ['lib-0'] });
     await lib.stores.review.undoLast('account-a', NOW + 1);
-    expect((await lib.search.loadLibrary()).photos.get('lib-0')!.eligible).toBe(true);
+    expect((await lib.search.loadLibrary()).photos.get(mk('lib-0'))!.eligible).toBe(true);
   });
 
   it('Duplicates: Keep these keeps every photo of the group, in every tab', async () => {
@@ -444,8 +444,8 @@ describe('a photo kept by you (shared/kept.ts) reaches every check', () => {
     const group = (await lib.review.loadQueue()).pending[0]!;
     await lib.stores.review.recordDecision('account-a', group.id, 'KEPT', [], group.members.map((m) => m.mediaKey), NOW);
     const photos = (await lib.search.loadLibrary()).photos;
-    expect(['lib-0', 'lib-1', 'lib-2'].map((k) => photos.get(k)!.eligible)).toEqual([false, false, false]);
-    expect(photos.get('lib-3')!.eligible).toBe(true);
+    expect([mk('lib-0'), mk('lib-1'), mk('lib-2')].map((k) => photos.get(k)!.eligible)).toEqual([false, false, false]);
+    expect(photos.get(mk('lib-3'))!.eligible).toBe(true);
   });
 
 });
@@ -462,7 +462,7 @@ describe('the trash queue checks batches against one classification per scan and
   it('reads and classifies the scan once for every batch, not once per batch', async () => {
     const lib = await library();
     const { pass } = oneAtATime(lib);
-    await lib.search.sweep(['lib-3', 'lib-4', 'lib-5']);
+    await lib.search.sweep([mk('lib-3'), mk('lib-4'), mk('lib-5')]);
     const snapshots = vi.spyOn(lib.duplicates.inventory, 'snapshot');
     for (let i = 0; i < 3; i++) await pass();
     expect(lib.google.changes()).toEqual([3, 4, 5].map((i) => `moveToTrash: ${fakeDedupKey(i)}`));
@@ -473,8 +473,8 @@ describe('the trash queue checks batches against one classification per scan and
     const lib = await library();
     const { pass } = oneAtATime(lib);
     await lib.stores.preferences.setProtection('account-a', NO_FAVOURITES);
-    await lib.search.sweep(['lib-3']);
-    await lib.search.sweep(['lib-0']); // the favourite, queued while favourites were unticked
+    await lib.search.sweep([mk('lib-3')]);
+    await lib.search.sweep([mk('lib-0')]); // the favourite, queued while favourites were unticked
     await pass(); // sends lib-3, with favourites unticked
     await lib.stores.preferences.setProtection('account-a', ALL_PROTECTED);
     await pass();
@@ -485,11 +485,11 @@ describe('the trash queue checks batches against one classification per scan and
   it('unticking a protection between batches is honoured too: the classification is worked out again', async () => {
     const lib = await library();
     const { pass } = oneAtATime(lib);
-    await lib.search.sweep(['lib-3']);
+    await lib.search.sweep([mk('lib-3')]);
     await pass();
     const snapshots = vi.spyOn(lib.duplicates.inventory, 'snapshot');
     await lib.stores.preferences.setProtection('account-a', NO_FAVOURITES);
-    await lib.search.sweep(['lib-0']);
+    await lib.search.sweep([mk('lib-0')]);
     await pass();
     expect(snapshots).toHaveBeenCalledTimes(1);
     expect([...lib.google.trash].sort()).toEqual([fakeDedupKey(0), fakeDedupKey(3)]);
@@ -504,7 +504,7 @@ describe('the trash queue checks batches against one classification per scan and
       fingerprints: async () => new Map(),
     }, () => NOW, () => {});
     const RECEIPTS: PlaceInfo = { id: 'receipts', label: 'Receipts and invoices', about: 'Receipts.', kind: 'clutter' };
-    expect(await categories.trash(RECEIPTS, ['lib-3', 'lib-4'])).toMatchObject({ queued: ['lib-3', 'lib-4'] });
+    expect(await categories.trash(RECEIPTS, [mk('lib-3'), mk('lib-4')])).toMatchObject({ queued: ['lib-3', 'lib-4'] });
     await pass(); // sends lib-3
     lib.source.library[4] = fakeItem(4, { isFavourite: true });
     lib.source.favourites = [lib.source.library[0]!, lib.source.library[4]!];
@@ -518,7 +518,7 @@ describe('the trash queue checks batches against one classification per scan and
     const lib = await library();
     const { pass } = oneAtATime(lib);
     const group = (await lib.review.loadQueue()).pending[0]!;
-    await lib.review.record(group, 'APPROVED', [1, 2].map((i) => ({ mediaKey: `lib-${i}`, dedupKey: fakeDedupKey(i) })));
+    await lib.review.record(group, 'APPROVED', [1, 2].map((i) => ({ mediaKey: mk(`lib-${i}`), dedupKey: fakeDedupKey(i) })));
     await pass(); // sends lib-1
     lib.source.library.splice(2, 1);
     await lib.rescan();
@@ -530,7 +530,7 @@ describe('the trash queue checks batches against one classification per scan and
   it('a scan that grows out of date between batches is not trusted: the queue waits for a fresh one', async () => {
     const lib = await library();
     const { pass, clock } = oneAtATime(lib);
-    await lib.search.sweep(['lib-3', 'lib-4']);
+    await lib.search.sweep([mk('lib-3'), mk('lib-4')]);
     await pass();
     clock.ms = NOW + 25 * 60 * 60 * 1000;
     expect(await pass()).toMatchObject({ waitingReason: CHECKING_FIRST_TEXT, checkingFirst: true });
@@ -540,7 +540,7 @@ describe('the trash queue checks batches against one classification per scan and
   it('a scan still being read is never kept, as it changes while it reads: the queue waits until it is finished', async () => {
     const lib = await library();
     const { pass } = oneAtATime(lib);
-    await lib.search.sweep(['lib-3', 'lib-4']);
+    await lib.search.sweep([mk('lib-3'), mk('lib-4')]);
     await pass();
     await lib.stores.inventory.createRun('account-a', NOW);
     const snapshots = vi.spyOn(lib.duplicates.inventory, 'snapshot');
@@ -567,7 +567,7 @@ describe("Google Photos' trash", () => {
   it('usage distinguishes approval from verified outcomes, preserves Search provenance, and does not count idle queue polls', async () => {
     const { search, review, queuePass } = await library();
     const events = vi.spyOn(usage, 'emitUsage').mockImplementation(() => {});
-    await search.sweep(['lib-3', 'lib-4']);
+    await search.sweep([mk('lib-3'), mk('lib-4')]);
     expect(events.mock.calls.map(([event]) => event)).toEqual([{ name: 'trash_approved', params: { source: 'search' } }]);
     await queuePass();
     const results = events.mock.calls.filter(([event]) => event.name === 'trash_result');
@@ -586,7 +586,7 @@ describe("Google Photos' trash", () => {
   it('a protection recheck that refuses all selected photos never claims a usage approval', async () => {
     const { search, queuePass, google } = await library();
     const events = vi.spyOn(usage, 'emitUsage').mockImplementation(() => {});
-    expect(await search.sweep(['lib-0'])).toEqual({ queued: [], leftOut: ['lib-0'] });
+    expect(await search.sweep([mk('lib-0')])).toEqual({ queued: [], leftOut: ['lib-0'] });
     await queuePass();
     expect(events).not.toHaveBeenCalled();
     expect(google.changes()).toEqual([]);
@@ -594,7 +594,7 @@ describe("Google Photos' trash", () => {
 
   it('approved photos go there; undo brings them back', async () => {
     const { search, review, queuePass, google } = await library();
-    await search.sweep(['lib-3', 'lib-4']);
+    await search.sweep([mk('lib-3'), mk('lib-4')]);
     expect(await queuePass()).toMatchObject({ counts: { COMPLETED: 2 } });
     expect(google.changes()).toEqual([`moveToTrash: ${fakeDedupKey(3)},${fakeDedupKey(4)}`]);
     expect([...google.trash].sort()).toEqual([fakeDedupKey(3), fakeDedupKey(4)]);
@@ -610,14 +610,14 @@ describe("Google Photos' trash", () => {
     const problems = () => trashQueueProblems('account-a', duplicates);
     expect(await problems()).toEqual({ stopped: false, failed: 0, failedReason: null, restoreFailing: 0, restoreReason: null });
 
-    await search.sweep(['lib-3']);
+    await search.sweep([mk('lib-3')]);
     google.fail = { error: { kind: 'PREVIEW_UNAVAILABLE', message: 'odd' }, workDone: false };
     await queuePass();
     expect(await problems()).toEqual({
       stopped: false, failed: 1, failedReason: "odd; the photo is not in Google Photos' trash", restoreFailing: 0, restoreReason: null,
     });
 
-    await search.sweep(['lib-4']);
+    await search.sweep([mk('lib-4')]);
     await queuePass();
     await review.undo();
     google.fail = { error: { kind: 'PREVIEW_UNAVAILABLE', message: 'odd' }, workDone: false };
@@ -639,7 +639,7 @@ describe("the developer's pause switch (site/status.json) holds the queue for ev
     const switched = { ...duplicates, pause: website.pause(() => clock) };
     const pass = () => trashQueuePass('account-a', switched, () => clock);
     website.status = { pauseTrashing: true, message: 'Google changed its trash.' };
-    expect(await search.sweep(['lib-3'])).toEqual({ queued: ['lib-3'], leftOut: [] });
+    expect(await search.sweep([mk('lib-3')])).toEqual({ queued: ['lib-3'], leftOut: [] });
     expect(await pass()).toMatchObject({ counts: { QUEUED: 1 }, paused: true, waitingReason: expect.stringContaining('Google changed its trash.') });
     expect(google.trash.size).toBe(0);
     // The review tab reads the same for its banner, without sending anything.

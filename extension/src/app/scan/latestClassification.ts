@@ -17,6 +17,7 @@ import type { IndexedDbPreferences, ProtectionChoices } from '../shared/preferen
 import type { IndexedDbInventoryStore } from './inventoryStore';
 import type { InventorySnapshot, ScanRun } from './model';
 import { classify, NONE_KEPT, type Classification } from './report';
+import type { MediaKey } from '../../shared/ids';
 
 interface Kept {
   /** The run the classification was worked out from, the protection choices and the kept photos, as read. */
@@ -33,7 +34,7 @@ export class LatestClassification {
   constructor(
     private readonly inventory: IndexedDbInventoryStore,
     private readonly preferences: IndexedDbPreferences,
-    private readonly keptPhotos: (account: string) => Promise<ReadonlyMap<string, unknown>>,
+    private readonly keptPhotos: (account: string) => Promise<ReadonlyMap<MediaKey, unknown>>,
   ) {}
 
   /**

@@ -11,6 +11,8 @@ import { HARD_TO_SAY, type Place } from '../../src/app/categories/places';
 import { memorySizeMemory } from '../../src/app/shared/photoSize';
 import { SourceError } from '../../src/app/scan/source';
 import { ALL_PROTECTED } from '../../src/app/shared/preferences';
+import { dk, mk } from './fakes';
+import type { MediaKey } from '../../src/shared/ids';
 
 const NOW = new Date(2026, 11, 4, 12).getTime();
 const DAY = 86_400_000;
@@ -37,7 +39,7 @@ const PREFIXES: Record<string, string> = { receipts: 'r', parking: 'k', people: 
 const SPECS: Spec[] = [{ category: 'receipts', count: 30 }, { category: 'parking', count: 3 }, { category: 'people', count: 25 }, { category: 'food', count: 4 }, { category: HARD_TO_SAY, count: 2 }];
 
 class FakeCategories {
-  photos = new Map<string, CategoriesPhoto>();
+  photos = new Map<MediaKey, CategoriesPhoto>();
   places: Place[] = [];
   approved = new Set<string>();
   choices: Choice[] = [];
@@ -73,13 +75,13 @@ class FakeCategories {
         const status = key === 'r-1' ? 'protected' : 'trashable';
         const protectedBy: ProtectionReason[] = key === 'r-1' ? ['IN_ALBUM'] : [];
         const unprotected: ProtectionReason[] = key === 'r-2' ? ['FAVOURITE'] : [];
-        this.photos.set(key, {
-          mediaKey: key, dedupKey: `d-${key}`, takenAtMs: new Date(2026, 0, 1 + i, 12).getTime(), takenOffsetMs: null, thumbUrl: `thumb:${key}`,
+        this.photos.set(mk(key), {
+          mediaKey: mk(key), dedupKey: dk(`d-${key}`), takenAtMs: new Date(2026, 0, 1 + i, 12).getTime(), takenOffsetMs: null, thumbUrl: `thumb:${key}`,
           vector: Float32Array.from([i, 1]), faces: [], status, protectedBy, unprotected, approved: false, googleScreenshot: false,
           quality: { sharpness: 500, brightness: 120, clippedDark: 0, clippedBright: 0, width: 512, height: 384 },
         });
         const tags = key === 'r-0' || key === 'r-5' ? [{ id: 'screenshots', sureness: 0.5 - i / 100, closest: 'a screenshot' }] : [];
-        this.places.push({ mediaKey: key, category: { id: spec.category, sureness: 1 - i / 100, closest: `a ${spec.category}` }, tags });
+        this.places.push({ mediaKey: mk(key), category: { id: spec.category, sureness: 1 - i / 100, closest: `a ${spec.category}` }, tags });
       }
     }
   }
@@ -108,7 +110,7 @@ class FakeCategories {
       },
       trash: async (place, keys) => {
         this.trashCalls.push({ place: place.id, keys });
-        const ok = (k: string) => this.photos.get(k)?.status === 'trashable' && !this.approved.has(k) && !this.protectedNow.has(k);
+        const ok = (k: MediaKey) => this.photos.get(k)?.status === 'trashable' && !this.approved.has(k) && !this.protectedNow.has(k);
         const queued = keys.filter(ok);
         const leftOut = keys.filter((k) => !ok(k));
         if (queued.length === 0) return { queued, leftOut, decisionId: null };
@@ -526,7 +528,7 @@ describe('a clutter page', () => {
 
   it('a copy kept because the others of its moment were trashed says it is the last copy', async () => {
     const fake = new FakeCategories();
-    const model = new CategoriesModel({ ...fake.deps(), loadLibrary: async () => ({ ...fake.library(), kept: new Map([['r-4', 'leftBehind' as const]]) }) });
+    const model = new CategoriesModel({ ...fake.deps(), loadLibrary: async () => ({ ...fake.library(), kept: new Map([[mk('r-4'), 'leftBehind' as const]]) }) });
     model.start();
     await settle();
     model.openReview('receipts');
@@ -1116,7 +1118,7 @@ describe('ready before the tab is opened (the user, 2026-12-07)', () => {
     model.backgroundIdle(true);
     await settle();
     model.backgroundIdle(false);
-    fake.photos.delete('h-1');
+    fake.photos.delete(mk('h-1'));
     model.libraryChanged();
     model.libraryChanged();
     await settle();
@@ -1134,7 +1136,7 @@ describe('ready before the tab is opened (the user, 2026-12-07)', () => {
     model.start();
     await settle();
     expect(fake.sorts).toBe(1);
-    fake.photos.delete('h-1');
+    fake.photos.delete(mk('h-1'));
     model.libraryChanged();
     await settle();
     expect(fake.sorts).toBe(2);
@@ -1146,7 +1148,7 @@ describe('ready before the tab is opened (the user, 2026-12-07)', () => {
     model.backgroundIdle(true);
     await settle();
     model.backgroundIdle(false);
-    fake.photos.delete('h-1');
+    fake.photos.delete(mk('h-1'));
     model.libraryChanged();
     await settle();
     model.start();
@@ -1171,7 +1173,7 @@ describe('other tabs', () => {
 
   it('newly analysed photos sort the library again', async () => {
     const { model, fake } = await opened();
-    fake.photos.delete('h-1');
+    fake.photos.delete(mk('h-1'));
     model.libraryChanged();
     await settle();
     expect(fake.sorts).toBe(2);
@@ -1179,7 +1181,7 @@ describe('other tabs', () => {
 
   it("a scan that finds a photo newly in Google's screenshot album sorts the library again", async () => {
     const { model, fake } = await opened();
-    fake.photos.set('h-1', { ...fake.photos.get('h-1')!, googleScreenshot: true });
+    fake.photos.set(mk('h-1'), { ...fake.photos.get(mk('h-1'))!, googleScreenshot: true });
     model.libraryChanged();
     await settle();
     expect(fake.sorts).toBe(2);

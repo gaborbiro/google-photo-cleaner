@@ -5,10 +5,11 @@ import { committed, openDatabase, prefixRange, request, STORES } from '../shared
 import type { Face } from './faces';
 import type { Detail } from './model';
 import type { Quality } from './quality';
+import type { MediaKey } from '../../shared/ids';
 
 export interface StoredEmbedding {
   modelKey: string;
-  mediaKey: string;
+  mediaKey: MediaKey;
   account: string;
   /** L2-normalised, so the dot product of two is their cosine similarity. */
   vector: Float32Array;
@@ -21,13 +22,13 @@ export interface StoredFaces {
   account: string;
   /** The face model and how it ran ([FACE_MODEL]): faces found another way are found afresh. */
   model: string;
-  mediaKey: string;
+  mediaKey: MediaKey;
   faces: Face[];
 }
 
 export interface PhotoInfo {
   account: string;
-  mediaKey: string;
+  mediaKey: MediaKey;
   uploadedAtMs: number | null;
   width: number | null;
   height: number | null;
@@ -74,10 +75,10 @@ export class IndexedDbAnalysisStore {
   }
 
   /** Keys of [account]'s photos already analysed with [modelKey]. */
-  async analysedKeys(modelKey: string, account: string): Promise<Set<string>> {
+  async analysedKeys(modelKey: string, account: string): Promise<Set<MediaKey>> {
     const tx = await this.tx([STORES.fingerprints], 'readonly');
     const keys = await request(tx.objectStore(STORES.fingerprints).getAllKeys(prefixRange(account, modelKey)));
-    return new Set(keys.map((k) => (k as IDBValidKey[])[2] as string));
+    return new Set(keys.map((k) => (k as IDBValidKey[])[2] as MediaKey));
   }
 
   async saveEmbedding(embedding: StoredEmbedding): Promise<void> {
@@ -93,17 +94,17 @@ export class IndexedDbAnalysisStore {
   }
 
   /** One photo's fingerprint, without reading a large library's other fingerprints. */
-  async embedding(modelKey: string, account: string, mediaKey: string): Promise<StoredEmbedding | null> {
+  async embedding(modelKey: string, account: string, mediaKey: MediaKey): Promise<StoredEmbedding | null> {
     const tx = await this.tx([STORES.fingerprints], 'readonly');
     const key = [account, modelKey, mediaKey];
     return (await request(tx.objectStore(STORES.fingerprints).get(key) as IDBRequest<StoredEmbedding | undefined>)) ?? null;
   }
 
   /** Keys of [account]'s photos the face model [model] has looked at. */
-  async facedKeys(model: string, account: string): Promise<Set<string>> {
+  async facedKeys(model: string, account: string): Promise<Set<MediaKey>> {
     const tx = await this.tx([STORES.faces], 'readonly');
     const keys = await request(tx.objectStore(STORES.faces).getAllKeys(prefixRange(account, model)));
-    return new Set(keys.map((k) => (k as IDBValidKey[])[2] as string));
+    return new Set(keys.map((k) => (k as IDBValidKey[])[2] as MediaKey));
   }
 
   async saveFaces(faces: StoredFaces): Promise<void> {

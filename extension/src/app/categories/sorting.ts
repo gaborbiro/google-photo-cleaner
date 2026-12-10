@@ -10,10 +10,11 @@ import { matchLibrary, type Dated } from '../search/clutterTrips';
 import type { Face } from '../ai/faces';
 import type { Quality } from '../ai/quality';
 import { placeOf, type Place } from './places';
+import type { MediaKey } from '../../shared/ids';
 
 /** An analysed photo as sorting reads it. */
 export interface SortedPhoto extends Dated {
-  mediaKey: string;
+  mediaKey: MediaKey;
   vector: Float32Array;
   /** The faces the face model found in it (none: looked at, no face). */
   faces: readonly Face[];
@@ -53,7 +54,7 @@ export async function sortLibrary(photos: readonly SortedPhoto[], list: AxisList
   const scored = scoredList(list, fingerprints);
   // Nothing analysed yet (faces included): nothing to place, and nothing to measure the face vote against.
   if (photos.length === 0) return [];
-  const rows = new Map<string, Float32Array>();
+  const rows = new Map<MediaKey, Float32Array>();
   for (let i = 0; i < photos.length; i += CHUNK) {
     for (const p of photos.slice(i, i + CHUNK)) rows.set(p.mediaKey, descriptionScores(p.vector, scored));
     onProgress(rows.size, photos.length);

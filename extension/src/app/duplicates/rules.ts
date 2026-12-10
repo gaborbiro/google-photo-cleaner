@@ -7,6 +7,7 @@ import { DUPLICATE_THRESHOLD, type Detail } from '../ai/model';
 import type { Eligibility } from '../scan/report';
 import type { InventorySnapshot } from '../scan/model';
 import type { ProtectionChoices } from '../shared/preferences';
+import type { DedupKey, MediaKey } from '../../shared/ids';
 
 export type Role = 'KEEPER' | 'PROPOSED' | 'REFERENCE';
 export type ProtectionReason = 'FAVOURITE' | 'IN_ALBUM' | 'ARCHIVED' | 'KEPT_BY_YOU';
@@ -15,8 +16,8 @@ export type Blocked = 'NOT_SCANNED' | 'SCAN_UNFINISHED' | 'SCAN_STALE';
 export type DecisionKind = 'APPROVED' | 'KEPT' | 'DEFERRED';
 
 export interface GroupMember {
-  mediaKey: string;
-  dedupKey: string;
+  mediaKey: MediaKey;
+  dedupKey: DedupKey;
   takenAtMs: number;
   thumbUrl: string | null;
   role: Role;
@@ -40,7 +41,7 @@ export interface DuplicateGroup {
   /** The newest photo's capture time. */
   takenAtMs: number;
   /** Pre-selected for the trash when the group first shows. */
-  defaultSelection: string[];
+  defaultSelection: MediaKey[];
   /** The keeper first, then the others by similarity to it. */
   members: GroupMember[];
 }
@@ -72,7 +73,7 @@ export function groupingSettings(detail: Detail): GroupingSettings {
 
 /** What the analysis found for one photo; its fingerprint goes alongside, in the same order. */
 export interface AnalysedPhoto {
-  mediaKey: string;
+  mediaKey: MediaKey;
   sharpness: number;
   /** Share of clipped pixels, dark plus bright. */
   clipped: number;
@@ -88,9 +89,9 @@ export interface ActiveDecision {
   groupId: string;
   kind: DecisionKind;
   /** Exactly the photos approved for the trash (APPROVED only). */
-  items: { mediaKey: string; dedupKey: string }[];
+  items: { mediaKey: MediaKey; dedupKey: DedupKey }[];
   /** Every photo the decision covered. */
-  members: string[];
+  members: MediaKey[];
   createdAtMs: number;
 }
 
@@ -106,7 +107,7 @@ export function reviewQueue(
   decisions: ActiveDecision[],
   settings: GroupingSettings,
   choices: ProtectionChoices,
-  kept: ReadonlyMap<string, unknown>,
+  kept: ReadonlyMap<MediaKey, unknown>,
   maxAgeMs: number = defaultMaxAgeMs(),
 ): ReviewQueue {
   const json = reviewQueueJson(
@@ -128,9 +129,9 @@ export function reviewQueue(
  * approving, which must be ones the rules marked selectable; nothing for keep and skip. A selection
  * the rules refuse throws.
  */
-export function decisionItems(group: DuplicateGroup, kind: DecisionKind, selected: Set<string>): { mediaKey: string; dedupKey: string }[] {
+export function decisionItems(group: DuplicateGroup, kind: DecisionKind, selected: ReadonlySet<MediaKey>): { mediaKey: MediaKey; dedupKey: DedupKey }[] {
   const members = group.members.map(({ mediaKey, dedupKey, selectable }) => ({ mediaKey, dedupKey, selectable }));
-  return JSON.parse(decisionItemsJson(JSON.stringify(members), kind, JSON.stringify([...selected]))) as { mediaKey: string; dedupKey: string }[];
+  return JSON.parse(decisionItemsJson(JSON.stringify(members), kind, JSON.stringify([...selected]))) as { mediaKey: MediaKey; dedupKey: DedupKey }[];
 }
 
 export type PairLabel = 'SAME' | 'NEAR_DUPLICATE' | 'DIFFERENT';

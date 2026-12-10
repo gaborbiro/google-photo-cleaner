@@ -1,6 +1,7 @@
 // The library as a scan records it: the same shapes as the shared rules' inventory
 // (repositories/inventory/domain), so a snapshot can be classified by the shared Kotlin rules.
 
+import type { DedupKey, MediaKey } from '../../shared/ids';
 export type RunStatus = 'RUNNING' | 'PAUSED' | 'CANCELLED' | 'COMPLETED' | 'FAILED';
 /** SCREENSHOTS: Google's own "Screenshots and recordings" album, for Clutter; protection doesn't depend on it. */
 export type ScanPhase = 'LIBRARY' | 'FAVOURITES' | 'ARCHIVE' | 'SCREENSHOTS' | 'ALBUM_LIST' | 'ALBUM_MEMBERS';
@@ -41,8 +42,8 @@ export interface PhaseCursor {
 }
 
 export interface InventoryItem {
-  mediaKey: string;
-  dedupKey: string;
+  mediaKey: MediaKey;
+  dedupKey: DedupKey;
   takenAtMs: number;
   /**
    * The time zone the photo was taken in, as an offset from UTC in milliseconds; null when unknown,
@@ -72,8 +73,8 @@ export interface InventoryItem {
 
 /** A favourite, archived or album entry: only which item it is. */
 export interface EntryRef {
-  mediaKey: string;
-  dedupKey: string;
+  mediaKey: MediaKey;
+  dedupKey: DedupKey;
 }
 
 export interface AlbumRecord {
@@ -109,13 +110,13 @@ export interface InventorySnapshot {
   run: ScanRun;
   cursors: PhaseCursor[];
   items: InventoryItem[];
-  favouriteDedupKeys: string[];
-  archivedDedupKeys: string[];
+  favouriteDedupKeys: DedupKey[];
+  archivedDedupKeys: DedupKey[];
   /**
    * The photos in Google's own screenshot album ("Screenshots and recordings": Google knows a phone screenshot
    * by how it was made). Complete only when the SCREENSHOTS phase's cursor is; empty in runs from before it existed.
    */
-  googleScreenshotMediaKeys: string[];
+  googleScreenshotMediaKeys: MediaKey[];
   albums: AlbumStatus[];
   /** dedupKey -> keys of the albums it appears in. */
   albumMembership: Record<string, string[]>;

@@ -12,6 +12,7 @@ import { IndexedDbPreferences } from '../shared/preferences';
 import { browserSizeMemory } from '../shared/photoSize';
 import { previewDataUrl } from '../shared/previews';
 import { type LibraryPhoto, type SearchDeps, type SearchLibrary, type SweepResult } from './searchModel';
+import type { MediaKey } from '../../shared/ids';
 
 /** The saved data Search reads and writes; tests pass their own. */
 export interface SearchStores {
@@ -46,7 +47,7 @@ async function loadLibrary(stores: SearchStores, account: string, nowMs: number)
   const settings = await analysis.settings(account);
   const analysed = new Map((settings ? await analysis.embeddings(settings.modelKey, account) : []).map((e) => [e.mediaKey, e]));
   const eligibility = new Map(latest.classification.items.map((i) => [i.mediaKey, i.eligibility]));
-  const photos = new Map<string, LibraryPhoto>();
+  const photos = new Map<MediaKey, LibraryPhoto>();
   for (const item of latest.snapshot.items) {
     const embedding = analysed.get(item.mediaKey);
     // Photos only, and only analysed ones: videos and photos not analysed yet can't be searched.
@@ -72,7 +73,7 @@ async function loadLibrary(stores: SearchStores, account: string, nowMs: number)
  * (duplicates/queueForTrash.ts): one favourited, put in an album or queued elsewhere since the search is
  * left out, never trashed by it; the rest go. Nothing goes while the scan can't be trusted.
  */
-async function sweep(stores: SearchStores, account: string, mediaKeys: string[], nowMs: number, wake: () => void): Promise<SweepResult> {
+async function sweep(stores: SearchStores, account: string, mediaKeys: MediaKey[], nowMs: number, wake: () => void): Promise<SweepResult> {
   // A sweep's id never matches a duplicate group's (24 hex characters).
   const { queued, leftOut } = await queueForTrash(stores, account, mediaKeys, `sweep:${nowMs}`, nowMs, wake, UNUSABLE_SCAN);
   return { queued, leftOut };

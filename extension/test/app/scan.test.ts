@@ -11,20 +11,7 @@ import { INCOMPATIBLE_TEXT, refusedText } from '../../src/app/shared/googleProbl
 import { ScanStats } from '../../src/app/shared/runStats';
 import { DEFAULT_POLICY, runScan } from '../../src/app/scan/session';
 import type { InventoryItem } from '../../src/app/scan/model';
-import {
-  classifyLatest,
-  eligibilityOf,
-  eligibleIndexes,
-  fakeAlbum,
-  fakeDedupKey,
-  fakeItem,
-  FakePhotos,
-  newStore,
-  NOW,
-  scan,
-  standardAccount,
-  TEST_POLICY,
-} from './fakes';
+import { classifyLatest, eligibilityOf, eligibleIndexes, fakeAlbum, fakeDedupKey, fakeItem, FakePhotos, newStore, NOW, scan, standardAccount, TEST_POLICY, mk, dk } from './fakes';
 
 const photos = (c: Awaited<ReturnType<typeof classifyLatest>>) => c.report.counts.find((t) => t.mediaType === 'PHOTO')!;
 
@@ -60,7 +47,7 @@ describe('the scan’s patience with the network', () => {
 });
 
 describe("Google's own screenshots in the scan", () => {
-  const shots = (...indexes: number[]) => indexes.map((i) => ({ mediaKey: `lib-${i}`, dedupKey: fakeDedupKey(i) }));
+  const shots = (...indexes: number[]) => indexes.map((i) => ({ mediaKey: mk(`lib-${i}`), dedupKey: fakeDedupKey(i) }));
 
   it('reads Google’s screenshot album page by page, after the archive, found by its kind', async () => {
     const store = newStore();
@@ -222,8 +209,8 @@ describe('library scan', () => {
   it('an item whose dedup key has an unusual form is read but never eligible; an album still protects it', async () => {
     const store = newStore();
     const source = new FakePhotos(
-      [fakeItem(0), { ...fakeItem(1), dedupKey: 'abcdefgh:ijklmnopq' }, { ...fakeItem(2), dedupKey: 'abcdefgh+ijklmnop2' }],
-      [{ ...fakeAlbum('A', [], { reportedCount: 1 }), members: [{ mediaKey: 'A-entry-2', dedupKey: 'abcdefgh+ijklmnop2' }] }],
+      [fakeItem(0), { ...fakeItem(1), dedupKey: dk('abcdefgh:ijklmnopq') }, { ...fakeItem(2), dedupKey: dk('abcdefgh+ijklmnop2') }],
+      [{ ...fakeAlbum('A', [], { reportedCount: 1 }), members: [{ mediaKey: mk('A-entry-2'), dedupKey: dk('abcdefgh+ijklmnop2') }] }],
     );
     expect((await scan(source, store)).outcome).toEqual({ kind: 'completed' });
     const result = await classifyLatest(store);
@@ -240,7 +227,7 @@ describe('library scan', () => {
     const store = newStore();
     const source = new FakePhotos(
       [fakeItem(0)],
-      [{ ...fakeAlbum('A', [], { reportedCount: 1 }), members: [{ mediaKey: 'A-entry-9', dedupKey: 'abcdefgh:ijklmnopq' }] }],
+      [{ ...fakeAlbum('A', [], { reportedCount: 1 }), members: [{ mediaKey: mk('A-entry-9'), dedupKey: dk('abcdefgh:ijklmnopq') }] }],
     );
     await scan(source, store);
     const result = await classifyLatest(store);
@@ -363,7 +350,7 @@ describe('library scan', () => {
       const source = shortAlbum();
       let reads = 0;
       source.failure = (op) => {
-        if (op === 'album:A' && ++reads === 2) source.albums[0]!.members.push({ mediaKey: 'A-entry-4', dedupKey: fakeDedupKey(4) });
+        if (op === 'album:A' && ++reads === 2) source.albums[0]!.members.push({ mediaKey: mk('A-entry-4'), dedupKey: fakeDedupKey(4) });
         return null;
       };
       expect((await scan(source, store)).outcome.kind).toBe('completed');
@@ -381,7 +368,7 @@ describe('library scan', () => {
       const source = shortAlbum();
       let reads = 0;
       source.failure = (op) => {
-        if (op === 'album:A' && ++reads === 2) source.albums[0]!.members[1] = { mediaKey: 'A-entry-3', dedupKey: fakeDedupKey(9) };
+        if (op === 'album:A' && ++reads === 2) source.albums[0]!.members[1] = { mediaKey: mk('A-entry-3'), dedupKey: fakeDedupKey(9) };
         return null;
       };
       await scan(source, store);

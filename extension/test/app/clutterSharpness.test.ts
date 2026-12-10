@@ -6,6 +6,7 @@ import { apart, kindOf, matchAxes, PLAIN_AXIS_SETTINGS, readAxisTuning, STARTING
 import { tuningEdits } from '../../src/app/search/clutterEdits';
 import { SHARPNESS_CHECK_OFF, sharpnessCheckLine, sharpnessCheckProblem, sharpnessPart, withSharpness, type SharpnessCheck } from '../../src/app/search/clutterSharpness';
 import { matchLibrary, withTrips } from '../../src/app/search/clutterTrips';
+import { mk } from './fakes';
 
 const cat = (id: string, axis: 'subject' | 'setting' | 'form', verdict: 'clutter' | 'keep' | 'neutral', description: string, tag?: string): AxisCategory => ({ id, label: id[0]!.toUpperCase() + id.slice(1), kind: kindOf(verdict), axis, verdict, descriptions: [description], ...(tag ? { tag } : {}) });
 const categories = [
@@ -44,8 +45,8 @@ type Name = keyof typeof PHOTOS;
 const NAMES = Object.keys(PHOTOS) as Name[];
 
 function library() {
-  const rows = new Map(NAMES.map((n) => [n, row(PHOTOS[n].scores)]));
-  const photos = new Map(NAMES.map((n, i) => [n, { takenAtMs: new Date(2020, 0, 1 + i, 12).getTime(), takenOffsetMs: null, quality: quality(PHOTOS[n].sharpness) }]));
+  const rows = new Map(NAMES.map((n) => [mk(n), row(PHOTOS[n].scores)]));
+  const photos = new Map(NAMES.map((n, i) => [mk(n), { takenAtMs: new Date(2020, 0, 1 + i, 12).getTime(), takenOffsetMs: null, quality: quality(PHOTOS[n].sharpness) }]));
   return { rows, photos };
 }
 
@@ -69,14 +70,14 @@ describe('the sharpness check on Accidental shots', () => {
     const { rows } = library();
     const match = (sharpness: number) => {
       const s = settings(ON);
-      const m = matchAxes('p', rows.get('blackClose')!, scored, overlap, s);
-      return withSharpness([m], categories, s, new Map([['p', { quality: quality(sharpness) }]]))[0]!.tags[0]!.counts;
+      const m = matchAxes(mk('p'), rows.get(mk('blackClose'))!, scored, overlap, s);
+      return withSharpness([m], categories, s, new Map([[mk('p'), { quality: quality(sharpness) }]]))[0]!.tags[0]!.counts;
     };
     expect([match(10), match(10.01)]).toEqual([true, false]);
     const clear = (sharpness: number) => {
       const s = settings(ON);
-      const m = matchAxes('p', rows.get('smearClear')!, scored, overlap, s);
-      return withSharpness([m], categories, s, new Map([['p', { quality: quality(sharpness) }]]))[0]!.tags[0]!.counts;
+      const m = matchAxes(mk('p'), rows.get(mk('smearClear'))!, scored, overlap, s);
+      return withSharpness([m], categories, s, new Map([[mk('p'), { quality: quality(sharpness) }]]))[0]!.tags[0]!.counts;
     };
     expect([clear(300), clear(300.01)]).toEqual([true, false]);
   });
@@ -84,7 +85,7 @@ describe('the sharpness check on Accidental shots', () => {
   it('on a trip, the trip rule still holds back what it lets count, as for any form', () => {
     const { rows, photos } = library();
     const s: AxisSettings = { ...settings(ON), tripRules: { accidental: 0.05 } };
-    const checked = withSharpness([matchAxes('blackClose', rows.get('blackClose')!, scored, overlap, s)], categories, s, photos);
+    const checked = withSharpness([matchAxes(mk('blackClose'), rows.get(mk('blackClose'))!, scored, overlap, s)], categories, s, photos);
     expect(checked[0]!.tags[0]!.counts).toBe(true);
     // Its lead of 0.01 is short of the trip's 0.03 + 0.05.
     const onTrip = withTrips(checked, categories, s, new Map([['blackClose', 'KEEPER_DAY' as const]]));
@@ -93,7 +94,7 @@ describe('the sharpness check on Accidental shots', () => {
 
   it('needs the quality of every photo when on, and none when off', () => {
     const { rows } = library();
-    const undated = new Map(NAMES.map((n) => [n, { takenAtMs: 0, takenOffsetMs: null }]));
+    const undated = new Map(NAMES.map((n) => [mk(n), { takenAtMs: 0, takenOffsetMs: null }]));
     expect(() => matchLibrary(rows, scored, overlap, settings(ON), undated)).toThrow('needs the quality the scan measured');
     expect(matchLibrary(rows, scored, overlap, settings(SHARPNESS_CHECK_OFF), undated).matches).toHaveLength(NAMES.length);
   });

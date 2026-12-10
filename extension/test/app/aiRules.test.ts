@@ -5,6 +5,7 @@ import { decidePace } from '../../src/app/ai/gentle';
 import { chooseDetail, DUPLICATE_THRESHOLD, modelKey, SIMILARITY_BREAKS } from '../../src/app/ai/model';
 import { mostSimilar } from '../../src/app/ai/similar';
 import { speedCheckText } from '../../src/app/ai/analysis';
+import { mk } from './fakes';
 
 describe('choosing the detail', () => {
   it('keeps detail 140 when the whole library takes at most 4 hours', () => {
@@ -59,10 +60,10 @@ describe('the words for how close a photo is to its keeper', () => {
 describe('similar photos', () => {
   const v = (...xs: number[]) => Float32Array.from(xs);
   const all = [
-    { mediaKey: 'a', vector: v(1, 0, 0) },
-    { mediaKey: 'b', vector: v(0.8, 0.6, 0) },
-    { mediaKey: 'c', vector: v(0, 1, 0) },
-    { mediaKey: 'd', vector: v(0, 0, 1) },
+    { mediaKey: mk('a'), vector: v(1, 0, 0) },
+    { mediaKey: mk('b'), vector: v(0.8, 0.6, 0) },
+    { mediaKey: mk('c'), vector: v(0, 1, 0) },
+    { mediaKey: mk('d'), vector: v(0, 0, 1) },
   ];
 
   it('ranks by similarity, strongest first, leaving the photo itself out', () => {
@@ -73,6 +74,6 @@ describe('similar photos', () => {
   });
 
   it('refuses to compare fingerprints of different kinds', () => {
-    expect(() => mostSimilar({ mediaKey: 'x', vector: v(1, 0) }, all, 1)).toThrow();
+    expect(() => mostSimilar({ mediaKey: mk('x'), vector: v(1, 0) }, all, 1)).toThrow();
   });
 });

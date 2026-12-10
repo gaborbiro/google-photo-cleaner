@@ -31,6 +31,7 @@ import { usePinnedHeight } from '../ui/Workbench';
 import { UsageCard, useUsageSurface } from '../ui/UsageCard';
 import { EmbeddingStats, embeddingStatsDeps } from './embeddingStats';
 import { EmbeddingStatsDialog } from './EmbeddingStatsDialog';
+import type { MediaKey } from '../../shared/ids';
 
 type Tab = ReviewTab;
 
@@ -171,7 +172,7 @@ function Review() {
     if (t === 'categories') categories?.showList();
   };
   const openSettings = () => open('settings');
-  const searchLike = (mediaKeys: string[]) => {
+  const searchLike = (mediaKeys: MediaKey[]) => {
     open('search');
     search?.searchLike(mediaKeys);
   };

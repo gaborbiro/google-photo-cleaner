@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Face } from '../../src/app/ai/faces';
 import { apart, axisBreakdown, axisComparison, countAxes, kindOf, matchAxes, PLAIN_AXIS_SETTINGS, reviewText, type AxisCategory, type ScoredAxis } from '../../src/app/search/clutterAxes';
 import { FACE_DESCRIPTION, FACE_VOTE_OFF, facedOf, faceNote, faceRange, faceScore, facesLine, facesMissing, faceStrength, faceVoteLine, faceVoteProblem, facing, withFaceVote, type FaceVote } from '../../src/app/search/clutterFaces';
+import { mk } from './fakes';
 
 // A face of [size] share of the photo (a square), looking straight at the camera unless the nose is moved.
 const face = (size: number, more: Partial<Face> = {}): Face => {
@@ -73,15 +74,15 @@ describe('the face vote: a face as one more description of People', () => {
     const list = [cat('screens', 'clutter', ['a screen']), cat('people', 'keep', ['a selfie', 'a portrait']), cat('home', 'keep', ['a room'], 'setting')];
     const scored: ScoredAxis[] = list.map((category) => ({ category, vectors: category.descriptions.map(() => Float32Array.from([1, 0])) }));
     const rows = new Map([
-      ['desk', Float32Array.from([0.33, 0.3, 0.28, 0.2])], // a selfie at a desk: Screens just ahead
-      ['tv', Float32Array.from([0.4, 0.25, 0.2, 0.2])], // a singer on a TV
-      ['a', Float32Array.from([0.1, 0.3, 0.2, 0.2])],
-      ['b', Float32Array.from([0.1, 0.32, 0.2, 0.2])],
-      ['c', Float32Array.from([0.1, 0.34, 0.2, 0.2])],
+      [mk('desk'), Float32Array.from([0.33, 0.3, 0.28, 0.2])], // a selfie at a desk: Screens just ahead
+      [mk('tv'), Float32Array.from([0.4, 0.25, 0.2, 0.2])], // a singer on a TV
+      [mk('a'), Float32Array.from([0.1, 0.3, 0.2, 0.2])],
+      [mk('b'), Float32Array.from([0.1, 0.32, 0.2, 0.2])],
+      [mk('c'), Float32Array.from([0.1, 0.34, 0.2, 0.2])],
     ]);
-    const faces = new Map([['desk', [face(0.2, { score: 1 })]], ['tv', [face(0.2, { score: 1 })]], ['a', []]]);
+    const faces = new Map([[mk('desk'), [face(0.2, { score: 1 })]], [mk('tv'), [face(0.2, { score: 1 })]], [mk('a'), []]]);
     const settings = { ...PLAIN_AXIS_SETTINGS.raw, faces: on };
-    const before = matchAxes('desk', rows.get('desk')!, scored, apart(4), settings);
+    const before = matchAxes(mk('desk'), rows.get(mk('desk'))!, scored, apart(4), settings);
     expect(list[before.subject.best]!.id).toBe('screens');
     const w = withFaceVote(scored, apart(4), rows, faces, on);
     // The face is People's last description, apart from every other.
@@ -91,21 +92,21 @@ describe('the face vote: a face as one more description of People', () => {
     expect([...w.overlap.values.slice(3 * 5, 4 * 5)]).toEqual([0, 0, 0, 1, 0]);
     expect(w.looked).toBe(3);
     // People's best scores: 0.3 0.25 0.3 0.32 0.34: typical 0.3, strongest 0.34. A whole face scores 0.34.
-    const desk = w.rows.get('desk')!;
+    const desk = w.rows.get(mk('desk'))!;
     expect([...desk.slice(0, 3)].map((x) => +x.toFixed(2))).toEqual([0.33, 0.3, 0.28]);
     expect(desk[3]).toBeCloseTo(0.34, 6);
     expect(desk[4]).toBeCloseTo(0.2, 6);
     // Without a face, or not looked at: below everything.
-    expect(w.rows.get('a')![3]).toBeLessThan(0);
-    expect(w.rows.get('b')![3]).toBe(w.rows.get('a')![3]);
+    expect(w.rows.get(mk('a'))![3]).toBeLessThan(0);
+    expect(w.rows.get(mk('b'))![3]).toBe(w.rows.get(mk('a'))![3]);
     // The selfie at the desk is People's now; the singer on the TV still Screens', which leads by more.
-    expect(list[matchAxes('desk', desk, w.scored, w.overlap, settings).subject.best]!.id).toBe('people');
-    expect(list[matchAxes('tv', w.rows.get('tv')!, w.scored, w.overlap, settings).subject.best]!.id).toBe('screens');
+    expect(list[matchAxes(mk('desk'), desk, w.scored, w.overlap, settings).subject.best]!.id).toBe('people');
+    expect(list[matchAxes(mk('tv'), w.rows.get(mk('tv'))!, w.scored, w.overlap, settings).subject.best]!.id).toBe('screens');
     // Not against Screens (2026-11-29: a face on an ID card or a TV is the clutter's): the selfie at the desk, where
     // Screens is the best without the face, goes back to Screens; a photo where People leads anyway is still People's.
     const notScreens = { ...settings, faces: { ...on, notAgainst: ['screens'] } };
-    expect(list[matchAxes('desk', desk, w.scored, w.overlap, notScreens).subject.best]!.id).toBe('screens');
-    expect(list[matchAxes('c', w.rows.get('c')!, w.scored, w.overlap, notScreens).subject.best]!.id).toBe('people');
+    expect(list[matchAxes(mk('desk'), desk, w.scored, w.overlap, notScreens).subject.best]!.id).toBe('screens');
+    expect(list[matchAxes(mk('c'), w.rows.get(mk('c'))!, w.scored, w.overlap, notScreens).subject.best]!.id).toBe('people');
     // Counted against the categories with the face (2026-11-29: against the list without it, the face's place named nothing).
     const matches = [...w.rows].map(([k, r]) => matchAxes(k, r, w.scored, w.overlap, settings));
     const photos = new Map([...w.rows.keys()].map((k) => [k, { eligible: true, approved: false }]));
@@ -113,7 +114,7 @@ describe('the face vote: a face as one more description of People', () => {
     expect(people.trashable.find((p) => p.mediaKey === 'desk')!.description).toBe(FACE_DESCRIPTION);
     expect(() => countAxes(matches, list, [], photos, settings)).toThrow('a description that isn\'t in its category (people, 2)');
     // No People subject, People with the vote already, or a vote it can't use: refused.
-    expect(() => withFaceVote(scored.filter((s) => s.category.id !== 'people'), apart(2), new Map([['x', Float32Array.from([0.1, 0.2])]]), faces, on)).toThrow('needs the People subject');
+    expect(() => withFaceVote(scored.filter((s) => s.category.id !== 'people'), apart(2), new Map([[mk('x'), Float32Array.from([0.1, 0.2])]]), faces, on)).toThrow('needs the People subject');
     expect(() => withFaceVote(w.scored, w.overlap, w.rows, faces, on)).toThrow('already has the face vote');
     expect(() => withFaceVote(scored, apart(4), rows, faces, { ...on, minSize: -1 })).toThrow('minimum size must be from 0 to 1');
   });
@@ -135,19 +136,19 @@ describe('the face vote: a face as one more description of People', () => {
       { id: 'home', label: 'Home', kind: kindOf('keep'), axis: 'setting', verdict: 'keep', descriptions: ['a room'] },
     ];
     const scored: ScoredAxis[] = list.map((category) => ({ category, vectors: [Float32Array.from([1, 0])] }));
-    const rows = new Map([['a', Float32Array.from([0.3, 0.2])], ['b', Float32Array.from([0.2, 0.2])]]);
-    const faces = new Map([['a', [face(0.2, { score: 1 })]]]);
+    const rows = new Map([[mk('a'), Float32Array.from([0.3, 0.2])], [mk('b'), Float32Array.from([0.2, 0.2])]]);
+    const faces = new Map([[mk('a'), [face(0.2, { score: 1 })]]]);
     const w = withFaceVote(scored, apart(2), rows, faces, on);
     const settings = { ...PLAIN_AXIS_SETTINGS.raw, faces: on };
     const faceRow = (b: ReturnType<typeof axisBreakdown>) => b.sides[0]!.rows.find((r) => r.description === FACE_DESCRIPTION)!;
-    const shown = axisBreakdown(w.rows.get('a')!, w.scored, w.overlap, settings, [], 'large', faces.get('a'));
-    expect(faceRow(shown).note).toBe(faceNote(faces.get('a')!, on));
+    const shown = axisBreakdown(w.rows.get(mk('a'))!, w.scored, w.overlap, settings, [], 'large', faces.get(mk('a')));
+    expect(faceRow(shown).note).toBe(faceNote(faces.get(mk('a'))!, on));
     expect(shown.sides[0]!.rows.find((r) => r.description === 'a selfie')!.note).toBeNull();
-    expect(faceRow(axisBreakdown(w.rows.get('b')!, w.scored, w.overlap, settings, [], 'large', null)).note).toBe('not looked at yet');
-    expect(faceRow(axisBreakdown(w.rows.get('a')!, w.scored, w.overlap, settings, [], 'large')).note).toBeNull();
+    expect(faceRow(axisBreakdown(w.rows.get(mk('b'))!, w.scored, w.overlap, settings, [], 'large', null)).note).toBe('not looked at yet');
+    expect(faceRow(axisBreakdown(w.rows.get(mk('a'))!, w.scored, w.overlap, settings, [], 'large')).note).toBeNull();
     expect(reviewText('t', 's', [{ number: 1, sample: 'x', caption: 'c', breakdown: shown }])).toContain(`${FACE_DESCRIPTION} (strongest: 20% of the photo`);
     // Before and after a change alike.
-    const c = axisComparison({ row: w.rows.get('a')!, scored: w.scored, overlap: w.overlap, settings, exceptions: [], faces: faces.get('a') }, { row: w.rows.get('a')!, scored: w.scored, overlap: w.overlap, settings: { ...settings, descriptionWeights: { 'a selfie': 0.1 } }, exceptions: [], faces: faces.get('a') }, ['Now', 'After'], 'large');
+    const c = axisComparison({ row: w.rows.get(mk('a'))!, scored: w.scored, overlap: w.overlap, settings, exceptions: [], faces: faces.get(mk('a')) }, { row: w.rows.get(mk('a'))!, scored: w.scored, overlap: w.overlap, settings: { ...settings, descriptionWeights: { 'a selfie': 0.1 } }, exceptions: [], faces: faces.get(mk('a')) }, ['Now', 'After'], 'large');
     expect(c.changed[0]!.beforeRows.find((r) => r.description === FACE_DESCRIPTION)!.note).toMatch(/^strongest: /);
     expect(c.changed[0]!.rows.find((r) => r.description === FACE_DESCRIPTION)!.note).toMatch(/^strongest: /);
   });

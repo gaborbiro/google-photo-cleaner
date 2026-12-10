@@ -9,6 +9,7 @@ import type { AxisCategory, AxisCounts, AxisMatch, AxisSettings, PairException, 
 import { weightedScores, type CategoryPhoto, type ClutterPhoto, type ScoredCategory } from './clutter';
 import type { Quality } from '../ai/quality';
 import type { ShotMeasures } from '../ai/shotMeasures';
+import type { MediaKey } from '../../shared/ids';
 
 /**
  * keep: wrong to offer. clutter: fine to offer. unsure: counts for nothing. taste: a matter of taste, kept by
@@ -381,7 +382,7 @@ export interface MisfiledGroup {
 
 /** A labelled photo to look for faces in ([faceLabelPhotos]): its answer, and what the list makes of it. */
 export interface FaceLabelPhoto {
-  key: string;
+  key: MediaKey;
   verdict: 'keep' | 'clutter';
   kind: string | null;
   random: boolean;
@@ -453,7 +454,7 @@ export function qualityLabelRows(matches: AxisMatch[], categories: readonly Axis
 
 /** A labelled photo where a form is a close call in its tag ([shotCandidates]). */
 export interface ShotCandidate {
-  key: string;
+  key: MediaKey;
   verdict: 'keep' | 'clutter';
   kind: string | null;
   random: boolean;

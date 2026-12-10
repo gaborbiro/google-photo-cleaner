@@ -3,10 +3,11 @@
 // the shared protection rules: protected and unknown photos are never shown, only counted.
 
 import { dot } from '../ai/similar';
+import type { MediaKey } from '../../shared/ids';
 
 /** One analysed photo of the library scan, as Search sees it. */
 export interface SearchCandidate {
-  mediaKey: string;
+  mediaKey: MediaKey;
   vector: Float32Array;
   /** Neither protected nor of unknown status. */
   eligible: boolean;
@@ -24,7 +25,7 @@ export interface SearchQuery {
 }
 
 export interface SearchHit {
-  mediaKey: string;
+  mediaKey: MediaKey;
   score: number;
   /** 1 for the strongest match. */
   rank: number;

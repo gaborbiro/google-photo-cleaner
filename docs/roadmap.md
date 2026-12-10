@@ -184,15 +184,17 @@ and guess (see AGENTS.md).
 
 ### Data controls
 
-- [ ] Storage line, visible: "AI files: 290 MB · only needed while scanning; downloaded again next
-      time · [Free up space]"
-- [ ] "Forget this account's library": deletes that account's fingerprints, findings and decisions
+- [x] Storage line with [Free up space]: decided against (2026-12-10). "Erase Photo Cleaner's data"
+      already removes the AI model files with everything else, and removing them alone only saves
+      disk space until the next analysis downloads them again
+- [x] "Forget this account's library": decided against (2026-12-10). It helps only someone using
+      two Google accounts who wants to wipe one, and the full erase covers that
 - [ ] "Erase the AI data, keep my choices": once the cleaning is done, removes the fingerprints, face
       boxes and preview addresses (the sensitive part, see Data privacy) but keeps the decisions and
       protections, so nothing kept is offered again after a new scan. Chosen instead of encryption
       (2026-12-08)
 - [ ] Warn before uninstalling: Chrome gives extensions no "are you sure?" moment, so say it up
-      front, next to the storage line and the erase button: everything (the scan, the analysis, your
+      front, on the Erase card: everything (the scan, the analysis, your
       decisions) lives only in this browser, and uninstalling deletes it; a fresh start means
       scanning (minutes) and analysing (about an hour) again. Disabling keeps it. Consider exporting
       decisions (a backup) so they survive a reinstall or a new computer

@@ -189,15 +189,22 @@ and guess (see AGENTS.md).
       disk space until the next analysis downloads them again
 - [x] "Forget this account's library": decided against (2026-12-10). It helps only someone using
       two Google accounts who wants to wipe one, and the full erase covers that
-- [ ] "Erase the AI data, keep my choices": once the cleaning is done, removes the fingerprints, face
+- [x] "Erase the AI data, keep my choices": once the cleaning is done, removes the fingerprints, face
       boxes and preview addresses (the sensitive part, see Data privacy) but keeps the decisions and
       protections, so nothing kept is offered again after a new scan. Chosen instead of encryption
-      (2026-12-08)
-- [ ] Warn before uninstalling: Chrome gives extensions no "are you sure?" moment, so say it up
+      (2026-12-08). Done (2026-12-10), in Settings' Erase card beside the full erase
+      (`shared/erase.ts` `eraseAiData`): the whole library scan goes too (its photos carry the
+      preview addresses, its albums their names), and with it the scan's and analysis's jobs and the
+      developer page's score cache; kept are the decisions, choices, trash queue and history,
+      protection choices, the speed check's detail, the usage answer and the problem log. The AI
+      model's files stay (nothing in them is about the user's photos). A scan or analysis under way
+      stops; queued photos wait for the new scan and are checked against it
+- [x] Warn before uninstalling: Chrome gives extensions no "are you sure?" moment, so say it up
       front, on the Erase card: everything (the scan, the analysis, your
       decisions) lives only in this browser, and uninstalling deletes it; a fresh start means
-      scanning (minutes) and analysing (about an hour) again. Disabling keeps it. Consider exporting
-      decisions (a backup) so they survive a reinstall or a new computer
+      scanning (minutes) and analysing (about an hour) again. Disabling keeps it. On the card
+      (2026-12-10)
+- [ ] Consider exporting decisions (a backup) so they survive a reinstall or a new computer
 - [ ] Goodbye page on uninstall (on our website): "Photo Cleaner's data has been erased from this
       computer; your photos in Google Photos were not touched", asks why they left. Its address
       carries nothing that identifies the user

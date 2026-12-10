@@ -491,6 +491,27 @@ export function erasedAddress(search: string): boolean {
   return new URLSearchParams(search).has('erased');
 }
 
+/** The review tab's address after an erase: "erased=ai" after the AI data only, "erased=1" after everything. */
+export function erasedSearch(erased: 'all' | 'ai'): string {
+  return `?erased=${erased === 'ai' ? 'ai' : '1'}`;
+}
+
+/** What the review tab says when opened again after an erase (see [erasedAddress]); null otherwise. */
+export function erasedNotice(search: string): { title: string; text: string } | null {
+  const erased = new URLSearchParams(search).get('erased');
+  if (erased === null) return null;
+  if (erased === 'ai') {
+    return {
+      title: 'The AI data has been erased from this computer.',
+      text: "Your choices and Photo Cleaner's trash history were kept, and your photos in Google Photos were not touched. Scan your library again, then let the analysis run, to see Duplicates and Clutter again.",
+    };
+  }
+  return {
+    title: "Photo Cleaner's data has been erased from this computer.",
+    text: 'Your photos in Google Photos were not touched. Scan your library again to start over.',
+  };
+}
+
 /** The account the review tab's address asks for ("?account=…"); none after an erase, which leaves no account. */
 export function addressAccount(search: string): string | null {
   return erasedAddress(search) ? null : new URLSearchParams(search).get('account');

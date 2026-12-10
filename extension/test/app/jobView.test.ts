@@ -3,7 +3,7 @@ import { NO_ANALYSIS } from '../../src/app/ai/analysis';
 import { endJob, markAlive, NO_PROGRESS, NOT_RESPONDING_TEXT, pauseJob, reportProgress, setFullSpeed, startAnalysisJob, startScanJob } from '../../src/app/shared/job';
 import type { ReportView } from '../../src/app/scan/report';
 import {
-  accountLabel, addressAccount, ANALYSIS_FOLLOWS_SCAN_MS, backgroundBusy, checkedText, copyButtonText, copyReportText, diagnosticsCopyText, documentTitle, erasedAddress, launchButton,
+  accountLabel, addressAccount, ANALYSIS_FOLLOWS_SCAN_MS, backgroundBusy, checkedText, copyButtonText, copyReportText, diagnosticsCopyText, documentTitle, erasedAddress, erasedNotice, erasedSearch, launchButton,
   protectionBoxes, protectionText, reviewAccount, reviewPageView, scanCardView, scanTabTitle, scanView, surfaceView, versionLabel, versionLine, withProtectionChoice,
 } from '../../src/app/shared/jobView';
 import { accountAnswer, markScanning, panelOptions, panelTab, photosTabOf, requestedReviewTab, reviewUrl } from '../../src/app/shared/messages';
@@ -456,6 +456,24 @@ describe('the review tab', () => {
     expect(addressAccount('?account=acc2&erased=1')).toBeNull();
     expect(erasedAddress('?erased=1')).toBe(true);
     expect(erasedAddress('?account=acc2')).toBe(false);
+  });
+
+  it('after an erase, says which: everything, or the AI data with the choices kept', () => {
+    expect(erasedSearch('all')).toBe('?erased=1');
+    expect(erasedSearch('ai')).toBe('?erased=ai');
+    for (const erased of ['all', 'ai'] as const) {
+      expect(erasedAddress(erasedSearch(erased))).toBe(true);
+      expect(addressAccount(`${erasedSearch(erased)}&account=acc2`)).toBeNull();
+    }
+    expect(erasedNotice('?account=acc2')).toBeNull();
+    expect(erasedNotice(erasedSearch('all'))).toEqual({
+      title: "Photo Cleaner's data has been erased from this computer.",
+      text: 'Your photos in Google Photos were not touched. Scan your library again to start over.',
+    });
+    expect(erasedNotice(erasedSearch('ai'))).toEqual({
+      title: 'The AI data has been erased from this computer.',
+      text: "Your choices and Photo Cleaner's trash history were kept, and your photos in Google Photos were not touched. Scan your library again, then let the analysis run, to see Duplicates and Clutter again.",
+    });
   });
 
   it('titles the browser tab with the Scan’s progress, and turns its icon while the Scan runs', () => {

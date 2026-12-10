@@ -293,6 +293,9 @@ table.counts tr.recommended td { color: var(--pc-accent); font-weight: 600; }
 }
 .erase-card > div > button:hover:not(:disabled) { border-color: var(--pc-trash); background: color-mix(in srgb, var(--pc-trash) 12%, var(--pc-surface)); }
 .erase-buttons { justify-content: flex-start; }
+/* Two choices side by side: the AI data only, or everything. */
+.erase-choices { justify-content: flex-start; flex-wrap: wrap; }
+.erase-card .erase-note { margin: 0 0 var(--space-3); }
 .erase-card .confirm-text { border-top: 1px solid var(--pc-border); padding-top: var(--space-3); }
 
 /* --- Review tab: header and status rise away, tabs and action bar stay pinned --- */

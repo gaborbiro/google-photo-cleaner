@@ -12,7 +12,7 @@ import { setupStateOf, USAGE_CONFIG } from '../shared/usage';
 import { bindUsageEmitter, emitUsage } from '../shared/usageClient';
 import { checkForNewPhotosOnOpen, pauseRunningJobs, resumeWaitingForPhotos } from '../shared/actions';
 import { CHANGES_CHANNEL } from '../shared/constants';
-import { eraseAllData } from '../shared/erase';
+import { eraseAiData, eraseAllData } from '../shared/erase';
 import { plainMessage } from '../shared/errors';
 import { ACCOUNT_CHECK, INCOMPATIBLE_TEXT, isIncompatible, logGoogleProblem, tabProblem } from '../shared/googleProblems';
 import { SIGNED_OUT_OR_CHANGED_TEXT } from '../scan/source';
@@ -67,7 +67,7 @@ function unlessNoPageOpen(what: string): (error: unknown) => void {
   };
 }
 
-/** Tells every open Photo Cleaner page that something changed ([kind]: 'erased', 'usage-changed'). */
+/** Tells every open Photo Cleaner page that something changed ([kind]: 'erased', 'ai-erased', 'usage-changed'). */
 function announce(kind: string): void {
   const channel = new BroadcastChannel(CHANGES_CHANNEL);
   channel.postMessage({ kind });
@@ -284,7 +284,14 @@ async function engineRunning(): Promise<boolean> {
   return chrome.offscreen.hasDocument();
 }
 
+/** While the AI data is being erased, the background page stays closed, so nothing is written meanwhile. */
+let erasingAiData = false;
+
 async function wakeEngine(): Promise<void> {
+  if (erasingAiData) {
+    console.info('Photo Cleaner: the background page waits while the AI data is erased');
+    return;
+  }
   if (await engineRunning()) return;
   try {
     await chrome.offscreen.createDocument({
@@ -372,6 +379,27 @@ async function eraseAll(): Promise<{ ok: true }> {
   await eraseAllData();
   announce('erased');
   console.info('Photo Cleaner: all saved data erased');
+  return { ok: true };
+}
+
+/**
+ * Erases the AI data, keeping the user's choices (shared/erase.ts eraseAiData). The background page stops first and
+ * can't be started meanwhile, so a scan or analysis under way stops and writes nothing more (its job goes with the
+ * data); then every open Photo Cleaner page starts over, so none shows what is gone. Restores and queued trashing
+ * carry on afterwards as after a browser restart: queued photos wait for a new scan (duplicates/trash.ts).
+ */
+async function eraseAi(): Promise<{ ok: true }> {
+  erasingAiData = true;
+  try {
+    if (await engineRunning()) await chrome.offscreen.closeDocument();
+    tabAccounts.clear();
+    await eraseAiData();
+  } finally {
+    erasingAiData = false;
+  }
+  announce('ai-erased');
+  console.info('Photo Cleaner: the AI data was erased; choices kept');
+  carryOnSavedWork();
   return { ok: true };
 }
 
@@ -472,6 +500,8 @@ async function handle(request: AppRequest, sender: chrome.runtime.MessageSender)
       return true;
     case 'app-erase-all':
       return eraseAll();
+    case 'app-erase-ai':
+      return eraseAi();
     case 'app-wake-engine':
       await wakeEngine();
       return true;

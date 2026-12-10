@@ -1,15 +1,13 @@
 // The account's Scan: two visible steps, one action, and each step's own results and settings.
 
-import { useEffect, useState, useSyncExternalStore } from 'react';
-import type { AppRequest } from '../shared/messages';
+import { Fragment, useEffect, useState, useSyncExternalStore } from 'react';
 import { scanButton, setAnalysisFullSpeed } from '../shared/actions';
 import { ALIVE_EVERY_MS, type AnalysisJob, type ScanJob } from '../shared/job';
-import { EraseModel } from '../shared/eraseModel';
+import { EraseModel, eraseRequest } from '../shared/eraseModel';
 import { copyButtonText, diagnosticsCopyText, protectionBoxes, scanCardView, withProtectionChoice, type ScanAction, type ScanSurface, type StepReportView } from '../shared/jobView';
 import type { ReportView } from '../scan/report';
 import { parseAutoAnalysisLimit, type ProtectionChoices } from '../shared/preferences';
 import { USAGE_CONFIG } from '../shared/usage';
-import { TRASH_DAYS } from '../shared/constants';
 import { extensionVersion, logFailure, openPhotos, send, setAutoAnalysisLimit, setProtectionChoices, store, useClock, useProblems, useStorageProblem, useUsageAnswer } from './hooks';
 
 /** One Scan in two stages: reading the photo list, then analysing the new photos. */
@@ -207,22 +205,24 @@ export function ProtectionLine({ text, openSettings }: { text: string | null; op
 }
 
 /**
- * Erases everything Photo Cleaner saved on this computer, in two clicks: the explanation (and that
- * photos in Google Photos are not touched) appears after the first. When it is done, every open
- * Photo Cleaner page reloads empty.
+ * Erases what Photo Cleaner saved on this computer, in two clicks: the AI data only (keeping the user's choices), or
+ * everything. The explanation (and that photos in Google Photos are not touched) appears after the first. When it is
+ * done, every open Photo Cleaner page starts over.
  */
 export function EraseCard() {
-  const [model] = useState(() => new EraseModel({ erase: () => send({ kind: 'app-erase-all' } satisfies AppRequest) }));
+  const [model] = useState(() => new EraseModel({ erase: (choice) => send(eraseRequest(choice)) }));
   const view = useSyncExternalStore(model.subscribe, model.getView);
   return (
     <section className="card utility erase-card">
+      <p className="muted erase-note">{view.noteText}</p>
       {view.step === 'button' ? (
-        <div><button onClick={() => model.ask()}>Erase Photo Cleaner's data from this computer</button></div>
+        <div className="row erase-choices">
+          {view.buttons.map((b) => <button key={b.choice} onClick={() => model.ask(b.choice)}>{b.label}</button>)}
+        </div>
       ) : (
         <>
           <p className="confirm-text">
-            Removes the library scan, the AI fingerprints and your review progress (which groups you've already gone through), as uninstalling would.{' '}
-            <strong>Your photos in Google Photos are not touched</strong>: photos you already trashed stay in Google Photos' trash (kept there for {TRASH_DAYS} days), and Photo Cleaner can no longer undo them.
+            {view.explanation.map((part, i) => (part.strong ? <strong key={i}>{part.text}</strong> : <Fragment key={i}>{part.text}</Fragment>))}
           </p>
           {view.problemText && <div className="warn" role="alert">{view.problemText}</div>}
           {view.doneText && <div role="status">{view.doneText}</div>}

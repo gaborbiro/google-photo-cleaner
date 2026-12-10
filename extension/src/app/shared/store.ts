@@ -56,11 +56,15 @@ export class IndexedDbJobStore implements JobStore {
   }
 }
 
+/** What was erased: everything (as uninstalling would), or the AI data only, the user's choices kept (shared/erase.ts). */
+export type Erased = 'all' | 'ai';
+
 /** Every open Photo Cleaner page reloads when the saved data has been erased, so none shows what is gone. */
-export function onErased(listener: () => void): () => void {
+export function onErased(listener: (erased: Erased) => void): () => void {
   const channel = new BroadcastChannel(CHANGES_CHANNEL);
   channel.onmessage = (event: MessageEvent<{ kind?: string }>) => {
-    if (event.data?.kind === 'erased') listener();
+    if (event.data?.kind === 'erased') listener('all');
+    else if (event.data?.kind === 'ai-erased') listener('ai');
   };
   return () => channel.close();
 }

@@ -1,6 +1,8 @@
 // The AI analysis, scenario by scenario, with a fake model and a fake clock against the real
 // IndexedDB stores (in memory).
 
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as usage from '../../src/app/shared/usageClient';
 import { IDBFactory } from 'fake-indexeddb';
@@ -8,7 +10,7 @@ import { AI_FAILED_TEXT, MODEL_FAILED_TEXT, NETWORK_PATIENCE_MS, PHOTOS_BEFORE_R
 import { FACE_INPUT, FACE_MODEL, type Face } from '../../src/app/ai/faces';
 import { PlainError } from '../../src/app/shared/errors';
 import { IndexedDbAnalysisStore } from '../../src/app/ai/analysisStore';
-import { modelKey, PREVIEW_SIZE_PX, type Detail } from '../../src/app/ai/model';
+import { modelKey, PREVIEW_SIZE_PX, SPEED_CHECK_PHOTOS, type Detail } from '../../src/app/ai/model';
 import type { RgbaImage } from '../../src/app/ai/quality';
 import { IndexedDbInventoryStore } from '../../src/app/scan/inventoryStore';
 import { SourceError } from '../../src/app/scan/source';
@@ -419,6 +421,39 @@ describe('AI analysis', () => {
       // Saved with the job, for a support request.
       expect(progress.at(-1)?.googleProblem).toEqual({ where, kind, message: 'shape changed', rpcCode: null, httpStatus: null });
     }
+  });
+
+  it('lets go of each photo\'s previews once it is done: memory stays flat over a long analysis', async () => {
+    // 0.6.16 kept every photo's previews (about 2 MB of pixels a photo) for the whole run, until the background
+    // page ran out of memory after 7,648 photos. Each preview is watched with a WeakRef; at every face look the
+    // garbage collector runs, and only the previews of the current photo and of those fetched ahead may be left.
+    setFlagsFromString('--expose-gc');
+    const gc = runInNewContext('gc') as () => void;
+    const previews: WeakRef<RgbaImage>[] = [];
+    const watched = async (p: { bytes: Uint8Array }) => {
+      const image = await decode(p);
+      previews.push(new WeakRef(image));
+      return image;
+    };
+    const alive: number[] = [];
+    class CountingFaces extends FakeFaces {
+      override async find(image: RgbaImage) {
+        gc();
+        alive.push(previews.filter((ref) => ref.deref() !== undefined).length);
+        return super.find(image);
+      }
+    }
+    const env = await setup(Array.from({ length: 40 }, (_, i) => fakeItem(i)));
+    const clock = { now: 1000 };
+    const { outcome } = await analyse(env, new FakeEmbedder(clock, 100), clock, { decode: watched, faces: new CountingFaces() });
+    expect(outcome.kind).toBe('completed');
+    expect(previews).toHaveLength(80); // two previews a photo: for the fingerprint and for the faces
+    // The speed check's photos are looked at first, all held at once, and let go of after (a fixed few).
+    const proper = alive.slice(SPEED_CHECK_PHOTOS + 1);
+    expect(proper).toHaveLength(40 - SPEED_CHECK_PHOTOS - 1);
+    // Then at most two previews for the current photo and for each of the two fetched ahead (prefetch: 2),
+    // however many photos came before. (0.6.16: 58 by the last photo, one more pair with every photo.)
+    expect(Math.max(...proper)).toBeLessThanOrEqual(6);
   });
 
   it('a preview that cannot be decoded counts as one failed photo; a bug stops the run instead', async () => {

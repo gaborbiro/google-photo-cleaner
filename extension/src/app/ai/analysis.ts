@@ -383,10 +383,13 @@ class AnalysisSession {
     const failures = new PreviewFailures(MAX_FAILED_IN_A_ROW);
     // Previews download a few photos ahead while the graphics card works on the current one.
     const ahead = this.deps.prefetch ?? 4;
-    const fetches: Promise<Previews | null>[] = [];
+    // Only the photos ahead: each is let go of when its turn comes. Kept for the whole run, their pixels (about
+    // 2 MB a photo) filled the background page's memory until the face worker could not allocate any more
+    // (0.6.16: "Array buffer allocation failed" after 7,648 photos, about 15 GB).
+    const fetches = new Map<number, Promise<Previews | null>>();
     const fetchAhead = (index: number) => {
       const mediaKey = todo[index];
-      if (mediaKey !== undefined) fetches[index] = this.prefetch(this.photos.get(mediaKey)!);
+      if (mediaKey !== undefined) fetches.set(index, this.prefetch(this.photos.get(mediaKey)!));
     };
     for (let i = 0; i < ahead; i++) fetchAhead(i);
     for (let i = 0; i < todo.length; i++) {
@@ -400,7 +403,10 @@ class AnalysisSession {
       });
       fetchAhead(i + ahead);
       const previewStart = this.now();
-      const images = await fetches[i]!;
+      const fetching = fetches.get(i);
+      if (fetching === undefined) throw new Error(`The preview of photo ${i} of this run was never fetched`);
+      fetches.delete(i);
+      const images = await fetching;
       const photo = this.photos.get(todo[i]!)!;
       if (images === null) {
         this.stats.previewFailed();

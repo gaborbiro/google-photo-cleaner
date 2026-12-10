@@ -8,24 +8,17 @@ import { clickClearsSelection } from '../shared/gridSelection';
 import { viewerKeyWithHide } from '../shared/keys';
 import { ProtectionLine } from '../ui/JobCard';
 import { ScrollFrame } from '../ui/scrollFrames';
-import { BlockedBanner, Confirm, ExpandButton, MarkBox, OrderButtons, SizeButtons, Thumb, TileCaption, tileSizeStyle, Toast, useFocusFeedback, usePinnedHeight, useWorkbenchKeys, Viewer } from '../ui/Workbench';
+import { VirtualGrid } from '../ui/VirtualGrid';
+import { BlockedBanner, Confirm, ExpandButton, MarkBox, OrderButtons, SizeButtons, Thumb, TileCaption, tileSizeStyle, Toast, useLift, usePinnedHeight, useWorkbenchKeys, Viewer } from '../ui/Workbench';
 import type { EmbeddingStats } from './embeddingStats';
 
 
+/** A result, drawn only while its row is near the screen (ui/VirtualGrid.tsx); its thumbnail is asked for by the grid. */
 function Tile({ tile, index, focusPulse, model, stats }: { tile: SearchTile; index: number; focusPulse: number; model: SearchModel; stats: EmbeddingStats }) {
-  const ref = useRef<HTMLElement>(null);
   const image = useRef<HTMLDivElement>(null);
-  useFocusFeedback(ref, image, tile.current, tile.current, focusPulse);
-  // The thumbnail (or a sharper one, after the photos were made larger) is fetched once the tile comes near the screen.
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || !tile.imageWanted) return;
-    const observer = new IntersectionObserver(([entry]) => entry!.isIntersecting && model.tileVisible(tile.mediaKey), { rootMargin: '400px' });
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [model, tile.mediaKey, tile.imageWanted]);
+  useLift(image, tile.current, focusPulse);
   return (
-    <figure ref={ref} className={tile.className}>
+    <figure className={tile.className}>
       <div className="search-tile-image" ref={image} title={tile.title} onContextMenu={() => stats.pointAt(tile.mediaKey)} onClick={(e) => model.tileClicked(index, e.shiftKey, e.ctrlKey || e.metaKey)}>
         <Thumb imageUrl={tile.imageUrl} error={tile.error} />
         {tile.note && <span className="tile-note">{tile.note}</span>}
@@ -58,7 +51,6 @@ export function Search({ model, stats, active, protectionText, openScan, openSet
 }) {
   const view = useSyncExternalStore(model.subscribe, model.getView);
   const field = useRef<HTMLInputElement>(null);
-  const grid = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLElement>(null);
   usePinnedHeight(bar, '--bar-h');
 
@@ -85,15 +77,6 @@ export function Search({ model, stats, active, protectionText, openScan, openSet
   useEffect(() => {
     if (view.resultsVersion > 0) field.current?.blur();
   }, [view.resultsVersion]);
-
-  // The grid reports how many photos fit in a row, so up and down move by a whole row.
-  useEffect(() => {
-    const el = grid.current;
-    if (!el) return;
-    const observer = new ResizeObserver(([entry]) => model.gridWidthMeasured(entry!.contentRect.width));
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [model, view.tiles.length > 0]);
 
   // Thumbnails of the examples too.
   useEffect(() => {
@@ -151,8 +134,21 @@ export function Search({ model, stats, active, protectionText, openScan, openSet
           </div>
           {view.confirm && <Confirm confirm={view.confirm} onEnter={() => model.enter()} onCancel={() => model.cancel()} />}
         </section>
-        <div className="search-grid" ref={grid} onMouseDown={() => field.current?.blur()}>
-          {view.tiles.map((t, i) => <Tile key={t.mediaKey} tile={t} index={i} focusPulse={view.focusPulse} model={model} stats={stats} />)}
+        {/* Only the rows near the screen are drawn: thousands of results scroll as lightly as a few. */}
+        <div className="search-results" onMouseDown={() => field.current?.blur()}>
+          <VirtualGrid
+            count={view.count}
+            tilePx={view.tilePx}
+            focusIndex={view.focusIndex}
+            focusPulse={view.focusPulse}
+            active={active}
+            onRange={model.rangeShown}
+            onColumns={model.columnsMeasured}
+            renderTile={(i) => {
+              const t = model.tileAt(i);
+              return <Tile key={t.mediaKey} tile={t} index={i} focusPulse={view.focusPulse} model={model} stats={stats} />;
+            }}
+          />
         </div>
         {view.showMoreVisible && <div className="show-more"><button disabled={view.searching} onClick={() => model.showMore()}>Show more</button></div>}
       </div>

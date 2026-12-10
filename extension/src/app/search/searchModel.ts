@@ -9,6 +9,7 @@ import { ACTION_FAILED } from '../duplicates/reviewModel';
 import type { StoredDecision } from '../duplicates/reviewStore';
 import type { Blocked } from '../duplicates/rules';
 import { previewProblem } from '../shared/googleProblems';
+import { Thumbnails } from '../shared/thumbnails';
 import { TRASH_DAYS } from '../shared/constants';
 import { confirmLook, type ConfirmBarView } from '../shared/confirm';
 import { markedText, markOrUnmark, toggleMark } from '../shared/marking';
@@ -27,8 +28,6 @@ export const TILE_SIZES: readonly SizeStep[] = [
   { tilePx: 300, previewPx: 400 }, { tilePx: 400, previewPx: 600 }, { tilePx: 520, previewPx: 800 },
 ];
 const DEFAULT_SIZE = 1;
-/** The space between tiles in a row, as `.search-grid` in app.css lays them out (var(--space-4)). */
-const TILE_GAP_PX = 16;
 
 /** What Search knows about one analysed photo of the latest library scan. */
 export interface LibraryPhoto {
@@ -105,8 +104,6 @@ export interface Notice {
 export interface SearchTile {
   mediaKey: MediaKey;
   imageUrl: string | null;
-  /** A thumbnail (or a sharper one, after the photos were made larger) is to be fetched once the tile is in view. */
-  imageWanted: boolean;
   /** Selected photos are the only ones outlined. */
   selected: boolean;
   /** Marked for the trash with Space: framed in red, with [note] on it. What D trashes (the user, 2026-12-07). */
@@ -119,7 +116,7 @@ export interface SearchTile {
   current: boolean;
   caption: string;
   link: string;
-  /** Why the thumbnail is missing, once fetching it failed (it is tried again when it comes back into view). */
+  /** Why the thumbnail is missing, once fetching it failed (it is tried again when it is drawn again). */
   error: string | null;
   /** Said on hover: how clicks select. */
   title: string;
@@ -170,7 +167,10 @@ export interface SearchView {
   canGrow: boolean;
   more: ExampleView[];
   less: ExampleView[];
-  tiles: SearchTile[];
+  /** How many results there are; the grid draws only those near the screen, each from [SearchModel.tileAt]. */
+  count: number;
+  /** The photo the keys act on, which the grid brings into view when [focusPulse] changes; null without results. */
+  focusIndex: number | null;
   /** Changes with every new result list, so the screen can take keyboard focus off the search field. */
   resultsVersion: number;
   focusPulse: number;
@@ -182,8 +182,6 @@ export interface SearchView {
 }
 
 const PAGE = 300;
-const THUMB_CACHE = 900;
-const FETCH_CONCURRENCY = 6;
 const VIEWER_PX = 1024;
 
 const BLOCKED_TEXT: Record<SearchBlocked, string> = {
@@ -281,24 +279,22 @@ export class SearchModel {
   private sequence = 0;
   private resultsVersion = 0;
 
+  /** The grid's photos per row, as it measured them. */
   private columns = 1;
-  /** The width the grid last measured; the columns follow it and the photo size. */
-  private gridWidthPx: number | null = null;
   private focusPulse = 0;
   private readonly size: PhotoSize;
 
-  /** Each photo's thumbnail, with the size it was fetched at (a larger photo size fetches a sharper one). */
-  private readonly thumbs = new Map<MediaKey, { url: string; px: number }>();
-  private readonly thumbErrors = new Map<MediaKey, string>();
-  private readonly loading = new Set<MediaKey>();
-  private readonly waiting: LibraryPhoto[] = [];
-  private fetching = 0;
+  /** The results' and examples' thumbnails, fetched only for what the grid draws (a sharper one once the photos grow). */
+  private readonly thumbs: Thumbnails;
+  /** The results the grid draws now, first to last (none: last < first). */
+  private drawn = { first: 0, last: -1 };
   private readonly large = new Map<MediaKey, string | null>();
   private viewerIndex: number | null = null;
   private readonly rotations = new ViewRotations();
 
   constructor(private readonly deps: SearchDeps) {
     this.size = new PhotoSize(TILE_SIZES, DEFAULT_SIZE, deps.sizeMemory);
+    this.thumbs = new Thumbnails((thumbUrl, sizePx) => deps.preview(thumbUrl, sizePx), 'Search', () => this.publish());
     this.current = this.view();
   }
 
@@ -463,6 +459,7 @@ export class SearchModel {
       this.confirming = null;
       this.resetFocus();
       this.resultsVersion++;
+      this.wantDrawn();
       if (trackUsage) emitUsage({ name: 'search_results', params: { search_kind: searchKind, state: this.shown.length ? 'usable' : 'empty', duration_bucket: durationBucket(Date.now() - startedAt) } });
     } catch (error) {
       emitUsage({ name: 'feature_failed', params: { feature: 'search', reason: this.loadingModel ? 'model' : 'unknown' } });
@@ -526,6 +523,7 @@ export class SearchModel {
     this.sort = sort;
     if (this.query && this.library) this.applySort();
     this.resetFocus();
+    this.wantDrawn();
     this.resultsVersion++;
     this.publish();
   }
@@ -543,6 +541,7 @@ export class SearchModel {
     const index = this.shown.findIndex((h) => h.mediaKey === focusedKey);
     this.grid.focus = Math.max(0, index);
     this.grid.rangeStart = null;
+    this.wantDrawn();
     this.publish();
   }
 
@@ -553,41 +552,29 @@ export class SearchModel {
     this.grid.rangeStart = null;
   }
 
-  gridMeasured(columns: number): void {
+  /** The grid's photos per row, so up and down move by a whole row. */
+  columnsMeasured = (columns: number): void => {
     this.columns = Math.max(1, columns);
-  }
-
-  /** The grid's width in pixels, as the screen measured it; a hidden grid (0) keeps the last real width. */
-  gridWidthMeasured(widthPx: number): void {
-    if (widthPx <= 0) return;
-    this.gridWidthPx = widthPx;
-    this.measureColumns();
-  }
-
-  private measureColumns(): void {
-    if (this.gridWidthPx !== null) this.gridMeasured(Math.floor((this.gridWidthPx + TILE_GAP_PX) / (this.size.current.tilePx + TILE_GAP_PX)));
-  }
+  };
 
   /** − and +: the results one size smaller or larger; the outlined photo stays in view. */
   resize(delta: 1 | -1): void {
     if (!this.size.change(delta)) {
       return this.sayAndPublish(delta > 0 ? 'The photos are at their largest.' : 'The photos are at their smallest.', 'caution');
     }
-    this.measureColumns();
+    // Sharper thumbnails for what is drawn; the grid reports where its rows fall at the new size too.
+    this.wantDrawn();
     this.focusPulse++;
     this.publish();
   }
 
   /** The examples' thumbnails, for those not fetched yet. */
   loadExampleThumbs(): void {
-    for (const mediaKey of [...(this.query?.more ?? []), ...(this.query?.less ?? [])]) {
-      if (!this.thumbs.has(mediaKey)) this.tileVisible(mediaKey);
-    }
+    for (const mediaKey of this.exampleKeys()) this.want(mediaKey);
   }
 
-  /** Whether [mediaKey]'s thumbnail is missing, or smaller than the photo size now wants. */
-  private thumbWanted(mediaKey: MediaKey): boolean {
-    return (this.thumbs.get(mediaKey)?.px ?? 0) < this.size.current.previewPx;
+  private exampleKeys(): MediaKey[] {
+    return [...(this.query?.more ?? []), ...(this.query?.less ?? [])];
   }
 
   private resultsOrSay(): boolean {
@@ -671,6 +658,7 @@ export class SearchModel {
     }
     this.grid.rangeStart = null;
     this.confirming = null;
+    this.wantDrawn();
     if (focusFeedback) this.focusPulse++;
     this.say(`Hidden ${count(keys.length, 'photo', 'photos')} from these results. Nothing was trashed. A new search shows them again.`, 'neutral');
     this.publish();
@@ -754,6 +742,7 @@ export class SearchModel {
     this.grid.selected.clear();
     for (const key of keys) this.marked.delete(key);
     this.grid.rangeStart = null;
+    this.wantDrawn();
     // The photos above may have gone: the outlined one is brought back into view.
     this.focusPulse++;
     this.say(sweepText(queued.length, leftOut.length), leftOut.length > 0 ? 'caution' : 'positive');
@@ -784,47 +773,27 @@ export class SearchModel {
    * A tile that stays in view is not seen coming into view again, so it would not ask by itself.
    */
   photosReachable(): void {
-    if (this.thumbErrors.size === 0) return;
-    const failed = new Set(this.thumbErrors.keys());
-    this.thumbErrors.clear();
-    const shown = [...this.shown.map((hit) => hit.mediaKey), ...(this.query?.more ?? []), ...(this.query?.less ?? [])];
-    for (const mediaKey of new Set(shown)) if (failed.has(mediaKey)) this.tileVisible(mediaKey);
+    if (!this.thumbs.forgetErrors()) return;
+    this.wantDrawn();
     this.publish();
   }
 
-  /** A tile came into view: its thumbnail (or a sharper one) is fetched, a few at a time. */
-  tileVisible(mediaKey: MediaKey): void {
-    if (!this.thumbWanted(mediaKey) || this.loading.has(mediaKey)) return;
-    const photo = this.library?.photos.get(mediaKey);
-    if (!photo?.thumbUrl) return;
-    this.loading.add(mediaKey);
-    this.waiting.push(photo);
-    this.pump();
+  /** The grid draws results [first] to [last]: their thumbnails are fetched, and what scrolled away no longer waits. */
+  rangeShown = (first: number, last: number): void => {
+    this.drawn = { first, last };
+    this.wantDrawn();
+  };
+
+  /** Only the examples' and the drawn results' thumbnails wait to be fetched (or a sharper one, after the photos grew). */
+  private wantDrawn(): void {
+    this.thumbs.dropWaiting();
+    this.loadExampleThumbs();
+    const { first, last } = this.drawn;
+    for (let i = Math.max(0, first); i <= last && i < this.shown.length; i++) this.want(this.shown[i]!.mediaKey);
   }
 
-  private pump(): void {
-    while (this.fetching < FETCH_CONCURRENCY && this.waiting.length > 0) {
-      const photo = this.waiting.shift()!;
-      const px = this.size.current.previewPx;
-      this.fetching++;
-      void this.deps.preview(photo.thumbUrl!, px).then(
-        (url) => {
-          this.thumbErrors.delete(photo.mediaKey);
-          this.thumbs.delete(photo.mediaKey);
-          this.thumbs.set(photo.mediaKey, { url, px });
-          while (this.thumbs.size > THUMB_CACHE) this.thumbs.delete(this.thumbs.keys().next().value!);
-        },
-        (e: unknown) => void this.thumbErrors.set(photo.mediaKey, previewProblem('Search', e)),
-      ).finally(() => {
-        this.fetching--;
-        this.loading.delete(photo.mediaKey);
-        this.publish();
-        // Resizing during the fetch leaves imageWanted true, so the tile's observer does not restart.
-        if (px < this.size.current.previewPx && !this.thumbErrors.has(photo.mediaKey) &&
-          this.shown.some((hit) => hit.mediaKey === photo.mediaKey)) this.tileVisible(photo.mediaKey);
-        this.pump();
-      });
-    }
+  private want(mediaKey: MediaKey): void {
+    this.thumbs.want(mediaKey, this.library?.photos.get(mediaKey)?.thumbUrl ?? null, this.size.current.previewPx);
   }
 
   openViewer(index: number): void {
@@ -883,16 +852,38 @@ export class SearchModel {
 
   // --- what the screen shows ---
 
+  /** The result at [index], drawn only while it is near the screen. */
+  tileAt(index: number): SearchTile {
+    const h = this.shown[index]!;
+    const selected = this.grid.selected.has(h.mediaKey);
+    const trash = this.marked.has(h.mediaKey);
+    return {
+      mediaKey: h.mediaKey,
+      imageUrl: this.thumbs.url(h.mediaKey),
+      selected,
+      trash,
+      note: trash ? 'Trash' : null,
+      className: ['search-tile', ...(selected ? ['selected'] : []), ...(trash ? ['trash'] : [])].join(' '),
+      current: index === this.grid.focus,
+      caption: this.caption(h),
+      link: `https://photos.google.com/photo/${h.mediaKey}`,
+      error: this.thumbs.error(h.mediaKey),
+      title: SELECT_HELP,
+    };
+  }
+
+  private caption(h: SearchHit): string {
+    return `${photoDay(this.library!.photos.get(h.mediaKey)!.takenAtMs)} · match #${h.rank}`;
+  }
+
   view(): SearchView {
-    const photos = this.library?.photos;
-    const caption = (h: SearchHit) => `${photoDay(photos!.get(h.mediaKey)!.takenAtMs)} · match #${h.rank}`;
     const hiddenParts = [
       ...(this.hiddenResults.size > 0 ? [`${count(this.hiddenResults.size, 'photo', 'photos')} hidden from these results`] : []),
       ...(this.hidden.protectedOrUnknown > 0 ? [`${count(this.hidden.protectedOrUnknown, 'protected or unknown photo', 'protected or unknown photos')} hidden`] : []),
       ...(this.hidden.alreadyApproved > 0 ? [`${n(this.hidden.alreadyApproved)} already in the trash queue hidden`] : []),
       ...(this.hidden.lessLike > 0 ? [`${n(this.hidden.lessLike)} more like the unwanted examples hidden`] : []),
     ];
-    const example = (mediaKey: MediaKey): ExampleView => ({ mediaKey, imageUrl: this.thumbs.get(mediaKey)?.url ?? null });
+    const example = (mediaKey: MediaKey): ExampleView => ({ mediaKey, imageUrl: this.thumbs.url(mediaKey) });
     return {
       introText: searchIntroText(this.library?.protection ?? null),
       query: this.queryText,
@@ -914,27 +905,15 @@ export class SearchModel {
       canGrow: this.size.canGrow,
       more: (this.query?.more ?? []).map(example),
       less: (this.query?.less ?? []).map(example),
-      tiles: this.shown.map((h, index) => ({
-        mediaKey: h.mediaKey,
-        imageUrl: this.thumbs.get(h.mediaKey)?.url ?? null,
-        imageWanted: this.thumbWanted(h.mediaKey),
-        selected: this.grid.selected.has(h.mediaKey),
-        trash: this.marked.has(h.mediaKey),
-        note: this.marked.has(h.mediaKey) ? 'Trash' : null,
-        className: ['search-tile', ...(this.grid.selected.has(h.mediaKey) ? ['selected'] : []), ...(this.marked.has(h.mediaKey) ? ['trash'] : [])].join(' '),
-        current: index === this.grid.focus,
-        caption: caption(h),
-        link: `https://photos.google.com/photo/${h.mediaKey}`,
-        error: this.thumbErrors.get(h.mediaKey) ?? null,
-        title: SELECT_HELP,
-      })),
+      count: this.shown.length,
+      focusIndex: this.shown.length === 0 ? null : this.grid.focus,
       resultsVersion: this.resultsVersion,
       focusPulse: this.focusPulse,
       showMoreVisible: this.hasMore,
       canHideSelected: this.grid.selected.size > 0 && !this.searching,
       confirm: this.confirmView(),
       notice: this.notice,
-      viewer: this.viewerIndex === null ? null : this.viewerView(this.viewerIndex, caption),
+      viewer: this.viewerIndex === null ? null : this.viewerView(this.viewerIndex),
     };
   }
 
@@ -960,17 +939,17 @@ export class SearchModel {
     return null;
   }
 
-  private viewerView(index: number, caption: (h: SearchHit) => string): ViewerView {
+  private viewerView(index: number): ViewerView {
     const hit = this.shown[index]!;
     const large = this.large.get(hit.mediaKey);
     const failed = large === 'failed';
     const marked = this.marked.has(hit.mediaKey);
     return {
       mediaKey: hit.mediaKey,
-      imageUrl: (large && !failed ? large : null) ?? this.thumbs.get(hit.mediaKey)?.url ?? null,
+      imageUrl: (large && !failed ? large : null) ?? this.thumbs.url(hit.mediaKey),
       loading: large === null || large === undefined,
       statusText: failed ? 'The large preview could not be loaded; showing the thumbnail.' : large ? null : 'Loading the large preview…',
-      infoText: `${index + 1} of ${n(this.shown.length)} · ${caption(hit)}`,
+      infoText: `${index + 1} of ${n(this.shown.length)} · ${this.caption(hit)}`,
       selectionText: markedText(marked),
       toggleText: 'Toggle trash',
       tone: marked ? 'negative' : 'neutral',

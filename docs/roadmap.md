@@ -242,7 +242,7 @@ credentials are kept in the repository or typed by automation.
 
 ### Browsers
 
-- [~] Chrome on Windows and on a MacBook work (2026-10-17); Edge and Brave still to test
+- [~] Chrome on Windows and on a MacBook work (2026-10-17); Edge works (the user, 2026-12-10); Brave still to test
 
 ### Improvements
 

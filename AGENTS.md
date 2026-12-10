@@ -163,12 +163,11 @@ log photo keys, URLs, album titles, tokens or account details. Never commit secr
 
 ### Issue tracker
 
-GitHub Issues in gaborbiro/google-photos-cleaner, through the `gh` CLI. See `docs/agents/issue-tracker.md`.
+GitHub Issues in gaborbiro/google-photos-cleaner, read with `gh issue view <n> --comments`. Users report
+problems there (the issue form labels them `bug` and `needs-triage`); planned work is in `docs/roadmap.md`,
+not in issues. Create, label, comment on or close issues only when asked.
 
-### Triage labels
+### Specs and decisions
 
-The five default labels: needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix. See `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-Single-context: `CONTEXT.md` and `docs/adr/` at the root. See `docs/agents/domain.md`.
+A change's spec is the issue its commits name, else its roadmap item or the task's brief. The decisions made
+so far are under "How we got here" in `docs/roadmap.md`.

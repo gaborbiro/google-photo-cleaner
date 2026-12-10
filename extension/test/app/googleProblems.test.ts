@@ -61,7 +61,7 @@ describe('Google Photos problems', () => {
     expect(sent).toEqual([
       { event: { name: 'feature_failed', params: { feature: 'scan', reason: 'google_changed' } }, receipt: undefined },
       {
-        event: { name: 'google_problem', params: { feature: 'scan', stage: 'scan_album_list', problem_kind: 'changed', google_request: 'Z5xsfc', google_code: 0 } },
+        event: { name: 'google_problem', params: { feature: 'scan', stage: 'scan_album_list', problem_kind: 'changed', request: 'Z5xsfc', status_code: 0 } },
         receipt: `google:scan:scan_album_list:changed:Z5xsfc:0:${Math.floor(Date.now() / 86_400_000)}`,
       },
     ]);
@@ -71,20 +71,20 @@ describe('Google Photos problems', () => {
   });
 
   it.each([
-    [scanWhere('library'), { kind: 'RPC_ERROR', message: 'RPC lcxiM returned error code 3', rpcCode: 3, diagnostic: { rpcId: 'lcxiM' } }, { feature: 'scan', stage: 'scan_library', problem_kind: 'error_code', google_request: 'lcxiM', google_code: 3 }],
-    [scanWhere('session check'), { kind: 'PROTOCOL', message: 'x' }, { feature: 'scan', stage: 'account_check', problem_kind: 'changed', google_request: 'none', google_code: 0 }],
-    [scanWhere('Google’s screenshots'), { kind: 'PROTOCOL', message: 'x', diagnostic: { rpcId: 'yQelMe' } }, { feature: 'scan', stage: 'scan_screenshots', problem_kind: 'changed', google_request: 'yQelMe', google_code: 0 }],
-    [analysisWhere('preview'), { kind: 'BAD_REQUEST', message: 'x', httpStatus: 400 }, { feature: 'analysis', stage: 'analysis_preview', problem_kind: 'refused', google_request: 'none', google_code: 400 }],
-    [trashWhere('moveToTrash'), { kind: 'PROTOCOL', message: 'x', diagnostic: { rpcId: TRASH_REQUEST } }, { feature: 'trash', stage: 'trash_send', problem_kind: 'changed', google_request: 'trash_write', google_code: 0 }],
-    [trashWhere('restoreFromTrash'), { kind: 'PROTOCOL', message: 'x' }, { feature: 'trash', stage: 'trash_restore', problem_kind: 'changed', google_request: 'none', google_code: 0 }],
-    [trashWhere('list'), { kind: 'PROTOCOL', message: 'x', diagnostic: { rpcId: 'zy0IHe' } }, { feature: 'trash', stage: 'trash_list', problem_kind: 'changed', google_request: 'zy0IHe', google_code: 0 }],
+    [scanWhere('library'), { kind: 'RPC_ERROR', message: 'RPC lcxiM returned error code 3', rpcCode: 3, diagnostic: { rpcId: 'lcxiM' } }, { feature: 'scan', stage: 'scan_library', problem_kind: 'error_code', request: 'lcxiM', status_code: 3 }],
+    [scanWhere('session check'), { kind: 'PROTOCOL', message: 'x' }, { feature: 'scan', stage: 'account_check', problem_kind: 'changed', request: 'none', status_code: 0 }],
+    [scanWhere('Google’s screenshots'), { kind: 'PROTOCOL', message: 'x', diagnostic: { rpcId: 'yQelMe' } }, { feature: 'scan', stage: 'scan_screenshots', problem_kind: 'changed', request: 'yQelMe', status_code: 0 }],
+    [analysisWhere('preview'), { kind: 'BAD_REQUEST', message: 'x', httpStatus: 400 }, { feature: 'analysis', stage: 'analysis_preview', problem_kind: 'refused', request: 'none', status_code: 400 }],
+    [trashWhere('moveToTrash'), { kind: 'PROTOCOL', message: 'x', diagnostic: { rpcId: TRASH_REQUEST } }, { feature: 'trash', stage: 'trash_send', problem_kind: 'changed', request: 'trash_write', status_code: 0 }],
+    [trashWhere('restoreFromTrash'), { kind: 'PROTOCOL', message: 'x' }, { feature: 'trash', stage: 'trash_restore', problem_kind: 'changed', request: 'none', status_code: 0 }],
+    [trashWhere('list'), { kind: 'PROTOCOL', message: 'x', diagnostic: { rpcId: 'zy0IHe' } }, { feature: 'trash', stage: 'trash_list', problem_kind: 'changed', request: 'zy0IHe', status_code: 0 }],
     // Was counted as the trash's before 2026-12-10.
-    [ACCOUNT_CHECK, { kind: 'SESSION', message: 'x', maybeGoogleChange: true }, { feature: 'account', stage: 'account_check', problem_kind: 'unclear_sign_in', google_request: 'none', google_code: 0 }],
-    [previewWhere('Categories viewer'), { kind: 'PROTOCOL', message: 'x' }, { feature: 'categories', stage: 'review_preview', problem_kind: 'changed', google_request: 'none', google_code: 0 }],
-    [previewWhere('Search'), { kind: 'PROTOCOL', message: 'x' }, { feature: 'search', stage: 'review_preview', problem_kind: 'changed', google_request: 'none', google_code: 0 }],
-    [previewWhere('Duplicates viewer'), { kind: 'PROTOCOL', message: 'x' }, { feature: 'duplicates', stage: 'review_preview', problem_kind: 'changed', google_request: 'none', google_code: 0 }],
+    [ACCOUNT_CHECK, { kind: 'SESSION', message: 'x', maybeGoogleChange: true }, { feature: 'account', stage: 'account_check', problem_kind: 'unclear_sign_in', request: 'none', status_code: 0 }],
+    [previewWhere('Categories viewer'), { kind: 'PROTOCOL', message: 'x' }, { feature: 'categories', stage: 'review_preview', problem_kind: 'changed', request: 'none', status_code: 0 }],
+    [previewWhere('Search'), { kind: 'PROTOCOL', message: 'x' }, { feature: 'search', stage: 'review_preview', problem_kind: 'changed', request: 'none', status_code: 0 }],
+    [previewWhere('Duplicates viewer'), { kind: 'PROTOCOL', message: 'x' }, { feature: 'duplicates', stage: 'review_preview', problem_kind: 'changed', request: 'none', status_code: 0 }],
     // A request id from no fixed list, or a code out of range, is sent as none and 0.
-    [ACCOUNT_CHECK, { kind: 'PROTOCOL', message: 'x', httpStatus: 12345, diagnostic: { rpcId: 'someone@example.com' } }, { feature: 'account', stage: 'account_check', problem_kind: 'changed', google_request: 'none', google_code: 0 }],
+    [ACCOUNT_CHECK, { kind: 'PROTOCOL', message: 'x', httpStatus: 12345, diagnostic: { rpcId: 'someone@example.com' } }, { feature: 'account', stage: 'account_check', problem_kind: 'changed', request: 'none', status_code: 0 }],
   ] as [GoogleWhere, OpError, Record<string, unknown>][])('%o: %o', (where, error, params) => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const sent: unknown[] = [];
@@ -102,7 +102,7 @@ describe('Google Photos problems', () => {
     noteUnclearSignIn(scanWhere('library'), new SourceError('SESSION', 'signed out'));
     expect(sent).toEqual([]);
     noteUnclearSignIn(scanWhere('library'), new SourceError('SESSION', 'unsure', null, null, null, null, true));
-    expect(sent).toContainEqual({ name: 'google_problem', params: { feature: 'scan', stage: 'scan_library', problem_kind: 'unclear_sign_in', google_request: 'none', google_code: 0 } });
+    expect(sent).toContainEqual({ name: 'google_problem', params: { feature: 'scan', stage: 'scan_library', problem_kind: 'unclear_sign_in', request: 'none', status_code: 0 } });
     expect(waitingForPhotosText(new SourceError('SESSION', 'unsure', null, null, null, null, true))).toBe(
       'Google Photos looks signed out, or Google changed something. If it is signed out, sign in again at photos.google.com; if not, check for a Photo Cleaner update. The scan continues by itself once it can.',
     );

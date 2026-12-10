@@ -158,8 +158,8 @@ export function logGoogleProblem(where: GoogleWhere, error: SourceError | OpErro
     feature: where.feature,
     stage: where.stage,
     problem_kind: problemKind({ kind: error.kind, maybeGoogleChange: error.maybeGoogleChange }),
-    google_request: requestOf(where, error.diagnostic),
-    google_code: statusCodeOf(error),
+    request: requestOf(where, error.diagnostic),
+    status_code: statusCodeOf(error),
   };
   // Once a day for each different problem: an account check that fails is asked again every time the popup opens.
   const day = Math.floor(Date.now() / 86_400_000);

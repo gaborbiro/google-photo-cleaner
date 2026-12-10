@@ -35,7 +35,7 @@ export const GOOGLE_STAGES = [
  */
 export const GOOGLE_PROBLEM_KINDS = ['changed', 'refused', 'error_code', 'unclear_sign_in', 'other'] as const;
 /**
- * Which request: Google's own name for a reading one ([GOOGLE_READ_REQUEST_IDS]), 	rash_write for trashing or restoring
+ * Which request: Google's own name for a reading one ([GOOGLE_READ_REQUEST_IDS]), trash_write for trashing or restoring
  * (its name stays in page/trashOps.ts alone), or none (a preview, the page's session values).
  */
 const googleRequests = [...GOOGLE_READ_REQUEST_IDS, 'trash_write', 'none'] as const;
@@ -92,7 +92,7 @@ const schema = {
    * Google changed or refused something (shared/googleProblems.ts, logGoogleProblem), in fixed codes only: never the
    * message, the answer or anything about photos or the account. Once a day per install for each different problem.
    */
-  google_problem: { feature: features, stage: GOOGLE_STAGES, problem_kind: GOOGLE_PROBLEM_KINDS, google_request: googleRequests, google_code: statusCode },
+  google_problem: { feature: features, stage: GOOGLE_STAGES, problem_kind: GOOGLE_PROBLEM_KINDS, request: googleRequests, status_code: statusCode },
 } as const;
 
 type ParamValue<F> = F extends readonly string[] ? F[number] : F extends Code ? number : never;

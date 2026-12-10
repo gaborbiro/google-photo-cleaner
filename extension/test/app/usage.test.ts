@@ -309,23 +309,23 @@ describe('privacy vocabulary and view', () => {
   });
 
   it("a change or refusal of Google's is reported in fixed codes and one whole number, never words (2026-12-10)", () => {
-    const problem = { feature: 'scan', stage: 'scan_album_list', problem_kind: 'changed', google_request: 'Z5xsfc', google_code: 0 };
+    const problem = { feature: 'scan', stage: 'scan_album_list', problem_kind: 'changed', request: 'Z5xsfc', status_code: 0 };
     expect(checkedUsage({ name: 'google_problem', params: problem })).toEqual({ name: 'google_problem', params: problem });
-    expect(checkedUsage({ name: 'google_problem', params: { ...problem, feature: 'account', stage: 'account_check', problem_kind: 'unclear_sign_in', google_request: 'none' } })).not.toBeNull();
-    expect(checkedUsage({ name: 'google_problem', params: { ...problem, stage: 'trash_send', google_request: 'trash_write', google_code: 400 } })).not.toBeNull();
-    expect(checkedUsage({ name: 'google_problem', params: { ...problem, google_code: 999 } })).not.toBeNull();
+    expect(checkedUsage({ name: 'google_problem', params: { ...problem, feature: 'account', stage: 'account_check', problem_kind: 'unclear_sign_in', request: 'none' } })).not.toBeNull();
+    expect(checkedUsage({ name: 'google_problem', params: { ...problem, stage: 'trash_send', request: 'trash_write', status_code: 400 } })).not.toBeNull();
+    expect(checkedUsage({ name: 'google_problem', params: { ...problem, status_code: 999 } })).not.toBeNull();
     // Anything else is refused: words where a code goes, a request id from no list, a number out of range or not whole, a missing or extra field.
     for (const params of [
       { ...problem, stage: 'scan: album list' },
       { ...problem, problem_kind: 'PROTOCOL' },
-      { ...problem, google_request: 'abcdef' },
-      { ...problem, google_code: '400' },
-      { ...problem, google_code: 1000 },
-      { ...problem, google_code: -1 },
-      { ...problem, google_code: 3.5 },
-      { ...problem, google_code: NaN },
+      { ...problem, request: 'abcdef' },
+      { ...problem, status_code: '400' },
+      { ...problem, status_code: 1000 },
+      { ...problem, status_code: -1 },
+      { ...problem, status_code: 3.5 },
+      { ...problem, status_code: NaN },
       { ...problem, message: 'Album row 3 has no key' },
-      { feature: 'scan', stage: 'scan_album_list', problem_kind: 'changed', google_request: 'Z5xsfc' },
+      { feature: 'scan', stage: 'scan_album_list', problem_kind: 'changed', request: 'Z5xsfc' },
     ]) expect(checkedUsage({ name: 'google_problem', params })).toBeNull();
     // A number is only accepted where the schema says so.
     expect(checkedUsage({ name: 'surface_view', params: { surface: 7 } })).toBeNull();

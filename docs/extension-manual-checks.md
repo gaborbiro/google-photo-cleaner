@@ -307,6 +307,25 @@ for 30 days.
 3. The Scan says "Not scanned yet", the protection choices are back to all ticked, and the AI
    model downloads again on the next analysis.
 
+### 6a. Erase the AI data, keep my choices
+
+Before: a library scanned and analysed, a few photos kept (Keep in Duplicates and in Clutter), a protection
+choice changed from the default, one photo trashed through Photo Cleaner, and (for step 4) a scan or analysis
+running.
+1. Review tab → Settings: the Erase card says the data is kept only in this browser, that uninstalling deletes
+   it and turning Photo Cleaner off keeps it, and offers **Erase the AI data, keep my choices** beside the full erase.
+   Click it: the explanation (what goes, what stays, Google Photos not touched, about an hour to get results back)
+   appears with **Confirm to erase** and **Cancel**. Cancel: nothing happens.
+2. With the review tab and a panel open, confirm: "Erasing…", then every open page starts over; the review tab
+   says the AI data has been erased and what was kept. Nothing changes in Google Photos. The review tab's last
+   tab and photo size are remembered (unlike after the full erase).
+3. The Scan says "Not scanned yet"; Duplicates and Clutter show nothing; the protection choice is as you left it;
+   the AI model does not download again. Chrome's DevTools → Application → IndexedDB → photo-cleaner: `items`,
+   `fingerprints`, `faces` and `albums` are empty; `decisions`, `choices`, `trashJobs` and `preferences` are not.
+4. Erase while a scan or an analysis runs: it stops (the background page closes), and nothing resumes it.
+5. Scan and analyse again: the photos you kept are not offered (Kept by you), and the photo trashed before can
+   still be restored from the Clutter or Duplicates history.
+
 ## 7. Updates and interruptions
 
 1. Reload the extension (↻) in the middle of a scan, then reload the Photos tab: the scan can be

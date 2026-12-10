@@ -6,7 +6,7 @@ import { emitUsage } from '../shared/usageClient';
 import { jobId, type AnalysisJob, type Job, type JobKind, type ScanJob } from '../shared/job';
 import { accountAnswer, markScanning, panelOptions, photosTabOf, type AccountAnswer, type AppRequest } from '../shared/messages';
 import { openDatabase, storageProblemText } from '../shared/db';
-import { IndexedDbJobStore, onErased, onJobsChanged } from '../shared/store';
+import { IndexedDbJobStore, onErased, onJobsChanged, type Erased } from '../shared/store';
 import { IndexedDbInventoryStore } from '../scan/inventoryStore';
 import { latestReport, reportKey, type ReportView } from '../scan/report';
 import { IndexedDbPreferences, type ProtectionChoices } from '../shared/preferences';
@@ -142,13 +142,14 @@ const reloadPage = () => location.reload();
 
 /**
  * When the saved data is erased, this page starts again from nothing ([then], e.g. a page that
- * says so; otherwise a plain reload), so it never shows what is gone.
+ * says so; otherwise a plain reload), so it never shows what is gone. What the page remembers for
+ * convenience goes only with everything; erasing the AI data keeps it, as it keeps the settings.
  */
-export function useStartOverWhenErased(then: () => void = reloadPage): void {
+export function useStartOverWhenErased(then: (erased: Erased) => void = reloadPage): void {
   useEffect(() => {
-    return onErased(() => {
-      forgetPageSettings();
-      then();
+    return onErased((erased) => {
+      if (erased === 'all') forgetPageSettings();
+      then(erased);
     });
   }, [then]);
 }

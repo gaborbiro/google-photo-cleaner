@@ -7,7 +7,8 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
-import { addressAccount, erasedAddress, reviewAccount, reviewPageView } from '../shared/jobView';
+import { addressAccount, erasedNotice, erasedSearch, reviewAccount, reviewPageView } from '../shared/jobView';
+import type { Erased } from '../shared/store';
 import { isShowEmbeddingStats, WORK_TABS, type ReviewTab } from '../shared/messages';
 import { browserTabMemory, ReviewTabs } from '../shared/reviewTabs';
 import { LOCAL_BUILD } from '../shared/version';
@@ -34,11 +35,11 @@ import { EmbeddingStatsDialog } from './EmbeddingStatsDialog';
 type Tab = ReviewTab;
 
 /** After an erase: the page starts again from nothing and says what happened. */
-function afterErase(): void {
-  location.replace(`${location.pathname}?erased=1`);
+function afterErase(erased: Erased): void {
+  location.replace(`${location.pathname}${erasedSearch(erased)}`);
 }
 
-const ERASED = erasedAddress(location.search);
+const ERASED = erasedNotice(location.search);
 
 /** The Settings tab's gear (Tabler's "settings" icon, MIT). */
 function GearIcon() {
@@ -192,8 +193,8 @@ function Review() {
         )}
         {ERASED && (
           <section className="card tone-good">
-            <strong>Photo Cleaner's data has been erased from this computer.</strong>
-            <span>Your photos in Google Photos were not touched. Scan your library again to start over.</span>
+            <strong>{ERASED.title}</strong>
+            <span>{ERASED.text}</span>
           </section>
         )}
       </header>

@@ -6,6 +6,7 @@ import { IndexedDbReviewStore } from '../../src/app/duplicates/reviewStore';
 import type { AppRequest } from '../../src/app/shared/messages';
 import { IndexedDbProblemLog } from '../../src/app/shared/problemLog';
 import { IndexedDbJobStore } from '../../src/app/shared/store';
+import { CHANGES_CHANNEL } from '../../src/app/shared/constants';
 
 function event<Args extends unknown[]>() {
   const listeners = new Set<(...args: Args) => void>();
@@ -524,6 +525,47 @@ describe('the background page failing', () => {
   });
 });
 
+describe('erasing the AI data, keeping the choices', () => {
+  it('stops the scan under way first, keeps the background page closed while erasing, then tells every open page', async () => {
+    const jobs = new IndexedDbJobStore(indexedDB);
+    await jobs.update(jobId('library-scan', 'account-a'), () => startScanJob('account-a', Date.now()));
+    const heard: string[] = [];
+    const channel = new BroadcastChannel(CHANGES_CHANNEL);
+    channel.onmessage = (message: MessageEvent<{ kind: string }>) => { heard.push(message.data.kind); };
+    // A page asks for the background page while it is being closed for the erase: it stays closed.
+    let createdWhileErasing: number | null = null;
+    offscreen.closeDocument.mockImplementation(async () => {
+      offscreen.open = false;
+      expect(await send({ kind: 'app-wake-engine' })).toBe(true);
+      createdWhileErasing = offscreen.createDocument.mock.calls.length;
+    });
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+
+    expect(await send({ kind: 'app-erase-ai' })).toEqual({ ok: true });
+
+    expect(offscreen.closeDocument).toHaveBeenCalledOnce();
+    expect(createdWhileErasing).toBe(0);
+    // The scan's job went with its data: no page shows a scan whose photos are gone, and nothing is left to resume.
+    expect(await jobs.all()).toEqual([]);
+    await vi.waitFor(() => expect(heard).toContain('ai-erased'));
+    expect(heard).not.toContain('erased');
+    // No trash work: the background page stays closed.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(offscreen.createDocument).not.toHaveBeenCalled();
+    channel.close();
+  });
+
+  it('a failed erase is answered as a failure, and the background page can be started again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+    offscreen.closeDocument.mockRejectedValueOnce(new Error('Chrome could not close it'));
+    expect(await send({ kind: 'app-erase-ai' })).toMatchObject({ error: expect.any(String) });
+    offscreen.open = false;
+    expect(await send({ kind: 'app-wake-engine' })).toBe(true);
+    expect(offscreen.createDocument).toHaveBeenCalledOnce();
+  });
+});
+
 describe('background trash work', () => {
   it('keeps the engine open while the queue has work, then lets it close', async () => {
     const review = new IndexedDbReviewStore(indexedDB);
@@ -545,6 +587,18 @@ describe('background trash work', () => {
 
     startup();
 
+    await vi.waitFor(() => expect(offscreen.createDocument).toHaveBeenCalledOnce());
+    expect(offscreen.open).toBe(true);
+  });
+
+  it('erasing the AI data keeps the trash work, and the engine carries it on afterwards', async () => {
+    const review = new IndexedDbReviewStore(indexedDB);
+    await review.recordDecision('account-a', 'group-a', 'APPROVED', [{ mediaKey: 'lib-1', dedupKey: 'dedup-1' }], ['lib-1'], Date.now());
+
+    expect(await send({ kind: 'app-erase-ai' })).toEqual({ ok: true });
+
+    expect(await review.jobs('account-a', ['QUEUED'])).toHaveLength(1);
+    expect(offscreen.closeDocument).toHaveBeenCalledOnce();
     await vi.waitFor(() => expect(offscreen.createDocument).toHaveBeenCalledOnce());
     expect(offscreen.open).toBe(true);
   });

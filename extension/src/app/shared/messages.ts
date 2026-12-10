@@ -43,7 +43,9 @@ export type AppRequest =
   /** A Google Photos page has loaded (from its content script): jobs waiting for it may carry on. */
   | { kind: 'app-photos-ready' }
   /** Erase everything Photo Cleaner saved on this computer; answers `{ ok: true }` or `{ error }`. */
-  | { kind: 'app-erase-all' };
+  | { kind: 'app-erase-all' }
+  /** Erase what the AI worked out from the photos and the library scan, keeping the user's choices (shared/erase.ts); answers as app-erase-all. */
+  | { kind: 'app-erase-ai' };
 
 export type ReviewTab = 'scan' | 'duplicates' | 'categories' | 'search' | 'settings';
 /** From the service worker's native image menu to the open review page. */
@@ -154,6 +156,7 @@ export function isAppRequest(value: unknown): value is AppRequest {
     case 'app-open-photos':
     case 'app-photos-ready':
     case 'app-erase-all':
+    case 'app-erase-ai':
       return true;
     case 'app-engine-error':
       return typeof m.started === 'boolean' && typeof m.message === 'string' && (m.stack === null || typeof m.stack === 'string');

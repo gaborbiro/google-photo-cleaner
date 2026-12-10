@@ -96,7 +96,7 @@ function pretendExtension() {
           return { ok: true };
         }
         if (request.kind === 'app-account') return typeof account === 'function' ? account() : account;
-        if (request.kind === 'app-erase-all') return typeof eraseAnswer === 'function' ? eraseAnswer() : eraseAnswer;
+        if (request.kind === 'app-erase-all' || request.kind === 'app-erase-ai') return typeof eraseAnswer === 'function' ? eraseAnswer() : eraseAnswer;
         if (request.kind === 'app-open-photos') return { tabId: PHOTOS_TAB };
         if (request.kind === 'app-run-op' && request.op === 'fetchPreview') {
           // Previews come through a Google Photos tab signed in to the account, as the background page fetches them.
@@ -438,6 +438,12 @@ describe('the pages draw', () => {
     await shows(root, 'Erase Photo Cleaner', 'Something not working?');
     expect(root.textContent).not.toContain('Never trash photos that are'); // no account, so no choices
     expect(root.textContent).not.toContain('Checking for new photos');
+  });
+
+  it('after the AI data was erased the review tab says what was kept and what to do next', async () => {
+    const root = await open('review', '?erased=ai');
+    await shows(root, 'The AI data has been erased from this computer.', "Your choices and Photo Cleaner's trash history were kept", 'Scan your library again');
+    expect(root.textContent).not.toContain("Photo Cleaner's data has been erased");
   });
 });
 
@@ -1518,6 +1524,31 @@ describe('clicks and keys reach what they should', () => {
     answer({ ok: true });
     await shows(root, "Photo Cleaner's data has been erased. This page starts over in a moment.");
     expect(root.textContent).not.toContain('Erasing…');
+  });
+
+  it('erasing the AI data (in Settings, beside the full erase, under the uninstall note) takes two clicks; Cancel goes back', async () => {
+    const root = await open('review', '?account=account-a');
+    await click(root, 'Settings');
+    await shows(root, 'kept only in this browser', 'Uninstalling Photo Cleaner deletes it', 'Erase the AI data, keep my choices', "Erase Photo Cleaner's data");
+    await click(root, 'Erase the AI data, keep my choices');
+    await shows(root, 'fingerprints', 'Keeps your choices', 'Your photos in Google Photos are not touched.', 'about an hour', 'Confirm to erase');
+    expect(root.querySelector('.erase-card .confirm-text strong')?.textContent).toBe('Your photos in Google Photos are not touched.');
+    // Only the chosen erase is offered while it is confirmed.
+    expect(root.textContent).not.toContain("Erase Photo Cleaner's data");
+    expect(requests('app-erase-ai')).toEqual([]);
+    await click(root, 'Cancel');
+    await vi.waitFor(() => expect(root.textContent).not.toContain('Confirm to erase'));
+    await shows(root, 'Erase the AI data, keep my choices', "Erase Photo Cleaner's data");
+
+    let answer: (value: unknown) => void = () => {};
+    eraseAnswer = () => new Promise((resolve) => { answer = resolve; });
+    await click(root, 'Erase the AI data, keep my choices');
+    await click(root, 'Confirm to erase');
+    await shows(root, 'Erasing…');
+    expect(requests('app-erase-ai')).toEqual([{ kind: 'app-erase-ai' }]);
+    expect(requests('app-erase-all')).toEqual([]);
+    answer({ ok: true });
+    await shows(root, 'The AI data has been erased. This page starts over in a moment.');
   });
 });
 

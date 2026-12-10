@@ -679,6 +679,64 @@ describe('clicks and keys reach what they should', () => {
     await vi.waitFor(() => expect(dupTiles(root)).toHaveLength(0), { timeout: 3_000 });
   });
 
+  it('Search: the bar steps aside as the wheel scrolls down, and comes back on any scroll up and on a key, D included', async () => {
+    const root = await searchShown();
+    searchTiles(root)[0]!.querySelector<HTMLElement>('.search-tile-image')!.click();
+    await vi.waitFor(() => expect(selectedCount(root)).toBe(1));
+    press(' ');
+    await vi.waitFor(() => expect(markedCount(root)).toBe(1));
+    // A frame that scrolls (jsdom lays nothing out: the bar counts as stuck at the frame's top), and screen frames run by hand.
+    const frame = root.querySelector<HTMLElement>('.search.scroll-frame:not([hidden])')!;
+    let top = 0;
+    Object.defineProperty(frame, 'scrollTop', { configurable: true, get: () => top, set: (v: number) => { top = v; } });
+    Object.defineProperty(frame, 'scrollHeight', { configurable: true, value: 10_000 });
+    Object.defineProperty(frame, 'clientHeight', { configurable: true, value: 800 });
+    const scrollTo = (to: number) => { top = to; frame.dispatchEvent(new Event('scroll')); };
+    frame.scrollBy = ((options: ScrollToOptions) => scrollTo(top + (options.top ?? 0))) as typeof frame.scrollBy;
+    const ticks: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (tick: FrameRequestCallback) => ticks.push(tick));
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+    const glide = (frames = 1_000) => { for (let i = 0; i < frames && ticks.length > 0; i++) ticks.shift()!(0); };
+    const wheel = (deltaY: number) => searchTiles(root)[1]!.dispatchEvent(new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true }));
+    const away = () => frame.hasAttribute('data-bar-away');
+
+    wheel(400);
+    glide();
+    expect(top).toBe(400);
+    expect(away()).toBe(true);
+    // Up by the wheel: at once, not only back at the top.
+    wheel(-40);
+    glide(1);
+    expect(top).toBeGreaterThan(0);
+    expect(away()).toBe(false);
+    glide();
+    // Up by anything else (the scrollbar; Chrome's own scrolling when the wheel's photo has left the page).
+    wheel(400);
+    glide();
+    expect(away()).toBe(true);
+    scrollTo(top - 10);
+    expect(away()).toBe(false);
+    // Down by anything but the wheel leaves it.
+    scrollTo(top + 300);
+    expect(away()).toBe(false);
+
+    // D while the wheel's turn still glides down: the bar comes back with its question and stays.
+    wheel(4_000);
+    glide(1);
+    expect(away()).toBe(true);
+    press('d');
+    expect(away()).toBe(false);
+    glide();
+    expect(away()).toBe(false);
+    await vi.waitFor(() => expect(root.querySelector('.search:not([hidden]) .pinned-bar .confirm')).not.toBeNull());
+    // The next turn of the wheel down steps it aside again.
+    press('Escape');
+    await vi.waitFor(() => expect(root.querySelector('.search:not([hidden]) .pinned-bar .confirm')).toBeNull());
+    wheel(400);
+    glide();
+    expect(away()).toBe(true);
+  });
+
   it('Search: M keeps the selected photos selected as they become examples', async () => {
     const root = await duplicatesShown();
     await click(root, 'Search more like these');

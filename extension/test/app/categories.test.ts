@@ -21,7 +21,7 @@ import { matchLibrary } from '../../src/app/search/clutterTrips';
 import { CHANGES_CHANNEL } from '../../src/app/shared/constants';
 import { CATEGORY_IDS } from '../../src/app/shared/usage';
 import { columnsFor, OVERSCAN_ROWS, rowsFor, scrollToShow, visibleRows } from '../../src/app/ui/gridRows';
-import { barAway, GLIDE, glideStep, splitScroll, wheelPx } from '../../src/app/ui/scrollFrames';
+import { barAway, barBackAfterScroll, GLIDE, glideStep, splitScroll, wheelPx } from '../../src/app/ui/scrollFrames';
 import { mk } from './fakes';
 
 const v = (...xs: number[]) => Float32Array.from(xs);
@@ -399,12 +399,24 @@ describe('scrolling: a frame for every tab, one scroll with the header (scrollFr
   });
 
   it('the pinned bar steps aside while the wheel moves the frame down, and comes back when it moves up', () => {
-    expect(barAway(40, true, false)).toBe(true);
-    expect(barAway(0, true, true)).toBe(true); // the frame at its end: stays away
-    expect(barAway(0, true, false)).toBe(false);
-    expect(barAway(-10, true, true)).toBe(false);
+    expect(barAway(40, true, false, false)).toBe(true);
+    expect(barAway(0, true, true, false)).toBe(true); // the frame at its end: stays away
+    expect(barAway(0, true, false, false)).toBe(false);
+    expect(barAway(-10, true, true, false)).toBe(false);
     // Not while it sits in the page, not yet stuck at the frame's top (scrolling down hides the header first).
-    expect(barAway(40, false, false)).toBe(false);
-    expect(barAway(0, false, true)).toBe(false);
+    expect(barAway(40, false, false, false)).toBe(false);
+    expect(barAway(0, false, true, false)).toBe(false);
+  });
+
+  it('a key keeps the bar while the last turn of the wheel glides on down', () => {
+    expect(barAway(40, true, false, true)).toBe(false);
+    expect(barAway(0, true, true, true)).toBe(false);
+  });
+
+  it('any scroll up brings the bar back, however the frame was scrolled; a scroll down alone never hides it', () => {
+    expect(barBackAfterScroll(-1, true)).toBe(true);
+    expect(barBackAfterScroll(40, false)).toBe(true); // back where it sits in the page
+    expect(barBackAfterScroll(40, true)).toBe(false);
+    expect(barBackAfterScroll(0, true)).toBe(false);
   });
 });

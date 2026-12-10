@@ -103,6 +103,20 @@ export function useFocusFeedback(tile: RefObject<HTMLElement | null>, image: Ref
 }
 
 /**
+ * The bounce alone, for a tile of a grid that draws only the rows near the screen (ui/VirtualGrid.tsx), which itself
+ * brings the photo the keys act on into view: [current] lifts on each focus action, but not when its row is drawn
+ * again as it scrolls near.
+ */
+export function useLift(image: RefObject<HTMLElement | null>, current: boolean, focusPulse: number): void {
+  const seen = useRef(focusPulse);
+  useEffect(() => {
+    if (seen.current === focusPulse) return;
+    seen.current = focusPulse;
+    if (current && !reducedMotion()) image.current?.animate(LIFT, LIFT_TIMING);
+  }, [image, current, focusPulse]);
+}
+
+/**
  * Keeps the CSS variable [name] at [element]'s height, for what is pinned below it (the tabs wrap
  * at narrow widths and zoom). A hidden element measures 0 and leaves the variable as it was.
  */

@@ -401,12 +401,12 @@ describe('the pages draw', () => {
     expect(root.querySelector('.duplicates:not([hidden]) .left-out > .protection-line')?.textContent).toBe(`${allProtected} Change`);
 
     await click(root, 'Search more like these');
-    await vi.waitFor(() => expect(root.querySelectorAll('.search-grid > *').length).toBeGreaterThan(0), { timeout: 3_000 });
+    await vi.waitFor(() => expect(root.querySelectorAll('.search-results .search-tile').length).toBeGreaterThan(0), { timeout: 3_000 });
     await shows(root, 'More like:');
     expect(root.querySelector('.search:not([hidden]) .left-out > .protection-line')?.textContent).toBe(`${allProtected} Change`);
     // How clicks select is said on each photo, not at the top, as on a Clutter page.
     expect(root.textContent).not.toContain('Click to select');
-    expect(root.querySelector<HTMLElement>('.search-grid .search-tile-image')!.title).toBe('Click to select, Ctrl/Cmd-click to add or remove a photo, Shift-click to select a range');
+    expect(root.querySelector<HTMLElement>('.search-results .search-tile-image')!.title).toBe('Click to select, Ctrl/Cmd-click to add or remove a photo, Shift-click to select a range');
 
     await click(root, 'Settings');
     await vi.waitFor(() => expect(root.querySelector('.settings-tab')?.hasAttribute('hidden')).toBe(false));
@@ -460,7 +460,7 @@ describe('the pages draw', () => {
 const dupTiles = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('.duplicates:not([hidden]) .tiles > figure')];
 const labels = (root: HTMLElement) => dupTiles(root).map((t) => t.querySelector('figcaption strong')!.textContent);
 const focusedTile = (tiles: HTMLElement[]) => tiles.findIndex((t) => t.classList.contains('focused'));
-const searchTiles = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('.search:not([hidden]) .search-grid > figure')];
+const searchTiles = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('.search:not([hidden]) .search-results .search-tile')];
 const selectedCount = (root: HTMLElement) => searchTiles(root).filter((t) => t.classList.contains('selected')).length;
 /** Search's results marked for the trash with Space: framed in red. */
 const markedCount = (root: HTMLElement) => searchTiles(root).filter((t) => t.classList.contains('trash')).length;
@@ -670,17 +670,25 @@ describe('clicks and keys reach what they should', () => {
     press('d');
     await shows(root, 'Move 3 photos to the trash?');
     // The page then scrolls to the photo after the trashed ones, now first, not to whichever took the outlined one's place.
-    const next = searchTiles(root)[3]!;
-    const scrolledTo: Element[] = [];
-    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
-      scrolledTo.push(this);
-    });
+    const nextLink = searchTiles(root)[3]!.querySelector('a')!.href;
+    // The grid draws only the rows near the screen and scrolls its frame itself. jsdom lays nothing out: here the
+    // frame is scrolled 5,000 px down, so the grid's top is that far above the frame's.
+    const frame = searchTiles(root)[3]!.closest<HTMLElement>('.scroll-frame')!;
+    const grid = frame.querySelector<HTMLElement>('.search-results .virtual-grid')!;
+    Object.defineProperty(frame, 'scrollTop', { configurable: true, get: () => 5_000, set: () => {} });
+    grid.getBoundingClientRect = () => ({ top: -5_000 } as DOMRect);
+    const scrolledTo: number[] = [];
+    frame.scrollTo = ((options: ScrollToOptions) => void scrolledTo.push(options.top!)) as typeof frame.scrollTo;
     press('Enter');
     await vi.waitFor(async () => expect(await decisions()).toMatchObject([{ kind: 'APPROVED', groupId: expect.stringMatching(/^sweep:/) }]));
     expect((await decisions())[0]!.items).toHaveLength(3);
     await shows(root, 'already in the trash queue hidden');
-    expect(searchTiles(root)[0]).toBe(next);
-    expect(scrolledTo.at(-1)).toBe(next);
+    await vi.waitFor(() => expect(scrolledTo.at(-1)).toBe(0)); // up to the first row, where that photo is now
+    // Scrolled there: the first row is drawn, and its first photo is the one after the trashed ones.
+    delete (frame as { scrollTop?: number }).scrollTop;
+    delete (grid as { getBoundingClientRect?: unknown }).getBoundingClientRect;
+    frame.dispatchEvent(new Event('scroll'));
+    await vi.waitFor(() => expect(searchTiles(root)[0]?.querySelector('a')!.href).toBe(nextLink));
 
     // Back on Duplicates, the burst's photos are in the trash queue: its group is gone.
     await click(root, 'Duplicates');
@@ -704,7 +712,8 @@ describe('clicks and keys reach what they should', () => {
     const ticks: FrameRequestCallback[] = [];
     vi.stubGlobal('requestAnimationFrame', (tick: FrameRequestCallback) => ticks.push(tick));
     vi.stubGlobal('cancelAnimationFrame', () => {});
-    const glide = (frames = 1_000) => { for (let i = 0; i < frames && ticks.length > 0; i++) ticks.shift()!(0); };
+    // A frame runs every callback asked for before it, as the browser's does (the grid asks for one on each scroll too).
+    const glide = (frames = 1_000) => { for (let i = 0; i < frames && ticks.length > 0; i++) for (const tick of ticks.splice(0)) tick(0); };
     const wheel = (deltaY: number) => searchTiles(root)[1]!.dispatchEvent(new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true }));
     const away = () => frame.hasAttribute('data-bar-away');
 

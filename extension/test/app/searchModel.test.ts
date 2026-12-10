@@ -69,14 +69,16 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 async function searched(text = 'boxes', fakes = new Fakes()) {
   const model = new SearchModel(fakes);
-  model.gridMeasured(3);
+  model.columnsMeasured(3);
   model.setQueryText(text);
   model.searchText();
   await settle();
   return { model, fakes, view: () => model.getView() };
 }
 
-const keys = (model: SearchModel) => model.getView().tiles.map((t) => t.mediaKey);
+/** Every result's tile, as the grid would draw it scrolled through end to end. */
+const tilesOf = (model: SearchModel) => Array.from({ length: model.getView().count }, (_, i) => model.tileAt(i));
+const keys = (model: SearchModel) => tilesOf(model).map((t) => t.mediaKey);
 
 describe('Search & sweep', () => {
   it('hiding multiple selected results asks first, cancels, then hides without a trash decision', async () => {
@@ -104,8 +106,8 @@ describe('Search & sweep', () => {
     model.tileClicked(2, false);
     model.hideResult(mk('box1'));
     expect(view().confirm).toBeNull();
-    expect(view().tiles.filter((t) => t.selected).map((t) => t.mediaKey)).toEqual(['tub']);
-    expect(view().tiles.find((t) => t.current)?.mediaKey).toBe('tub');
+    expect(tilesOf(model).filter((t) => t.selected).map((t) => t.mediaKey)).toEqual(['tub']);
+    expect(tilesOf(model).find((t) => t.current)?.mediaKey).toBe('tub');
     model.setSort('oldest');
     model.addExamples('more');
     await settle();
@@ -157,7 +159,7 @@ describe('Search & sweep', () => {
     const { model, view } = await searched();
     expect(keys(model)).toEqual(['box1', 'box2', 'tub', 'cat']);
     expect(view()).toMatchObject({ resultText: '4 best matches', trashButtonText: 'Trash marked (0)', hiddenText: '1 protected or unknown photo hidden', searching: false, progressText: null, showMoreVisible: false });
-    expect(view().tiles[0]).toMatchObject({ selected: false, current: true, caption: '3 Oct 2026 · match #1', link: 'https://photos.google.com/photo/box1' });
+    expect(tilesOf(model)[0]).toMatchObject({ selected: false, current: true, caption: '3 Oct 2026 · match #1', link: 'https://photos.google.com/photo/box1' });
   });
 
   it('says the first search gets the AI model ready', async () => {
@@ -189,8 +191,8 @@ describe('Search & sweep', () => {
     await settle();
     expect(view().more.map((e) => e.mediaKey)).toEqual(['cat']);
     // Photos to find more of are usually ones to trash too: they stay selected.
-    expect(view().tiles.filter((t) => t.selected).map((t) => t.mediaKey)).toEqual(['cat']);
-    expect(view().tiles.filter((t) => t.selected)).toHaveLength(1);
+    expect(tilesOf(model).filter((t) => t.selected).map((t) => t.mediaKey)).toEqual(['cat']);
+    expect(tilesOf(model).filter((t) => t.selected)).toHaveLength(1);
     model.tileClicked(keys(model).indexOf(mk('cat')), false, true); // Ctrl-click removes cat from the selection
     const tub = keys(model).indexOf(mk('tub'));
     model.tileClicked(tub, false);
@@ -198,7 +200,7 @@ describe('Search & sweep', () => {
     await settle();
     expect(view().less.map((e) => e.mediaKey)).toEqual(['tub']);
     expect(keys(model)).not.toContain('tub');
-    expect(view().tiles.filter((t) => t.selected)).toEqual([]); // they were only examples
+    expect(tilesOf(model).filter((t) => t.selected)).toEqual([]); // they were only examples
     expect(view().hiddenText).toContain('more like the unwanted examples hidden');
     model.removeExample(mk('tub'));
     await settle();
@@ -216,7 +218,7 @@ describe('Search & sweep', () => {
     await settle();
     expect(view().more.map((e) => e.mediaKey)).toEqual(['box2', 'tub']);
     expect(keys(model)).not.toContain('tub');
-    expect(view().tiles.filter((t) => t.selected).map((t) => t.mediaKey)).toEqual(['box2']);
+    expect(tilesOf(model).filter((t) => t.selected).map((t) => t.mediaKey)).toEqual(['box2']);
     expect(view().notice).toMatchObject({ text: '1 selected photo is no longer among the best matches, so it is not selected now.', tone: 'caution' });
     // What the trash question counts and the sweep moves is what is shown as selected.
     model.markSelected();
@@ -232,35 +234,34 @@ describe('Search & sweep', () => {
     model.tileClicked(0, false);
     model.searchText();
     await settle();
-    expect(view().tiles.filter((t) => t.selected)).toEqual([]);
+    expect(tilesOf(model).filter((t) => t.selected)).toEqual([]);
   });
 
-  it('- and + make the results smaller and larger: the rows follow, sharper thumbnails come into view, the size is remembered', async () => {
+  it('- and + make the results smaller and larger: the rows follow, sharper thumbnails come for what is drawn, the size is remembered', async () => {
     const { model, view, fakes } = await searched();
     expect(view()).toMatchObject({ tilePx: 160, canShrink: true, canGrow: true });
-    model.tileVisible(mk('box1'));
+    model.rangeShown(0, 0);
     await settle();
-    expect(view().tiles[0]).toMatchObject({ imageUrl: 'data:thumb-box1', imageWanted: false });
+    expect(tilesOf(model)[0]).toMatchObject({ imageUrl: 'data:thumb-box1' });
     expect(fakes.previews).toEqual(['thumb-box1@200']);
-    model.gridWidthMeasured(3 * 220 + 2 * 16); // three of the next size; all four results of this one
+    model.columnsMeasured(4); // all four results in one row at this size
     model.focusMove(0, 1); // one row: nowhere to go
-    expect(view().tiles.findIndex((t) => t.current)).toBe(0);
+    expect(tilesOf(model).findIndex((t) => t.current)).toBe(0);
 
     const pulse = view().focusPulse;
     model.resize(1);
     expect(view()).toMatchObject({ tilePx: 220, focusPulse: pulse + 1 });
+    model.columnsMeasured(3); // the grid measures three of the next size a row
     model.focusMove(0, 1);
-    expect(view().tiles.findIndex((t) => t.current)).toBe(3); // three a row now
-    // The thumbnail there stays until the sharper one, fetched once the tile is in view, comes.
-    expect(view().tiles[0]).toMatchObject({ imageUrl: 'data:thumb-box1', imageWanted: true });
-    model.tileVisible(mk('box1'));
-    await settle();
+    expect(tilesOf(model).findIndex((t) => t.current)).toBe(3); // three a row now
+    // The drawn photo's sharper thumbnail is asked for at once; the smaller one stays until it comes.
     expect(fakes.previews).toEqual(['thumb-box1@200', 'thumb-box1@300']);
-    expect(view().tiles[0]!.imageWanted).toBe(false);
+    expect(tilesOf(model)[0]).toMatchObject({ imageUrl: 'data:thumb-box1' });
+    await settle();
     expect(fakes.sizeMemory.load()).toBe(2);
 
     model.resize(-1);
-    expect(view().tiles[0]!.imageWanted).toBe(false); // sharp enough already
+    expect(fakes.previews).toHaveLength(2); // sharp enough already
     model.resize(-1);
     model.resize(-1);
     expect(view()).toMatchObject({ tilePx: 120, canShrink: false, notice: { text: 'The photos are at their smallest.', tone: 'caution' } });
@@ -274,7 +275,7 @@ describe('Search & sweep', () => {
     model.addExamples('more');
     await settle();
     model.startOver();
-    expect(view()).toMatchObject({ query: '', more: [], less: [], tiles: [], resultText: null, hiddenText: null, canStartOver: false });
+    expect(view()).toMatchObject({ query: '', more: [], less: [], count: 0, focusIndex: null, resultText: null, hiddenText: null, canStartOver: false });
   });
 
   it('M or L with nothing selected says what to do', async () => {
@@ -291,13 +292,13 @@ describe('Search & sweep', () => {
     model.tileClicked(2, true); // shift: box1 to tub
     // Selected only: nothing is marked for the trash until Space (the user, 2026-12-07).
     expect(view()).toMatchObject({ resultText: '4 best matches', trashButtonText: 'Trash marked (0)' });
-    expect(view().tiles.filter((t) => t.trash)).toEqual([]);
+    expect(tilesOf(model).filter((t) => t.trash)).toEqual([]);
     model.markSelected();
     expect(view()).toMatchObject({ trashButtonText: 'Trash marked (3)', markState: 'all' });
     model.tileClicked(3, true, true); // cat, added to the selection: half ticked
     expect(view().markState).toBe('some');
     model.tileClicked(3, false, true); // and taken out again
-    expect(view().tiles.filter((t) => t.trash).map((t) => [t.mediaKey, t.note])).toEqual([['box1', 'Trash'], ['box2', 'Trash'], ['tub', 'Trash']]);
+    expect(tilesOf(model).filter((t) => t.trash).map((t) => [t.mediaKey, t.note])).toEqual([['box1', 'Trash'], ['box2', 'Trash'], ['tub', 'Trash']]);
     model.clearSelection(); // a click on blank space: the marks stay
     expect(view().markState).toBeNull(); // nothing selected: Space's checkbox isn't shown
     model.approve();
@@ -314,7 +315,7 @@ describe('Search & sweep', () => {
   });
 
   it('after a sweep the outline goes to the first photo after the trashed ones, not to whichever slid into its place, and is brought into view', async () => {
-    const current = (model: SearchModel) => model.getView().tiles.find((t) => t.current)?.mediaKey;
+    const current = (model: SearchModel) => tilesOf(model).find((t) => t.current)?.mediaKey;
     const trash = async (model: SearchModel) => {
       model.markSelected();
       model.approve();
@@ -358,7 +359,7 @@ describe('Search & sweep', () => {
     model.hideSelected();
     model.enter();
     expect(keys(model)).toEqual(['tub', 'cat']);
-    expect(view().tiles.find((t) => t.current)?.mediaKey).toBe('tub');
+    expect(tilesOf(model).find((t) => t.current)?.mediaKey).toBe('tub');
   });
 
   it('tells Duplicates after a sweep and an undo, not after a refused sweep or nothing to undo', async () => {
@@ -435,17 +436,18 @@ describe('Search & sweep', () => {
     expect(view()).toMatchObject({ resultText: '4 best matches', trashButtonText: 'Trash marked (1)' }); // still marked, to try again
   });
 
-  it("the grid's measured width sets how far up and down move; a hidden grid keeps the last width", async () => {
+  it("the grid's measured columns set how far up and down move", async () => {
+    // The columns themselves follow the grid's width and the photo size (gridLayout, tested in gridRows.test.ts).
     const { model, view } = await searched();
     model.tileClicked(0, false); // with nothing selected, the first arrow would only select
-    model.gridWidthMeasured(3 * 160 + 2 * 16 - 1); // just too narrow for 3 tiles
+    model.columnsMeasured(2);
     model.focusMove(0, 1, false);
-    expect(view().tiles.findIndex((t) => t.current)).toBe(2);
+    expect(tilesOf(model).findIndex((t) => t.current)).toBe(2);
+    expect(view().focusIndex).toBe(2);
     model.focusMove(0, -1, false);
-    model.gridWidthMeasured(3 * 160 + 2 * 16); // exactly 3
-    model.gridWidthMeasured(0);
+    model.columnsMeasured(3);
     model.focusMove(0, 1, false);
-    expect(view().tiles.findIndex((t) => t.current)).toBe(3);
+    expect(tilesOf(model).findIndex((t) => t.current)).toBe(3);
   });
 
   it('a failed undo says so', async () => {
@@ -478,10 +480,10 @@ describe('Search & sweep', () => {
 
   it('Shift-click selects the range from the photo last clicked; the arrows move one selected photo', async () => {
     const { model, view } = await searched();
-    const selected = () => view().tiles.flatMap((t, i) => (t.selected ? [i] : []));
+    const selected = () => tilesOf(model).flatMap((t, i) => (t.selected ? [i] : []));
     model.tileClicked(2, true); // nothing clicked yet: from the first result
     expect(selected()).toEqual([0, 1, 2]);
-    expect(view().tiles.findIndex((t) => t.current)).toBe(2);
+    expect(tilesOf(model).findIndex((t) => t.current)).toBe(2);
     model.tileClicked(1, false); // a plain click: one photo again
     expect(selected()).toEqual([1]);
     model.focusMove(1, 0); // the selection itself moves
@@ -496,7 +498,7 @@ describe('Search & sweep', () => {
 
   it('a blank-grid click clears the selection; Shift+Arrow extends and shrinks a range', async () => {
     const { model, view } = await searched();
-    const selected = () => view().tiles.flatMap((t, i) => (t.selected ? [i] : []));
+    const selected = () => tilesOf(model).flatMap((t, i) => (t.selected ? [i] : []));
     model.focusMove(1, 0, false, true);
     expect(selected()).toEqual([0, 1]);
     model.focusMove(1, 0, false, true);
@@ -515,7 +517,7 @@ describe('Search & sweep', () => {
 
   it('with nothing selected, the first arrow selects the photo last clicked without moving', async () => {
     const { model, view } = await searched();
-    const selected = () => view().tiles.flatMap((t, i) => (t.selected ? [i] : []));
+    const selected = () => tilesOf(model).flatMap((t, i) => (t.selected ? [i] : []));
     model.focusMove(1, 0);
     expect(selected()).toEqual([0]);
     model.tileClicked(2, false, true);
@@ -529,18 +531,18 @@ describe('Search & sweep', () => {
   it('A selects every result; A again clears the selection', async () => {
     const { model, view } = await searched();
     model.selectAll();
-    expect(view().tiles.every((t) => t.selected)).toBe(true);
+    expect(tilesOf(model).every((t) => t.selected)).toBe(true);
     model.tileClicked(1, false, true); // Ctrl-click takes one off
-    expect(view().tiles.filter((t) => t.selected)).toHaveLength(3);
+    expect(tilesOf(model).filter((t) => t.selected)).toHaveLength(3);
     model.selectAll(); // not all selected: A selects them all
-    expect(view().tiles.filter((t) => t.selected)).toHaveLength(4);
+    expect(tilesOf(model).filter((t) => t.selected)).toHaveLength(4);
     model.selectAll();
     expect(view()).toMatchObject({ resultText: '4 best matches', trashButtonText: 'Trash marked (0)' });
   });
 
   it('plain clicks select one; Ctrl/Cmd-click toggles without changing the other selections', async () => {
     const { model, view, fakes } = await searched();
-    const selected = () => view().tiles.filter((t) => t.selected).map((t) => t.mediaKey);
+    const selected = () => tilesOf(model).filter((t) => t.selected).map((t) => t.mediaKey);
     model.tileClicked(0, false);
     model.tileClicked(0, false);
     expect(selected()).toEqual(['box1']);
@@ -548,7 +550,7 @@ describe('Search & sweep', () => {
     expect(selected()).toEqual(['box1', 'tub']);
     model.tileClicked(0, false, true); // Ctrl-click on a selected photo unselects it
     expect(selected()).toEqual(['tub']);
-    expect(view().tiles[0]).toMatchObject({ selected: false, current: true });
+    expect(tilesOf(model)[0]).toMatchObject({ selected: false, current: true });
     model.tileClicked(1, false);
     expect(selected()).toEqual(['box2']);
     model.tileClicked(3, true, true);
@@ -567,16 +569,16 @@ describe('Search & sweep', () => {
     model.focusMove(1, 0);
     model.focusMove(1, 0);
     model.focusMove(1, 0); // end of the row of three: stays
-    expect(view().tiles.findIndex((t) => t.current)).toBe(2);
+    expect(tilesOf(model).findIndex((t) => t.current)).toBe(2);
     model.focusMove(0, 1); // nothing below tub's column on the short last row
-    expect(view().tiles.findIndex((t) => t.current)).toBe(2);
+    expect(tilesOf(model).findIndex((t) => t.current)).toBe(2);
   });
 
   it('a blocked library says why and shows nothing', async () => {
     const fakes = new Fakes();
     fakes.library = { blocked: 'SCAN_UNFINISHED', scanOutOfDate: false, photos: new Map(), protection: ALL_PROTECTED };
     const { view } = await searched('boxes', fakes);
-    expect(view()).toMatchObject({ blockedText: 'The library scan is unfinished, so no photo can be trashed. Finish it on the Scan tab.', tiles: [], resultText: null });
+    expect(view()).toMatchObject({ blockedText: 'The library scan is unfinished, so no photo can be trashed. Finish it on the Scan tab.', count: 0, resultText: null });
   });
 
   // Changed on 2026-12-08 at the owner's wish: D used to refuse. The trash queue checks for new photos first (trash.ts).
@@ -626,10 +628,10 @@ describe('Search & sweep', () => {
     expect(view().viewer).toMatchObject({ infoText: '1 of 4 · 3 Oct 2026 · match #1', selectionText: 'Not marked for the trash', toggleText: 'Toggle trash', imageUrl: 'data:thumb-box1' });
     model.viewerToggle(); // Space: marked for the trash, as Space on the grid
     expect(view().viewer).toMatchObject({ selectionText: 'Marked for the trash', tone: 'negative' });
-    expect(view().tiles[0]).toMatchObject({ trash: true, selected: false });
+    expect(tilesOf(model)[0]).toMatchObject({ trash: true, selected: false });
     model.viewerStep(2);
     model.viewerClose();
-    expect(view().tiles.findIndex((t) => t.current)).toBe(2);
+    expect(tilesOf(model).findIndex((t) => t.current)).toBe(2);
   });
 
   it('the viewer turns a result for viewing only; it keeps its turn, and nothing is selected or swept', async () => {
@@ -658,16 +660,16 @@ describe('Search & sweep', () => {
       .mockImplementationOnce(() => new Promise<string>((resolve) => { finishSmall = resolve; }))
       .mockImplementationOnce(() => new Promise<string>((resolve) => { finishLarge = resolve; }));
     const { model, view } = await searched('boxes', fakes);
-    model.tileVisible(mk('box1'));
+    model.rangeShown(0, 0);
     model.resize(1);
     expect(preview.mock.calls).toEqual([['thumb-box1', 200]]);
     finishSmall('data:small');
     await settle();
     expect(preview.mock.calls).toEqual([['thumb-box1', 200], ['thumb-box1', 300]]);
-    expect(view().tiles.find((t) => t.mediaKey === 'box1')).toMatchObject({ imageUrl: 'data:small', imageWanted: true });
+    expect(tilesOf(model).find((t) => t.mediaKey === 'box1')).toMatchObject({ imageUrl: 'data:small' });
     finishLarge('data:large');
     await settle();
-    expect(view().tiles.find((t) => t.mediaKey === 'box1')).toMatchObject({ imageUrl: 'data:large', imageWanted: false });
+    expect(tilesOf(model).find((t) => t.mediaKey === 'box1')).toMatchObject({ imageUrl: 'data:large' });
     expect(preview).toHaveBeenCalledTimes(2);
   });
 
@@ -680,7 +682,7 @@ describe('Search & sweep', () => {
       fail = reject;
     }));
     const { model } = await searched('boxes', fakes);
-    model.tileVisible(mk('box1'));
+    model.rangeShown(0, 0);
     model.resize(1);
     if (outcome === 'hidden') {
       model.hideResult(mk('box1'));
@@ -689,33 +691,63 @@ describe('Search & sweep', () => {
       fail(new SourceError('TRANSIENT', 'Offline'));
     }
     await settle();
-    expect(preview.mock.calls).toEqual([['thumb-box1', 200]]);
+    // Only the photo now drawn in its place is asked for (when hidden); box1 never at the larger size.
+    expect(preview.mock.calls.filter(([url]) => url === 'thumb-box1')).toEqual([['thumb-box1', 200]]);
+  });
+
+  it('fetches thumbnails only for the results drawn: those scrolled past no longer wait, those on their way still arrive', async () => {
+    const fakes = new Fakes();
+    fakes.library.photos = new Map(Array.from({ length: 20 }, (_, i) => photo(`p${i}`, i, 1 + i)).map((p) => [p.mediaKey, p]));
+    const finish = new Map<string, (url: string) => void>();
+    const preview = vi.spyOn(fakes, 'preview').mockImplementation((thumbUrl) => new Promise<string>((resolve) => void finish.set(thumbUrl, resolve)));
+    const { model } = await searched('boxes', fakes);
+    expect(keys(model).slice(0, 3)).toEqual(['p0', 'p1', 'p2']);
+    model.rangeShown(0, 9);
+    expect(preview.mock.calls.map(([url]) => url)).toEqual(['thumb-p0', 'thumb-p1', 'thumb-p2', 'thumb-p3', 'thumb-p4', 'thumb-p5']); // six at a time
+    model.rangeShown(15, 19); // scrolled on: p6 to p9 no longer wait
+    finish.get('thumb-p0')!('data:p0');
+    await settle();
+    expect(preview.mock.calls.map(([url]) => url).slice(6)).toEqual(['thumb-p15']);
+    expect(tilesOf(model)[0]!.imageUrl).toBe('data:p0'); // what was on its way arrived
+    for (const key of ['thumb-p1', 'thumb-p2', 'thumb-p3', 'thumb-p4', 'thumb-p5']) finish.get(key)!(`data:${key}`);
+    await settle();
+    expect(preview.mock.calls.map(([url]) => url).slice(6)).toEqual(['thumb-p15', 'thumb-p16', 'thumb-p17', 'thumb-p18', 'thumb-p19']);
+  });
+
+  it('a new order or new results fetch the thumbnails now drawn, without waiting for the grid to report', async () => {
+    const { model, fakes } = await searched();
+    model.rangeShown(0, 1);
+    await settle();
+    expect(fakes.previews).toEqual(['thumb-box1@200', 'thumb-box2@200']);
+    model.setSort('newest'); // cat (day 5) and tub (day 4) first now, in the same places
+    await settle();
+    expect(fakes.previews.slice(2).sort()).toEqual(['thumb-cat@200', 'thumb-tub@200']);
   });
 
   it('thumbnails are fetched as tiles come into view', async () => {
     const { model, view } = await searched();
-    model.tileVisible(mk('box1'));
+    model.rangeShown(0, 0);
     await settle();
     await settle();
-    expect(view().tiles[0]!.imageUrl).toBe('data:thumb-box1');
+    expect(tilesOf(model)[0]!.imageUrl).toBe('data:thumb-box1');
   });
 
   it('a thumbnail that fails says why, and is tried again when it comes back into view', async () => {
     const { model, view, fakes } = await searched();
     fakes.failingPreviews.set('thumb-box1', new SourceError('BAD_REQUEST', 'Preview host not allowed'));
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    model.tileVisible(mk('box1'));
+    model.rangeShown(0, 0);
     await settle();
     await settle();
-    expect(view().tiles[0]).toMatchObject({ imageUrl: null, error: 'Preview unavailable: Photo Cleaner needs an update' });
+    expect(tilesOf(model)[0]).toMatchObject({ imageUrl: null, error: 'Preview unavailable: Photo Cleaner needs an update' });
     expect(warn).toHaveBeenCalledWith('Photo Cleaner: unexpected answer from Google Photos (Search: preview)', expect.objectContaining({ kind: 'BAD_REQUEST' }));
     warn.mockRestore();
 
     fakes.failingPreviews.clear();
-    model.tileVisible(mk('box1'));
+    model.rangeShown(0, 0);
     await settle();
     await settle();
-    expect(view().tiles[0]).toMatchObject({ imageUrl: 'data:thumb-box1', error: null });
+    expect(tilesOf(model)[0]).toMatchObject({ imageUrl: 'data:thumb-box1', error: null });
   });
 
   it('thumbnails that failed without Google Photos come once a Google Photos tab answers, though their tiles stayed in view', async () => {
@@ -723,18 +755,16 @@ describe('Search & sweep', () => {
     const noTab = new SourceError('NO_PHOTOS_TAB', 'no Photos tab');
     fakes.failingPreviews.set('thumb-box1', noTab);
     fakes.failingPreviews.set('thumb-box2', noTab);
-    model.tileVisible(mk('box1'));
-    model.tileVisible(mk('box2'));
-    model.tileVisible(mk('tub'));
+    model.rangeShown(0, 2);
     await settle();
     await settle();
-    expect(view().tiles.slice(0, 2).map((t) => t.error)).toEqual(['Preview unavailable: open Google Photos', 'Preview unavailable: open Google Photos']);
+    expect(tilesOf(model).slice(0, 2).map((t) => t.error)).toEqual(['Preview unavailable: open Google Photos', 'Preview unavailable: open Google Photos']);
     fakes.failingPreviews.clear();
     fakes.previews.length = 0;
     model.photosReachable();
     await settle();
     await settle();
-    expect(view().tiles.slice(0, 2)).toMatchObject([{ imageUrl: 'data:thumb-box1', error: null }, { imageUrl: 'data:thumb-box2', error: null }]);
+    expect(tilesOf(model).slice(0, 2)).toMatchObject([{ imageUrl: 'data:thumb-box1', error: null }, { imageUrl: 'data:thumb-box2', error: null }]);
     // Only the failed ones were asked for again.
     expect(fakes.previews.sort()).toEqual(['thumb-box1@200', 'thumb-box2@200']);
   });

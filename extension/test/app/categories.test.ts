@@ -22,6 +22,7 @@ import { CHANGES_CHANNEL } from '../../src/app/shared/constants';
 import { CATEGORY_IDS } from '../../src/app/shared/usage';
 import { columnsFor, OVERSCAN_ROWS, rowsFor, scrollToShow, visibleRows } from '../../src/app/ui/gridRows';
 import { barAway, GLIDE, glideStep, splitScroll, wheelPx } from '../../src/app/ui/scrollFrames';
+import { mk } from './fakes';
 
 const v = (...xs: number[]) => Float32Array.from(xs);
 const cat = (id: string, axis: 'subject' | 'setting' | 'form', verdict: 'clutter' | 'keep' | 'neutral', description: string, tag?: string): AxisCategory =>
@@ -47,7 +48,7 @@ const FINGERPRINTS = new Map(LIST.categories.map((c, i) => [c.descriptions[0]!, 
 const SCORED: ScoredAxis[] = scoredList(LIST, FINGERPRINTS);
 const SETTINGS = PLAIN_AXIS_SETTINGS.raw;
 /** Scores in the list's order: receipts, people, food | shops, carparks | screenshots, photos. */
-const place = (row: Float32Array) => placeOf(matchAxes('p', row, SCORED, apart(WIDTH), SETTINGS), LIST.categories, LIST.exceptions);
+const place = (row: Float32Array) => placeOf(matchAxes(mk('p'), row, SCORED, apart(WIDTH), SETTINGS), LIST.categories, LIST.exceptions);
 
 describe('one photo, one category', () => {
   it('clutter or kept: the category the rules name, as sure as its lead', () => {
@@ -82,7 +83,7 @@ describe('one photo, one category', () => {
 
   it("in Google's screenshot album: in the Screenshots tag whatever the AI says, surest of all; its category stays the AI's", () => {
     const googleTag = { id: 'screenshots', sureness: GOOGLE_SURENESS, closest: GOOGLE_SCREENSHOT_CLOSEST };
-    const googlePlace = (row: Float32Array) => placeOf(matchAxes('p', row, SCORED, apart(WIDTH), SETTINGS), LIST.categories, LIST.exceptions, true);
+    const googlePlace = (row: Float32Array) => placeOf(matchAxes(mk('p'), row, SCORED, apart(WIDTH), SETTINGS), LIST.categories, LIST.exceptions, true);
     // Not a screenshot, says the AI: Google's word puts it in the tag.
     const notShot = v(0.3, 0.7, 0.4, 0.7, 0.3, 0.5, 0.7);
     expect(googlePlace(notShot)).toEqual({ ...place(notShot), tags: [googleTag] });
@@ -95,7 +96,7 @@ describe('one photo, one category', () => {
   it("refuses Google's screenshots with a list that has no Screenshots form to put them in", () => {
     const without = LIST.categories.filter((c) => c.tag === undefined);
     const scored = scoredList({ categories: without, exceptions: [] }, FINGERPRINTS);
-    const match = matchAxes('p', v(0.7, 0.4, 0.3, 0.7, 0.3), scored, apart(without.length), SETTINGS);
+    const match = matchAxes(mk('p'), v(0.7, 0.4, 0.3, 0.7, 0.3), scored, apart(without.length), SETTINGS);
     expect(placeOf(match, without, []).tags).toEqual([]);
     expect(() => placeOf(match, without, [], true)).toThrow('Google’s screenshots need the list’s clutter form “screenshots” in a tag');
   });
@@ -104,7 +105,7 @@ describe('one photo, one category', () => {
 describe('working the categories out for a library', () => {
   /** [count] photos with made-up vectors (the same every run), a day apart. */
   const photos = (count: number) => Array.from({ length: count }, (_, i) => ({
-    mediaKey: `p-${i}`,
+    mediaKey: mk(`p-${i}`),
     vector: v(...Array.from({ length: WIDTH }, (_, j) => ((i * 7 + j * 13) % 17) / 17)),
     takenAtMs: new Date(2026, 0, 1 + i, 12).getTime(),
     takenOffsetMs: null,
@@ -252,7 +253,7 @@ describe('the shipped fingerprints file', () => {
 
 describe('the choices store', () => {
   const context = (place: string) => ({ place, list: 'l1', where: 'review' as const });
-  const choice = (id: number, mediaKey: string, kind: 'setAside' | 'putBack', place: string): Choice => ({ id, account: 'a', mediaKey, kind, atMs: id, context: context(place) });
+  const choice = (id: number, mediaKey: string, kind: 'setAside' | 'putBack', place: string): Choice => ({ id, account: 'a', mediaKey: mk(mediaKey), kind, atMs: id, context: context(place) });
 
   it('set aside: the latest choice for a photo in a place decides, each place apart', () => {
     const aside = setAsideByPlace([
@@ -265,7 +266,7 @@ describe('the choices store', () => {
   });
 
   it("trashings keep the category's name they were trashed under", () => {
-    const trashed: Choice = { id: 1, account: 'a', mediaKey: 'p1', kind: 'trashed', atMs: 1, context: { place: 'receipts', list: 'l1', label: 'Receipts', decisionId: 7 } };
+    const trashed: Choice = { id: 1, account: 'a', mediaKey: mk('p1'), kind: 'trashed', atMs: 1, context: { place: 'receipts', list: 'l1', label: 'Receipts', decisionId: 7 } };
     expect(trashedLabels([trashed, choice(2, 'p1', 'setAside', 'receipts')])).toEqual(new Map([[7, 'Receipts']]));
   });
 
@@ -275,17 +276,17 @@ describe('the choices store', () => {
     const channel = new BroadcastChannel(CHANGES_CHANNEL);
     channel.onmessage = (e) => heard.push(e.data);
     const mine: NewChoice[] = [
-      { mediaKey: 'p1', kind: 'setAside', atMs: 1, context: context('receipts') },
-      { mediaKey: 'p1', kind: 'putBack', atMs: 2, context: context('receipts') },
+      { mediaKey: mk('p1'), kind: 'setAside', atMs: 1, context: context('receipts') },
+      { mediaKey: mk('p1'), kind: 'putBack', atMs: 2, context: context('receipts') },
     ];
     await store.record('a', mine);
-    await store.record('b', [{ mediaKey: 'p9', kind: 'setAside', atMs: 3, context: context('food') }]);
+    await store.record('b', [{ mediaKey: mk('p9'), kind: 'setAside', atMs: 3, context: context('food') }]);
     await store.record('a', []);
     expect((await store.all('a')).map((c) => [c.account, c.mediaKey, c.kind])).toEqual([['a', 'p1', 'setAside'], ['a', 'p1', 'putBack']]);
     expect(await store.all('b')).toMatchObject([{ account: 'b', mediaKey: 'p9' }]);
     // A last record from the same store: one sender's messages arrive in order, so once it is heard, any message the empty
     // record had sent would have been heard before it.
-    await store.record('c', [{ mediaKey: 'p5', kind: 'setAside', atMs: 4, context: context('food') }]);
+    await store.record('c', [{ mediaKey: mk('p5'), kind: 'setAside', atMs: 4, context: context('food') }]);
     await vi.waitFor(() => expect(heard).toContainEqual({ kind: 'choices-changed', account: 'c' }));
     channel.close();
     expect(heard).toEqual([
@@ -298,12 +299,12 @@ describe('the choices store', () => {
 
 describe('what would protect a trashable photo', () => {
   it('is read from the classification with every protection on', () => {
-    expect(reasonsWithAllOn(new Map([['p1', ['IN_ALBUM' as const]]]), 'p1')).toEqual(['IN_ALBUM']);
-    expect(reasonsWithAllOn(new Map([['p1', []]]), 'p1')).toEqual([]);
+    expect(reasonsWithAllOn(new Map([['p1', ['IN_ALBUM' as const]]]), mk('p1'))).toEqual(['IN_ALBUM']);
+    expect(reasonsWithAllOn(new Map([['p1', []]]), mk('p1'))).toEqual([]);
   });
 
   it('a photo missing from that classification is a bug, not "nothing would protect it"', () => {
-    expect(() => reasonsWithAllOn(new Map(), 'p1')).toThrow('missing from its classification');
+    expect(() => reasonsWithAllOn(new Map(), mk('p1'))).toThrow('missing from its classification');
   });
 });
 

@@ -6,6 +6,7 @@ import { decisionSource, emitUsage } from '../shared/usageClient';
 import { committed, openDatabase, request, STORES } from '../shared/db';
 import type { ProtectionChoices } from '../shared/preferences';
 import type { ActiveDecision, DecisionKind } from './rules';
+import type { DedupKey, MediaKey } from '../../shared/ids';
 
 export type TrashJobState =
   /** Waiting to be sent. */
@@ -36,8 +37,8 @@ export interface TrashJob {
   id: number;
   account: string;
   decisionId: number;
-  mediaKey: string;
-  dedupKey: string;
+  mediaKey: MediaKey;
+  dedupKey: DedupKey;
   state: TrashJobState;
   attempts: number;
   lastError: string | null;
@@ -100,7 +101,7 @@ export class IndexedDbReviewStore {
    * Records a decision on [members] (every photo shown, which must include the [items]); for
    * APPROVED, also queues one trash job per item. Returns the decision id.
    */
-  async recordDecision(account: string, groupId: string, kind: DecisionKind, items: { mediaKey: string; dedupKey: string }[], members: string[], atMs: number): Promise<number> {
+  async recordDecision(account: string, groupId: string, kind: DecisionKind, items: { mediaKey: MediaKey; dedupKey: DedupKey }[], members: MediaKey[], atMs: number): Promise<number> {
     if (kind !== 'APPROVED' && items.length > 0) throw new Error('Only approvals carry a selection');
     if (kind === 'APPROVED' && items.length === 0) throw new Error('An approval needs at least one selected photo');
     const shown = new Set(members);

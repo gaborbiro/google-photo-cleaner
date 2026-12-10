@@ -5,7 +5,8 @@
 // The single list, the page's first mode, was removed on 2026-11-21.
 
 import { createRoot } from 'react-dom/client';
-import { AxesFindsPage, AxesPage } from './clutterAxes';
+import { AxesFindsPage } from './AxesFindsPage';
+import { AxesPage } from './clutterAxes';
 
 const allFinds = new URLSearchParams(location.search).get('all');
 createRoot(document.getElementById('root')!).render(allFinds ? <AxesFindsPage id={allFinds} /> : <AxesPage />);

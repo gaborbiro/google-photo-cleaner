@@ -14,10 +14,12 @@ import { SourceError } from '../../src/app/scan/source';
 import * as usage from '../../src/app/shared/usageClient';
 import { checkedUsage } from '../../src/app/shared/usage';
 import type { KeptBy } from '../../src/app/shared/kept';
+import { mk, dk } from './fakes';
+import type { DedupKey, MediaKey } from '../../src/shared/ids';
 
 function member(key: string, role: GroupMember['role'], opts: Partial<GroupMember> = {}): GroupMember {
   return {
-    mediaKey: key, dedupKey: `d-${key}`, takenAtMs: new Date(2026, 9, 14, 13, 0, 0).getTime(), thumbUrl: `thumb-${key}`, role,
+    mediaKey: mk(key), dedupKey: dk(`d-${key}`), takenAtMs: new Date(2026, 9, 14, 13, 0, 0).getTime(), thumbUrl: `thumb-${key}`, role,
     similarity: role === 'KEEPER' ? 1 : 0.951, reasons: role === 'KEEPER' ? ['Sharpest'] : ['Blurrier than the keeper'],
     previouslyReviewed: false, selectable: role !== 'REFERENCE', eligibility: role === 'REFERENCE' ? 'PROTECTED' : 'ELIGIBLE',
     protectionReasons: role === 'REFERENCE' ? ['FAVOURITE'] : [], pixels: 12_000_000, ...opts,
@@ -47,11 +49,11 @@ class Fakes implements ReviewDeps {
   previewSizes: number[] = [];
   /** No Google Photos tab: every preview fails as it does then. */
   noPhotosTab = false;
-  kept = new Map<string, KeptBy>();
+  kept = new Map<MediaKey, KeptBy>();
   /** Every Stop keeping, as [group id, media key]. */
   stoppedKeeping: [string, string][] = [];
 
-  async stopKeeping(groupId: string, mediaKey: string) {
+  async stopKeeping(groupId: string, mediaKey: MediaKey) {
     this.stoppedKeeping.push([groupId, mediaKey]);
     this.kept.delete(mediaKey);
     // As the shared rules then have it: no longer protected, so it can be selected.
@@ -73,7 +75,7 @@ class Fakes implements ReviewDeps {
     };
   }
 
-  async record(g: DuplicateGroup, kind: DecisionKind, items: { mediaKey: string; dedupKey: string }[]) {
+  async record(g: DuplicateGroup, kind: DecisionKind, items: { mediaKey: MediaKey; dedupKey: DedupKey }[]) {
     this.decisions.unshift({ id: this.decisions.length + 1, account: 'acc', groupId: g.id, kind, items, members: g.members.map((m) => m.mediaKey), createdAtMs: 0, undoneAtMs: null });
   }
 
@@ -365,14 +367,14 @@ describe('the Duplicates review', () => {
   it('a plain click outlines one photo and toggles its trash mark, bouncing only when the outline changes', async () => {
     const { review, view } = await opened();
     const pulse = view().group!.focusPulse;
-    review.tileClicked('a'); // already the one outlined: only its trash mark changes
+    review.tileClicked(mk('a')); // already the one outlined: only its trash mark changes
     expect(view().group!.focusPulse).toBe(pulse);
     expect(view().group!.tiles[0]!.label).toBe('TRASH (was the recommended keeper)');
-    review.tileClicked('b'); // moves the outline and keeps b
+    review.tileClicked(mk('b')); // moves the outline and keeps b
     expect(view().group!.focusPulse).toBe(pulse + 1);
     expect(view().group!.tiles.map((t) => [t.focused, t.current])).toEqual([[false, false], [true, true], [false, false]]);
     review.focusAll();
-    review.tileClicked('b'); // from the whole group back to one photo, and marks b again
+    review.tileClicked(mk('b')); // from the whole group back to one photo, and marks b again
     expect(view().group!.focusPulse).toBe(pulse + 3);
     expect(view().group!.selectionText).toBe('2 of 3 photos selected for the trash');
     expect(view().group!.tiles.map((t) => t.label)).toEqual(['TRASH (was the recommended keeper)', 'TRASH', 'KEEP · protected (favourite)']);
@@ -380,7 +382,7 @@ describe('the Duplicates review', () => {
 
   it('a plain click on an always-kept photo focuses it and explains why it cannot be trashed', async () => {
     const { review, view } = await opened();
-    review.tileClicked('c');
+    review.tileClicked(mk('c'));
     expect(view().group!.tiles.map((t) => t.focused)).toEqual([false, false, true]);
     expect(view().notice!.text).toBe('This photo is a favourite, so it is always kept.');
     expect(view().group!.selectionText).toBe('1 of 3 photos selected for the trash');
@@ -389,14 +391,14 @@ describe('the Duplicates review', () => {
   it('Ctrl/Cmd-click adds or removes a photo from the outline, never the last one; Space then marks them all', async () => {
     const { review, view } = await opened();
     const outlined = () => view().group!.tiles.map((t) => t.focused);
-    review.tileClicked('b', false, true);
+    review.tileClicked(mk('b'), false, true);
     expect(outlined()).toEqual([true, true, false]);
     expect(view().group!.tiles.map((t) => t.current)).toEqual([false, false, false]); // several: nothing is scrolled to
-    review.tileClicked('a', false, true);
+    review.tileClicked(mk('a'), false, true);
     expect(outlined()).toEqual([false, true, false]);
-    review.tileClicked('b', false, true); // the last outlined photo stays
+    review.tileClicked(mk('b'), false, true); // the last outlined photo stays
     expect(outlined()).toEqual([false, true, false]);
-    review.tileClicked('a', false, true);
+    review.tileClicked(mk('a'), false, true);
     review.toggleFocused(); // a and b: not all marked yet, so both are
     expect(view().group!.tiles.map((t) => t.label)).toEqual(['TRASH (was the recommended keeper)', 'TRASH', 'KEEP · protected (favourite)']);
     review.toggleFocused(); // all marked: both kept
@@ -408,13 +410,13 @@ describe('the Duplicates review', () => {
     fakes.pending = [group('big', member('k', 'KEEPER'), ...['p1', 'p2', 'p3', 'p4'].map((k) => member(k, 'PROPOSED')))];
     const { review, view } = await opened(fakes);
     const outlined = () => view().group!.tiles.map((t) => t.focused);
-    review.tileClicked('p1', false, true); // set the range end without changing a trash mark
-    review.tileClicked('p3', true);
+    review.tileClicked(mk('p1'), false, true); // set the range end without changing a trash mark
+    review.tileClicked(mk('p3'), true);
     expect(outlined()).toEqual([false, true, true, true, false]);
-    review.tileClicked('k', true); // the range keeps its start
+    review.tileClicked(mk('k'), true); // the range keeps its start
     expect(outlined()).toEqual([true, true, false, false, false]);
-    review.tileClicked('p4', false, true);
-    review.tileClicked('p2', true, true); // added to what is outlined
+    review.tileClicked(mk('p4'), false, true);
+    review.tileClicked(mk('p2'), true, true); // added to what is outlined
     expect(outlined()).toEqual([true, true, true, true, true]);
     expect(view().group!.selectionText).toBe('4 of 5 photos selected for the trash'); // outlining marks nothing
     review.focusMove(1, 0); // back to the single outline on the photo last clicked, without moving
@@ -425,8 +427,8 @@ describe('the Duplicates review', () => {
     const fakes = new Fakes();
     fakes.pending = [group('g', member('a', 'KEEPER'), member('r1', 'REFERENCE'), member('r2', 'REFERENCE'))];
     const { review, view } = await opened(fakes);
-    review.tileClicked('r1');
-    review.tileClicked('r2', true);
+    review.tileClicked(mk('r1'));
+    review.tileClicked(mk('r2'), true);
     review.toggleFocused();
     expect(view().notice!.text).toBe('These photos are always kept: each is protected or has an unknown status.');
     expect(view().group!.selectionText).toBe('0 of 3 photos selected for the trash');
@@ -556,7 +558,7 @@ describe('the Duplicates review', () => {
 
   it('an older decision is undone through the saved data, with a spinner meanwhile', async () => {
     const fakes = new Fakes();
-    fakes.decisions = [{ id: 1, account: 'acc', groupId: 'g1', kind: 'KEPT', items: [], members: ['a', 'b', 'c'], createdAtMs: 0, undoneAtMs: null }];
+    fakes.decisions = [{ id: 1, account: 'acc', groupId: 'g1', kind: 'KEPT', items: [], members: [mk('a'), mk('b'), mk('c')], createdAtMs: 0, undoneAtMs: null }];
     const { review, view } = await opened(fakes);
     expect(view().group!.tiles[0]!.mediaKey).toBe('d');
     let open!: () => void;
@@ -574,7 +576,7 @@ describe('the Duplicates review', () => {
 
   it('the viewer steps through the group, toggles, and leaves the focus on the last photo shown', async () => {
     const { review, view } = await opened();
-    review.openViewer('a');
+    review.openViewer(mk('a'));
     await settle();
     expect(view().viewer).toMatchObject({
       imageUrl: 'data:thumb-a@1024', infoText: '1 of 3 · Recommended keeper · 14 Oct 2026, 13:00:00', selectionText: 'Kept (not selected)', tone: 'positive',
@@ -594,7 +596,7 @@ describe('the Duplicates review', () => {
 
   it('the viewer turns a photo for viewing only: each photo keeps its turn, nothing is saved or decided', async () => {
     const { review, view, fakes } = await opened();
-    review.openViewer('a');
+    review.openViewer(mk('a'));
     expect(view().viewer).toMatchObject({ rotationDeg: 0, sideways: false, rotationText: null });
     review.viewerRotate(1);
     expect(view().viewer).toMatchObject({ rotationDeg: 90, sideways: true, rotationText: ROTATED_TEXT });
@@ -610,7 +612,7 @@ describe('the Duplicates review', () => {
     expect(view().viewer).toMatchObject({ rotationDeg: 0, rotationText: null }); // a full turn: as it is
     review.viewerClose();
     review.viewerRotate(1); // closed: nothing to turn
-    review.openViewer('b');
+    review.openViewer(mk('b'));
     expect(view().viewer!.rotationDeg).toBe(270);
     expect(fakes.decisions).toEqual([]);
     expect(view().group!.selectionText).toBe('1 of 3 photos selected for the trash');
@@ -787,7 +789,7 @@ describe('kept photos in Duplicates', () => {
   const withKept = (by: KeptBy) => {
     const fakes = new Fakes();
     fakes.pending = [group('g3', member('a', 'KEEPER'), member('k', 'REFERENCE', { protectionReasons: ['KEPT_BY_YOU'], reasons: ['Protected: kept by you'] }), member('b', 'PROPOSED'))];
-    fakes.kept.set('k', by);
+    fakes.kept.set(mk('k'), by);
     return fakes;
   };
 
@@ -795,7 +797,7 @@ describe('kept photos in Duplicates', () => {
     const { review, view } = await opened(withKept('clutter'));
     expect(view().group!.tiles[1]!.label).toBe('KEEP · kept by you');
     expect(view().keptNote).toBeNull();
-    review.tileClicked('k');
+    review.tileClicked(mk('k'));
     expect(view().keptNote).toEqual({ text: KEPT_NOTE, buttonText: 'Stop keeping' });
     expect(view().group!.selectionText).toMatch(/^1 of 3 photos selected/);
     review.dismissKeptNote();
@@ -804,7 +806,7 @@ describe('kept photos in Duplicates', () => {
 
   it('says it is the last copy of its moment when it was kept because the others were trashed', async () => {
     const { review, view } = await opened(withKept('leftBehind'));
-    review.tileClicked('k');
+    review.tileClicked(mk('k'));
     expect(view().keptNote!.text).toBe(`${KEPT_NOTE} ${LAST_COPY_NOTE}`);
   });
 
@@ -812,7 +814,7 @@ describe('kept photos in Duplicates', () => {
     const { review, fakes, view } = await opened(withKept('duplicatesKeep'));
     let heard = 0;
     review.onDecisionsChanged(() => heard++);
-    review.tileClicked('k');
+    review.tileClicked(mk('k'));
     review.stopKeeping();
     await settle();
     expect(fakes.stoppedKeeping).toEqual([['g3', 'k']]);
@@ -820,7 +822,7 @@ describe('kept photos in Duplicates', () => {
     expect(view().keptNote).toBeNull();
     expect(view().notice!.text).toBe('You no longer keep this photo: it can be selected for the trash.');
     expect(view().group!.tiles[1]).toMatchObject({ selectable: true });
-    review.tileClicked('k');
+    review.tileClicked(mk('k'));
     expect(view().group!.selectionText).toMatch(/^2 of 3 photos selected/);
   });
 });

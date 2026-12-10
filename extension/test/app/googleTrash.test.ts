@@ -8,9 +8,9 @@ import { GoogleTrash, MAX_SENDS_PER_PHOTO, REST_AFTER_RATE_LIMIT_MS, REST_AFTER_
 import { IndexedDbReviewStore } from '../../src/app/duplicates/reviewStore';
 import { processTrashQueue, readTrashQueueStatus, type TrashQueueDeps } from '../../src/app/duplicates/trash';
 import { INCOMPATIBLE_TEXT } from '../../src/app/shared/googleProblems';
-import { classifyLatest, fakeDedupKey, fakeItem, FakeGoogle, FakePhotos, newStore, NOW, scan } from './fakes';
+import { classifyLatest, fakeDedupKey, fakeItem, FakeGoogle, FakePhotos, newStore, NOW, scan, mk } from './fakes';
 
-const target = (i: number) => ({ mediaKey: `lib-${i}`, dedupKey: fakeDedupKey(i) });
+const target = (i: number) => ({ mediaKey: mk(`lib-${i}`), dedupKey: fakeDedupKey(i) });
 
 describe('the real trash', () => {
   it('trashes and restores, counting only what is really in the trash afterwards', async () => {
@@ -147,7 +147,7 @@ describe('the trash queue with the real trash', () => {
 
   it('a passing failure is sent again on a later pass, without re-approving', async () => {
     const { review, google, deps } = await setup();
-    await review.recordDecision('account-a', 'g1', 'APPROVED', [target(1)], ['lib-0', 'lib-1'], NOW);
+    await review.recordDecision('account-a', 'g1', 'APPROVED', [target(1)], [mk('lib-0'), mk('lib-1')], NOW);
     google.fail = { error: { kind: 'TRANSIENT', message: 'connection reset' }, workDone: false };
     await processTrashQueue(deps);
     expect(await review.jobs('account-a', ['UNCERTAIN'])).toHaveLength(1);
@@ -163,7 +163,7 @@ describe('the trash queue with the real trash', () => {
       if (op === 'moveToTrash') google.fail = { error: { kind: 'RPC_ERROR', message: 'RPC XwAOJf returned error code 9', rpcCode: 9 }, workDone: false };
       return google.run(account, op, params);
     });
-    await review.recordDecision('account-a', 'g1', 'APPROVED', [target(1)], ['lib-0', 'lib-1'], NOW);
+    await review.recordDecision('account-a', 'g1', 'APPROVED', [target(1)], [mk('lib-0'), mk('lib-1')], NOW);
     for (let pass = 0; pass < MAX_SENDS_PER_PHOTO * 3; pass++) await processTrashQueue(deps);
     expect(google.changes()).toEqual(Array.from({ length: MAX_SENDS_PER_PHOTO }, () => `moveToTrash: ${fakeDedupKey(1)}`));
     expect(await review.jobs('account-a', ['FAILED'])).toMatchObject([{
@@ -187,7 +187,7 @@ describe('the trash queue with the real trash', () => {
       return google.run(account, op, params);
     });
     deps.batchSize = 1;
-    await review.recordDecision('account-a', 'g1', 'APPROVED', [target(1), target(2)], ['lib-0', 'lib-1', 'lib-2'], NOW);
+    await review.recordDecision('account-a', 'g1', 'APPROVED', [target(1), target(2)], [mk('lib-0'), mk('lib-1'), mk('lib-2')], NOW);
 
     expect((await processTrashQueue(deps)).waitingReason).toBe(INCOMPATIBLE_TEXT);
     expect((await readTrashQueueStatus(deps)).waitingReason).toBe(INCOMPATIBLE_TEXT);
@@ -205,7 +205,7 @@ describe('the trash queue with the real trash', () => {
 
   it('while Google is limiting requests the queue waits, saying so, and contacts Google not at all', async () => {
     const { review, google, deps, later } = await setup();
-    await review.recordDecision('account-a', 'g1', 'APPROVED', [target(1)], ['lib-0', 'lib-1'], NOW);
+    await review.recordDecision('account-a', 'g1', 'APPROVED', [target(1)], [mk('lib-0'), mk('lib-1')], NOW);
     google.fail = { error: { kind: 'RATE_LIMIT', message: 'HTTP 429' }, workDone: false };
     expect((await processTrashQueue(deps)).waitingReason).toBe('Waiting: Google is limiting requests; trying again in a minute.');
     const calls = google.calls.length;
@@ -220,7 +220,7 @@ describe('the trash queue with the real trash', () => {
   it('when the trash cannot be read after a restore, the queue rests a minute, saying so, then finishes the restore', async () => {
     const { review, google, deps, later } = await setup();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    await review.recordDecision('account-a', 'g1', 'APPROVED', [target(1)], ['lib-0', 'lib-1'], NOW);
+    await review.recordDecision('account-a', 'g1', 'APPROVED', [target(1)], [mk('lib-0'), mk('lib-1')], NOW);
     await processTrashQueue(deps);
     await review.undoLast('account-a', NOW);
     // As behind a VPN that blocks it: the restore goes through, but the trash can't be listed.
@@ -242,7 +242,7 @@ describe('the trash queue with the real trash', () => {
 
   it('undo restores a photo already in the real trash', async () => {
     const { review, google, deps } = await setup();
-    await review.recordDecision('account-a', 'g1', 'APPROVED', [target(1)], ['lib-0', 'lib-1'], NOW);
+    await review.recordDecision('account-a', 'g1', 'APPROVED', [target(1)], [mk('lib-0'), mk('lib-1')], NOW);
     await processTrashQueue(deps);
     expect(google.trash.has(fakeDedupKey(1))).toBe(true);
     await review.undoLast('account-a', NOW);

@@ -4,13 +4,13 @@
 import { describe, expect, it } from 'vitest';
 import { calibrationReport, decisionItems, groupingSettings, reviewQueue, type ActiveDecision, type AnalysedPhoto } from '../../src/app/duplicates/rules';
 import { ALL_PROTECTED } from '../../src/app/shared/preferences';
-import { fakeDedupKey, fakeItem, FakePhotos, newStore, NOW, scan } from './fakes';
+import { fakeDedupKey, fakeItem, FakePhotos, newStore, NOW, scan, mk } from './fakes';
 
 /** A unit vector at [degrees]: photos 3° apart are 99.9% similar, 60° apart 50%. */
 const at = (degrees: number) => Float32Array.from([Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)]);
 
 const photo = (index: number, sharpness = 100): AnalysedPhoto => ({
-  mediaKey: `lib-${index}`, sharpness, clipped: 0, analysedAtMs: NOW, uploadedAtMs: null, width: 4000, height: 3000,
+  mediaKey: mk(`lib-${index}`), sharpness, clipped: 0, analysedAtMs: NOW, uploadedAtMs: null, width: 4000, height: 3000,
 });
 
 async function library() {
@@ -44,10 +44,10 @@ describe('duplicate rules from Kotlin', () => {
     const photos = [photo(0), photo(1), photo(2), photo(3), photo(4)];
     const vectors = [at(0), at(2), at(4), at(1), at(70)];
     const group = reviewQueue(snapshot, NOW, photos, vectors, [], groupingSettings(140), ALL_PROTECTED, new Map()).pending[0]!;
-    expect(decisionItems(group, 'APPROVED', new Set(['lib-2', 'lib-0']))).toEqual([{ mediaKey: 'lib-0', dedupKey: fakeDedupKey(0) }, { mediaKey: 'lib-2', dedupKey: fakeDedupKey(2) }]);
-    expect(() => decisionItems(group, 'APPROVED', new Set(['lib-3']))).toThrow('Only eligible photos can be trashed'); // the favourite
+    expect(decisionItems(group, 'APPROVED', new Set([mk('lib-2'), mk('lib-0')]))).toEqual([{ mediaKey: 'lib-0', dedupKey: fakeDedupKey(0) }, { mediaKey: 'lib-2', dedupKey: fakeDedupKey(2) }]);
+    expect(() => decisionItems(group, 'APPROVED', new Set([mk('lib-3')]))).toThrow('Only eligible photos can be trashed'); // the favourite
     expect(() => decisionItems(group, 'APPROVED', new Set())).toThrow('Nothing is selected for the trash');
-    expect(decisionItems(group, 'KEPT', new Set(['lib-0']))).toEqual([]);
+    expect(decisionItems(group, 'KEPT', new Set([mk('lib-0')]))).toEqual([]);
   });
 
   it('a kept group does not come back, and nothing can be grouped before a scan', async () => {
@@ -65,7 +65,7 @@ describe('duplicate rules from Kotlin', () => {
     const photos = [photo(0), photo(1), photo(2), photo(3), photo(4)];
     const vectors = [at(0), at(2), at(4), at(1), at(70)];
     const before = reviewQueue(snapshot, NOW, photos, vectors, [], groupingSettings(140), ALL_PROTECTED, new Map()).pending[0]!;
-    const keptKey = 'lib-1';
+    const keptKey = mk('lib-1');
     expect(before.members.find((m) => m.mediaKey === keptKey)!.selectable).toBe(true);
     const group = reviewQueue(snapshot, NOW, photos, vectors, [], groupingSettings(140), ALL_PROTECTED, new Map([[keptKey, 'clutter']])).pending[0]!;
     expect(group.id).toBe(before.id);

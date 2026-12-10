@@ -1,13 +1,14 @@
 // "Which photos look most like this one?": the core of Search's "More like selected" (M5).
 // Fingerprints are L2-normalised, so the dot product is the cosine similarity.
 
+import type { MediaKey } from '../../shared/ids';
 export interface Fingerprint {
-  mediaKey: string;
+  mediaKey: MediaKey;
   vector: Float32Array;
 }
 
 export interface Match {
-  mediaKey: string;
+  mediaKey: MediaKey;
   /** Cosine similarity, 1 = the same spot in "meaning space". */
   similarity: number;
 }

@@ -21,6 +21,7 @@ import { IndexedDbChoicesStore, trashedLabels, type NewChoice } from './choices'
 import { SHIPPED, type ShippedList } from './shipped';
 import { HARD_TO_SAY, type Place } from './places';
 import { sortLibrary } from './sorting';
+import type { MediaKey } from '../../shared/ids';
 
 /** The saved data the tab reads and writes; tests pass their own. */
 export interface CategoriesStores {
@@ -86,7 +87,7 @@ async function loadLibrary(stores: CategoriesStores, account: string, nowMs: num
   const classified = new Map(classification.items.map((i) => [i.mediaKey, i]));
   const wouldProtect = new Map(allOn.items.map((i) => [i.mediaKey, i.protectionReasons as ProtectionReason[]]));
   const googleScreenshots = new Set(snapshot.googleScreenshotMediaKeys);
-  const photos = new Map<string, CategoriesPhoto>();
+  const photos = new Map<MediaKey, CategoriesPhoto>();
   let photosInLibrary = 0;
   for (const item of snapshot.items) {
     if (item.mediaType !== 'PHOTO') continue;
@@ -120,7 +121,7 @@ async function loadLibrary(stores: CategoriesStores, account: string, nowMs: num
  * What would protect a photo with every protection on. Both classifications are of the same scan, so every photo has an
  * entry; a missing one is a bug, not "nothing would protect it".
  */
-export function reasonsWithAllOn(wouldProtect: ReadonlyMap<string, ProtectionReason[]>, mediaKey: string): ProtectionReason[] {
+export function reasonsWithAllOn(wouldProtect: ReadonlyMap<string, ProtectionReason[]>, mediaKey: MediaKey): ProtectionReason[] {
   const reasons = wouldProtect.get(mediaKey);
   if (!reasons) throw new Error('A photo of the scan is missing from its classification with every protection on.');
   return reasons;
@@ -131,7 +132,7 @@ export function reasonsWithAllOn(wouldProtect: ReadonlyMap<string, ProtectionRea
  * classification (duplicates/queueForTrash.ts), as Search's sweep does: one protected, gone or queued elsewhere since is left out, never trashed.
  * Nothing goes while the scan can't be trusted. The batch's photos are recorded as trashed from [place], with its name.
  */
-async function trash(stores: CategoriesStores, account: string, place: PlaceInfo, mediaKeys: string[], list: string, nowMs: number, wake: () => void): Promise<CategoryTrashResult> {
+async function trash(stores: CategoriesStores, account: string, place: PlaceInfo, mediaKeys: MediaKey[], list: string, nowMs: number, wake: () => void): Promise<CategoryTrashResult> {
   const result = await queueForTrash(stores, account, mediaKeys, `${BATCH_PREFIX}${place.id}:${nowMs}`, nowMs, wake, UNUSABLE_SCAN);
   const { queued, decisionId } = result;
   if (decisionId === null) return result;

@@ -49,6 +49,7 @@ import { STARTING_TRIP_SETTINGS } from '../../src/app/search/trips';
 import { FACE_VOTE_OFF, faceVoteProblem } from '../../src/app/search/clutterFaces';
 import { SHARPNESS_CHECK_OFF } from '../../src/app/search/clutterSharpness';
 import { addAxisCategory, draftOf, draftProblems, exceptionChanges, exceptionProblems, listChanges, listOf, draftTags, draftSections, isShipped, readAxisList, saveAxisList, setAxis, setTag, setVerdict, verdictChoices, verdictsFor } from '../../src/app/search/clutterEdits';
+import { mk } from './fakes';
 
 const v = (...xs: number[]) => Float32Array.from(xs);
 /** No overlap between any of [scored]'s descriptions: pooling as if each stood apart. */
@@ -67,19 +68,19 @@ const categories = [products, people, repairs, shops, museums, carparks, food];
 const scored: ScoredAxis[] = categories.map((category, i) => ({ category, vectors: [v(...categories.map((_, j) => (i === j ? 1 : 0)))] }));
 const settings: AxisSettings = PLAIN_AXIS_SETTINGS.raw;
 const trashable: ClutterPhoto = { eligible: true, approved: false };
-const outcome = (row: Float32Array, exceptions: PairException[] = [], s = settings) => axisOutcome(matchAxes('p', row, scored, free(scored), s), categories, exceptions);
+const outcome = (row: Float32Array, exceptions: PairException[] = [], s = settings) => axisOutcome(matchAxes(mk('p'), row, scored, free(scored), s), categories, exceptions);
 
 describe('clutter by subject and setting', () => {
   it('picks the best subject and the best setting, each against its own axis only', () => {
     // A selfie in a supermarket: the shop scores higher than the selfie, but they don't compete.
-    const m = matchAxes('selfie', v(0.6, 0.63, 0.3, 0.7, 0.4, 0.3, 0), scored, free(scored), settings);
+    const m = matchAxes(mk('selfie'), v(0.6, 0.63, 0.3, 0.7, 0.4, 0.3, 0), scored, free(scored), settings);
     expect(m.subject).toMatchObject({ best: 1, score: expect.closeTo(0.63, 5), lead: expect.closeTo(0.03, 5), counts: true });
     expect(m.setting).toMatchObject({ best: 3, score: expect.closeTo(0.7, 5), lead: expect.closeTo(0.3, 5), counts: true });
     // A close call on one axis: no say.
-    expect(matchAxes('p', v(0.6, 0.59, 0.3, 0.7, 0.4, 0.3, 0), scored, free(scored), settings).subject.counts).toBe(false);
+    expect(matchAxes(mk('p'), v(0.6, 0.59, 0.3, 0.7, 0.4, 0.3, 0), scored, free(scored), settings).subject.counts).toBe(false);
     // A category's own minimum lead, and an axis's minimum score.
-    expect(matchAxes('p', v(0.6, 0.63, 0.3, 0.7, 0.4, 0.3, 0), scored, free(scored), { ...settings, margins: { people: 0.05 } }).subject.counts).toBe(false);
-    expect(matchAxes('p', v(0.6, 0.63, 0.3, 0.7, 0.4, 0.3, 0), scored, free(scored), { ...settings, setting: { minScore: 0.8, margin: 0.02 } }).setting.counts).toBe(false);
+    expect(matchAxes(mk('p'), v(0.6, 0.63, 0.3, 0.7, 0.4, 0.3, 0), scored, free(scored), { ...settings, margins: { people: 0.05 } }).subject.counts).toBe(false);
+    expect(matchAxes(mk('p'), v(0.6, 0.63, 0.3, 0.7, 0.4, 0.3, 0), scored, free(scored), { ...settings, setting: { minScore: 0.8, margin: 0.02 } }).setting.counts).toBe(false);
   });
 
   it('decides by the pair: a keeper near the top keeps, clutter must be clearly ahead of all that is not clutter', () => {
@@ -109,17 +110,17 @@ describe('clutter by subject and setting', () => {
     const faced = [products, { ...people, needsFace: true as const }, repairs, shops, museums, carparks, food];
     const fs: ScoredAxis[] = faced.map((category, i) => ({ category, vectors: [v(...faced.map((_, j) => (i === j ? 1 : 0)))] }));
     const cake = v(0.3, 0.65, 0.3, 0.7, 0.4, 0.3, 0.6);
-    const at = (f: boolean | null) => axisOutcome(matchAxes('p', cake, fs, free(fs), settings, f), faced, []);
+    const at = (f: boolean | null) => axisOutcome(matchAxes(mk('p'), cake, fs, free(fs), settings, f), faced, []);
     // A face, or not looked at yet: People keeps, as always.
     expect(at(true)).toEqual({ verdict: 'keep', category: 1, reason: 'People keeps' });
     expect(at(null)).toEqual({ verdict: 'keep', category: 1, reason: 'People keeps' });
     // No face: People is out, as if not in the list, and Food leads (neutral): nothing offers it.
-    const none = matchAxes('p', cake, fs, free(fs), settings, false);
+    const none = matchAxes(mk('p'), cake, fs, free(fs), settings, false);
     expect(none.faced).toBe(false);
     expect(none.subject.best).toBe(6);
     expect(at(false).verdict).toBe('none');
     // Out of the pools too: Products 0.62 against Food 0.6 alone, not People's 0.65, so it counts.
-    expect(axisOutcome(matchAxes('p', v(0.66, 0.65, 0.3, 0.7, 0.4, 0.3, 0.6), fs, free(fs), settings, false), faced, []).verdict).toBe('clutter');
+    expect(axisOutcome(matchAxes(mk('p'), v(0.66, 0.65, 0.3, 0.7, 0.4, 0.3, 0.6), fs, free(fs), settings, false), faced, []).verdict).toBe('clutter');
     // The hover card says what was left out; with faces given, it works out whether one counts with the face vote's checks.
     const card = axisBreakdown(cake, fs, free(fs), settings, [], 3, []);
     expect(card.sides[0]!.detail).toMatch(/· without a face \(no face found\), People left out$/);
@@ -129,7 +130,7 @@ describe('clutter by subject and setting', () => {
     expect(card.sides[0]!.rows.map((r) => r.label)).not.toContain('People');
     expect(axisBreakdown(cake, fs, free(fs), settings, [], 3, null).sides[0]!.detail).not.toMatch(/without a face/);
     // A category that doesn't need one is never left out.
-    expect(axisOutcome(matchAxes('p', cake, scored, free(scored), settings, false), categories, []).verdict).toBe('keep');
+    expect(axisOutcome(matchAxes(mk('p'), cake, scored, free(scored), settings, false), categories, []).verdict).toBe('keep');
   });
 
   it('lets an exception for the exact pair decide, when both count', () => {
@@ -150,7 +151,7 @@ describe('clutter by subject and setting', () => {
       ['close', v(0.61, 0.3, 0.3, 0.7, 0.4, 0.3, 0.6), trashable],
       ['protected product', v(0.7, 0.4, 0.3, 0.7, 0.4, 0.3, 0), { eligible: false, approved: false }],
     ];
-    const matches = rows.map(([k, r]) => matchAxes(k, r, scored, free(scored), settings));
+    const matches = rows.map(([k, r]) => matchAxes(mk(k), r, scored, free(scored), settings));
     const photos = new Map(rows.filter(([, , p]) => p).map(([k, , p]) => [k, p!]));
     const counts = countAxes(matches, categories, [], photos, settings);
     const productsCount = counts.clutter.find((c) => c.category.id === 'products')!;
@@ -162,7 +163,7 @@ describe('clutter by subject and setting', () => {
     expect(counts.keepers.find((c) => c.category.id === 'museums')!.trashable.map((p) => p.mediaKey)).toEqual(['chair in a museum']);
     // Neither clutter nor kept: in a neutral category that counts (the close call's shop), or hard to say.
     expect(counts.totals).toBe('Clutter 2 (40%) · kept 2 (40%) · neutral 1 (20%) · hard to say 0 (0%)');
-    const unclear = matchAxes('unclear', v(0.5, 0.3, 0.3, 0.5, 0.4, 0.49, 0.49), scored, free(scored), settings);
+    const unclear = matchAxes(mk('unclear'), v(0.5, 0.3, 0.3, 0.5, 0.4, 0.49, 0.49), scored, free(scored), settings);
     expect(countAxes([unclear], categories, [], photos, settings).totals).toBe('Clutter 0 (0%) · kept 0 (0%) · neutral 0 (0%) · hard to say 1 (100%)');
     // Pairs of the subject and setting that count, most photos first.
     expect(pairRows(matches, categories, []).map((r) => [r.subject, r.setting, r.verdict, r.count])).toEqual([
@@ -183,7 +184,7 @@ describe('clutter by subject and setting', () => {
       ['undecided', v(0.61, 0.3, 0.3, 0.5, 0.3, 0.49, 0.6), trashable],
       ['protected meal', v(0.3, 0.3, 0.3, 0.7, 0.4, 0.3, 0.7), { eligible: false, approved: false }],
     ];
-    const matches = rows.map(([k, r]) => matchAxes(k, r, scored, free(scored), settings));
+    const matches = rows.map(([k, r]) => matchAxes(mk(k), r, scored, free(scored), settings));
     const counts = countAxes(matches, categories, [], new Map(rows.map(([k, , p]) => [k, p])), settings);
     expect(counts.neither.map((c) => [c.category.id, c.trashable.map((p) => p.mediaKey), c.protectedOrUnknown])).toEqual([['shops', ['close'], 0], ['food', ['meal'], 1]]);
     expect(counts.undecided).toBe('1 photo with neither a subject nor a setting that counts');
@@ -204,7 +205,7 @@ describe('clutter by subject and setting', () => {
       ['meal in a shop', v(0.3, 0.3, 0.3, 0.7, 0.4, 0.3, 0.7)],
       ['product', v(0.7, 0.4, 0.3, 0.7, 0.4, 0.3, 0)],
     ];
-    const matches = rows.map(([k, r]) => matchAxes(k, r, scored, free(scored), settings));
+    const matches = rows.map(([k, r]) => matchAxes(mk(k), r, scored, free(scored), settings));
     const counts = countAxes(matches, categories, exceptions, new Map(rows.map(([k]) => [k, trashable])), settings);
     const ids = (cs: typeof counts.clutter) => cs.filter((c) => c.trashable.length > 0).map((c) => [c.category.id, c.category.label, (c.category as AxisCategory).verdict, c.trashable.map((p) => p.mediaKey)]);
     // A suggestion of its own, named for the exception, a clutter one: its stamps and Open all treat it as clutter.
@@ -351,9 +352,9 @@ describe('clutter by subject and setting', () => {
       ['car park', v(0.5, 0.2, 0.49, 0.3, 0.4, 0.7, 0)],
     ];
     const photos = new Map(rows.map(([k]) => [k, trashable]));
-    const before = rows.map(([k, r]) => matchAxes(k, r, scored, free(scored), settings));
+    const before = rows.map(([k, r]) => matchAxes(mk(k), r, scored, free(scored), settings));
     const buffed = withAxisBuff(settings, 'a selfie', 0.06);
-    const after = rows.map(([k, r]) => matchAxes(k, r, scored, free(scored), buffed));
+    const after = rows.map(([k, r]) => matchAxes(mk(k), r, scored, free(scored), buffed));
     const lists = { before: categories, after: categories, exceptions: { before: [], after: [] } };
     const effects = axisEffects(before, after, lists, photos);
     expect(effects.leaves.map((c) => [c.mediaKey, c.fromDescription])).toEqual([['selfie-ish', 'a product on a shelf']]);
@@ -366,7 +367,7 @@ describe('clutter by subject and setting', () => {
     expect(undone.joins.map((c) => c.mediaKey)).toEqual(['selfie-ish']);
     expect(axisCaption(undone.joins[0]!, lists).map((p) => p.text).join('')).toBe('kept (People) → Products');
     expect(axisSummary('−0.0600 to “a selfie”', undone, lists)).toEqual({ what: '−0.0600 to “a selfie”', leave: '0 photos leave the suggestions', leaveFrom: null, join: '1 photo joins the suggestions', joinTo: 'Products 1', move: null });
-    const moved = axisEffects(before, rows.map(([k, r]) => matchAxes(k, r, scored, free(scored), withAxisBuff(settings, 'a broken item', 0.4))), lists, photos);
+    const moved = axisEffects(before, rows.map(([k, r]) => matchAxes(mk(k), r, scored, free(scored), withAxisBuff(settings, 'a broken item', 0.4))), lists, photos);
     // Both from Products to Repairs, the higher score first.
     expect(moved.moves.map((c) => [c.mediaKey, categories[c.before.category!]!.id, categories[c.after.category!]!.id])).toEqual([['car park', 'products', 'repairs'], ['selfie-ish', 'products', 'repairs']]);
   });
@@ -437,7 +438,7 @@ describe('form: screenshots, decided on their own', () => {
   const notShots = { ...cat('photos', 'form', 'neutral', ['a person holding a phone']), label: 'Not a screenshot', tag: 'Screenshots' };
   const list = [fPeople, fProducts, fShops, shots, notShots];
   const formScored: ScoredAxis[] = list.map((category, i) => ({ category, vectors: [v(...list.map((_, j) => (i === j ? 1 : 0)))] }));
-  const match = (row: Float32Array, s = settings) => matchAxes('p', row, formScored, free(formScored), s);
+  const match = (row: Float32Array, s = settings) => matchAxes(mk('p'), row, formScored, free(formScored), s);
 
   it('says screenshot only when Screenshots is clearly ahead of Not a screenshot, whatever the subject and setting come to', () => {
     // A real screenshot of a chat: 0.7 against 0.58. A screenshot, and its content (a product, in a shop) is clutter too.
@@ -466,7 +467,7 @@ describe('form: screenshots, decided on their own', () => {
     // Too close: neither, named with its best.
     expect(tagOutcome(match(v(0.3, 0.7, 0.6, 0.6, 0.59)), list, 'Screenshots')).toEqual({ verdict: 'none', category: 3, reason: 'Screenshots, too close' });
     // With no form in the list, there are no tags; a tag not in the list comes to nothing.
-    expect(matchAxes('p', v(0.3, 0.7, 0.6), formScored.slice(0, 3), free(formScored.slice(0, 3)), settings).tags).toEqual([]);
+    expect(matchAxes(mk('p'), v(0.3, 0.7, 0.6), formScored.slice(0, 3), free(formScored.slice(0, 3)), settings).tags).toEqual([]);
     expect(tagOutcome(chat, list, 'Poor quality')).toEqual({ verdict: 'none', category: null, reason: 'no Poor quality tag in the list' });
   });
 
@@ -480,7 +481,7 @@ describe('form: screenshots, decided on their own', () => {
     expect(tagOutcome(match(selfieShot, { ...settings, tagStoppers: { Quality: { keepers: ['people'], face: false } } }), list, 'Screenshots').verdict).toBe('clutter');
     // A face stops it only when one counts, and not when the best subject is one the face vote doesn't count against.
     const chatRow = v(0.3, 0.7, 0.6, 0.7, 0.58);
-    const faced = (s: AxisSettings, has: boolean | null) => matchAxes('p', chatRow, formScored, free(formScored), s, has);
+    const faced = (s: AxisSettings, has: boolean | null) => matchAxes(mk('p'), chatRow, formScored, free(formScored), s, has);
     expect(tagOutcome(faced(stops([], true), true), list, 'Screenshots')).toEqual({ verdict: 'none', category: 3, reason: 'Screenshots, stopped by a face' });
     expect(tagOutcome(faced(stops([], true), false), list, 'Screenshots').verdict).toBe('clutter');
     expect(tagOutcome(faced(stops([], true), null), list, 'Screenshots').verdict).toBe('clutter');
@@ -555,7 +556,7 @@ describe('form: screenshots, decided on their own', () => {
       ['selfie shot', v(0.7, 0.3, 0.6, 0.7, 0.58)],
       ['friend', v(0.7, 0.3, 0.6, 0.647, 0.68)],
     ];
-    const counts = countAxes(rows.map(([k, r]) => matchAxes(k, r, formScored, free(formScored), settings)), list, [], new Map(rows.map(([k]) => [k, trashable])), settings);
+    const counts = countAxes(rows.map(([k, r]) => matchAxes(mk(k), r, formScored, free(formScored), settings)), list, [], new Map(rows.map(([k]) => [k, trashable])), settings);
     expect(counts.forms.map((c) => [c.category.id, c.trashable.map((p) => p.mediaKey)])).toEqual([['screenshots', ['chat', 'selfie shot']]]);
     expect(counts.clutter.find((c) => c.category.id === 'products')!.trashable.map((p) => p.mediaKey)).toEqual(['chat']);
     expect(counts.clutter.map((c) => c.category.id)).not.toContain('screenshots');
@@ -592,7 +593,7 @@ describe('tags: each a competition of its own', () => {
   const night = { ...cat('night', 'form', 'neutral', ['city lights at night']), label: 'Night lights', tag: 'Poor quality' };
   const list = [people, shops, shots, notShots, accidental, night];
   const scored: ScoredAxis[] = list.map((category, i) => ({ category, vectors: [v(...list.map((_, j) => (i === j ? 1 : 0)))] }));
-  const match = (row: Float32Array) => matchAxes('p', row, scored, free(scored), settings);
+  const match = (row: Float32Array) => matchAxes(mk('p'), row, scored, free(scored), settings);
 
   it('decides each tag apart: a photo can be in two, and a counterweight holds back its own tag only', () => {
     expect(tagsOf(list)).toEqual(['Screenshots', 'Poor quality']);
@@ -624,8 +625,8 @@ describe('tags: each a competition of its own', () => {
     // Accidental shots moved out of Poor quality into Screenshots: there it competes with Screenshots, which is higher.
     const moved = list.map((c) => (c.id === 'accidental' ? { ...c, tag: 'Screenshots' } : c));
     const movedScored: ScoredAxis[] = moved.map((category, i) => ({ category, vectors: scored[i]!.vectors }));
-    const after = matchAxes('p', v(0.3, 0.3, 0.72, 0.6, 0.7, 0.6), movedScored, free(movedScored), settings);
-    const before = matchAxes('p', v(0.3, 0.3, 0.72, 0.6, 0.7, 0.6), scored, free(scored), settings);
+    const after = matchAxes(mk('p'), v(0.3, 0.3, 0.72, 0.6, 0.7, 0.6), movedScored, free(movedScored), settings);
+    const before = matchAxes(mk('p'), v(0.3, 0.3, 0.72, 0.6, 0.7, 0.6), scored, free(scored), settings);
     const effects = axisEffects([before], [after], { before: list, after: moved, exceptions: { before: [], after: [] } }, new Map([['p', trashable]]));
     expect(effects.leaves.map((c) => c.side)).toEqual([{ tag: 'Poor quality' }]);
     expect(effects.joins).toEqual([]);
@@ -636,7 +637,7 @@ describe('tags: each a competition of its own', () => {
     const one = list.map((c) => (c.axis === 'form' ? { ...c, tag: 'Form' } : c));
     const oneScored: ScoredAxis[] = one.map((category, i) => ({ category, vectors: scored[i]!.vectors }));
     const row = v(0.3, 0.3, 0.75, 0.6, 0.7, 0.6);
-    const [before, after] = [matchAxes('p', row, oneScored, free(oneScored), settings), match(row)];
+    const [before, after] = [matchAxes(mk('p'), row, oneScored, free(oneScored), settings), match(row)];
     const effects = axisEffects([before], [after], { before: one, after: list, exceptions: { before: [], after: [] } }, new Map([['p', trashable]]));
     // Screenshots offers it in both: no change. Accidental shots, apart now, offers it too: it joins.
     expect(effects.leaves).toEqual([]);
@@ -680,7 +681,7 @@ describe('pooling, where descriptions that overlap share a vote', () => {
   alike.values[1 * width + 2] = 0.9;
   alike.values[2 * width + 1] = 0.9;
   const pooling = { ...settings, pooling: 0.02 };
-  const verdict = (row: Float32Array, overlap: Overlap, s: AxisSettings) => axisOutcome(matchAxes('skyline', row, poolScored, overlap, s), list, []).verdict;
+  const verdict = (row: Float32Array, overlap: Overlap, s: AxisSettings) => axisOutcome(matchAxes(mk('skyline'), row, poolScored, overlap, s), list, []).verdict;
   // A skyline: "tools" 0.66 just ahead; a city view and a landscape 0.63, a landmark 0.625.
   const skyline = v(0.66, 0.63, 0.63, 0.625, 0.5);
   // The same with no landmark in it.
@@ -688,14 +689,14 @@ describe('pooling, where descriptions that overlap share a vote', () => {
 
   it('with no pooling, only the best counts: Tools is 0.03 ahead and the keepers, 0.03 behind, are not heard', () => {
     expect(verdict(skyline, alike, settings)).toBe('clutter');
-    const m = matchAxes('skyline', skyline, poolScored, alike, settings);
+    const m = matchAxes(mk('skyline'), skyline, poolScored, alike, settings);
     expect(m.subject).toMatchObject({ best: 0, lead: expect.closeTo(0.03, 5), ownScore: expect.closeTo(0.66, 5), rivalScore: expect.closeTo(0.63, 5), keeper: null });
     expect(m.subject.votes.size).toBe(0);
   });
 
   it('two descriptions that overlap count about once; one that stands apart adds a vote of its own', () => {
     // Views 1, the landscape 1 × (1 − 0.9) = 0.1, the landmark exp(−0.25) = 0.78: keep pools to 0.6426, within 0.02 of Tools, heard.
-    const m = matchAxes('skyline', skyline, poolScored, alike, pooling);
+    const m = matchAxes(mk('skyline'), skyline, poolScored, alike, pooling);
     expect(m.subject.keeper).toMatchObject({ index: 1 });
     expect(verdict(skyline, alike, pooling)).toBe('keep');
     expect(m.subject.votes.get(1)).toBeCloseTo(1, 5);
@@ -708,15 +709,15 @@ describe('pooling, where descriptions that overlap share a vote', () => {
     // Without pooling keepers (2026-11-28): Views' best alone, 0.63, is 0.03 behind Tools' pool, not heard. Tools is still
     // too close to count against the pooled rest, so the skyline is offered by nothing either way.
     // No keepers close behind at all: only a keeper that leads keeps, so Views isn't heard however it's pooled.
-    expect(matchAxes('skyline', skyline, poolScored, alike, { ...pooling, keepersCloseBehind: false }).subject.keeper).toBeNull();
-    const unpooled = matchAxes('skyline', skyline, poolScored, alike, { ...pooling, poolKeepers: false });
+    expect(matchAxes(mk('skyline'), skyline, poolScored, alike, { ...pooling, keepersCloseBehind: false }).subject.keeper).toBeNull();
+    const unpooled = matchAxes(mk('skyline'), skyline, poolScored, alike, { ...pooling, poolKeepers: false });
     expect(unpooled.subject.keeper).toBeNull();
     expect(unpooled.subject.counts).toBe(false);
     expect(verdict(skyline, alike, { ...pooling, poolKeepers: false })).not.toBe('clutter');
   });
 
   it('the lead is between pools: clutter pooled against everything that is not clutter pooled', () => {
-    const m = matchAxes('skyline', skyline, poolScored, alike, pooling);
+    const m = matchAxes(mk('skyline'), skyline, poolScored, alike, pooling);
     // Tools alone: its pool is its score.
     expect(m.subject.ownScore).toBeCloseTo(0.66, 5);
     expect(m.subject.rivalScore).toBeCloseTo(0.63 + 0.02 * Math.log(1 + 0.1 + Math.exp(-0.25)), 4);
@@ -731,18 +732,18 @@ describe('pooling, where descriptions that overlap share a vote', () => {
     const tri: ScoredAxis[] = [tools, views, streetsSubject, place].map((category, k) => ({ category, vectors: category.descriptions.map((_, i) => v(...Array.from({ length: 5 }, (_, j) => (j === [0, 1, 3, 4][k]! + (k === 1 ? i : 0) ? 1 : 0)))) }));
     const row = v(0.66, 0.645, 0.2, 0.645, 0.3);
     const strict = { ...pooling, keepersCloseBehind: false };
-    const together = matchAxes('p', row, tri, apart(5), strict);
+    const together = matchAxes(mk('p'), row, tri, apart(5), strict);
     expect(together.subject.rivalScore).toBeCloseTo(0.645 + 0.02 * Math.log(2), 6);
     expect(together.subject.counts).toBe(false);
-    const separate = matchAxes('p', row, tri, apart(5), { ...strict, poolApart: true });
+    const separate = matchAxes(mk('p'), row, tri, apart(5), { ...strict, poolApart: true });
     expect(separate.subject.rivalScore).toBeCloseTo(0.645, 6);
     expect(separate.subject.lead).toBeCloseTo(0.015, 6);
     // On a tie, the verdict met first: Views, the keeper.
     expect(separate.subject.rival).toBe(1);
     // Needing 0.01, Tools counts apart but not together.
     const less = { ...strict, margins: { tools: 0.01 } };
-    expect(matchAxes('p', row, tri, apart(5), less).subject.counts).toBe(false);
-    expect(matchAxes('p', row, tri, apart(5), { ...less, poolApart: true }).subject.counts).toBe(true);
+    expect(matchAxes(mk('p'), row, tri, apart(5), less).subject.counts).toBe(false);
+    expect(matchAxes(mk('p'), row, tri, apart(5), { ...less, poolApart: true }).subject.counts).toBe(true);
     // The card names the rival pool's verdict.
     const two = v(0.66, 0.645, 0.645, 0.2, 0.3);
     expect(axisBreakdown(two, tri, apart(5), { ...strict, poolApart: true }, [], 3).sides[0]!.detail).toMatch(/ahead of the top 2 keeper votes/);
@@ -754,18 +755,18 @@ describe('pooling, where descriptions that overlap share a vote', () => {
     const lone = cat('lone', 'subject', 'clutter', ['x']);
     const place = cat('place', 'setting', 'neutral', ['p']);
     const s: ScoredAxis[] = [lone, many, place].map((category, k) => ({ category, vectors: category.descriptions.map((_, i) => v(...Array.from({ length: 7 }, (_, j) => (j === [0, 1, 6][k]! + (k === 1 ? i : 0) ? 1 : 0)))) }));
-    const m = matchAxes('p', v(0.5, 0.6, 0.6, 0.6, 0.6, 0.6, 0.3), s, apart(7), pooling);
+    const m = matchAxes(mk('p'), v(0.5, 0.6, 0.6, 0.6, 0.6, 0.6, 0.3), s, apart(7), pooling);
     // Five level keepers: 0.6 + 0.02 × ln 3, not ln 5.
     expect(m.subject.ownScore).toBeCloseTo(0.6 + 0.02 * Math.log(3), 6);
     // Three of the five keepers' descriptions (places 1 to 5) vote; the votes also hold the clutter pool's one.
     expect([...m.subject.votes.keys()].filter((at) => at >= 1 && at <= 5)).toHaveLength(3);
     // As many as the setting says (2026-11-27): all five, or the best alone.
-    const five = matchAxes('p', v(0.5, 0.6, 0.6, 0.6, 0.6, 0.6, 0.3), s, apart(7), { ...pooling, pooledVotes: 5 });
+    const five = matchAxes(mk('p'), v(0.5, 0.6, 0.6, 0.6, 0.6, 0.6, 0.3), s, apart(7), { ...pooling, pooledVotes: 5 });
     expect(five.subject.ownScore).toBeCloseTo(0.6 + 0.02 * Math.log(5), 6);
     expect([...five.subject.votes.keys()].filter((at) => at >= 1 && at <= 5)).toHaveLength(5);
-    expect(matchAxes('p', v(0.5, 0.6, 0.6, 0.6, 0.6, 0.6, 0.3), s, apart(7), { ...pooling, pooledVotes: 1 }).subject.ownScore).toBeCloseTo(0.6, 6);
+    expect(matchAxes(mk('p'), v(0.5, 0.6, 0.6, 0.6, 0.6, 0.6, 0.3), s, apart(7), { ...pooling, pooledVotes: 1 }).subject.ownScore).toBeCloseTo(0.6, 6);
     for (const bad of [0, 2.5, 21]) {
-      expect(() => matchAxes('p', v(0.5, 0.6, 0.6, 0.6, 0.6, 0.6, 0.3), s, apart(7), { ...pooling, pooledVotes: bad })).toThrow(`The votes a pool counts must be a whole number from 1 to 20 (${bad})`);
+      expect(() => matchAxes(mk('p'), v(0.5, 0.6, 0.6, 0.6, 0.6, 0.6, 0.3), s, apart(7), { ...pooling, pooledVotes: bad })).toThrow(`The votes a pool counts must be a whole number from 1 to 20 (${bad})`);
     }
   });
 
@@ -783,10 +784,10 @@ describe('pooling, where descriptions that overlap share a vote', () => {
     const all = { ...pooling, pooledVotes: 4 };
     const counted = (m: ReturnType<typeof matchAxes>) => [...m.subject.votes.keys()].filter((at) => at <= 4).length;
     // Off: four clutter votes (a, b and two of those below the keeper).
-    const off = matchAxes('p', row, s, apart(width), all);
+    const off = matchAxes(mk('p'), row, s, apart(width), all);
     expect(counted(off)).toBe(4);
     // On: two, the run before the keeper; the keeper's own pool is the keeper alone.
-    const on = matchAxes('p', row, s, apart(width), { ...all, pooledRuns: true });
+    const on = matchAxes(mk('p'), row, s, apart(width), { ...all, pooledRuns: true });
     expect(counted(on)).toBe(2);
     expect(on.subject.ownScore).toBeCloseTo(0.7 + 0.02 * Math.log(2), 6);
     expect(on.subject.rivalScore).toBeCloseTo(0.69, 6);
@@ -811,8 +812,8 @@ describe('pooling, where descriptions that overlap share a vote', () => {
   });
 
   it('refuses overlaps that do not fit the descriptions, and pooling below 0', () => {
-    expect(() => matchAxes('p', skyline, poolScored, apart(4), settings)).toThrow("The overlaps (4) don't fit the descriptions (5)");
-    expect(() => matchAxes('p', skyline, poolScored, alike, { ...settings, pooling: -0.01 })).toThrow('Pooling must be 0 or more');
+    expect(() => matchAxes(mk('p'), skyline, poolScored, apart(4), settings)).toThrow("The overlaps (4) don't fit the descriptions (5)");
+    expect(() => matchAxes(mk('p'), skyline, poolScored, alike, { ...settings, pooling: -0.01 })).toThrow('Pooling must be 0 or more');
   });
 });
 

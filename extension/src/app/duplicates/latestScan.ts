@@ -16,6 +16,7 @@ import type { IndexedDbPreferences, ProtectionChoices } from '../shared/preferen
 import { loadKept, type KeptBy } from '../shared/kept';
 import type { IndexedDbChoicesStore } from '../categories/choices';
 import type { IndexedDbReviewStore } from './reviewStore';
+import type { MediaKey } from '../../shared/ids';
 
 /** The saved data the latest scan is read from. */
 export interface LatestScanStores {
@@ -44,9 +45,9 @@ export type LatestScan =
     classifiedAtMs: number;
     classification: Classification;
     /** Photos in an active approval (queued for the trash or already there), by media key. */
-    approved: ReadonlySet<string>;
+    approved: ReadonlySet<MediaKey>;
     /** The photos the user kept, with why; [classification] has them protected (KEPT_BY_YOU). */
-    kept: ReadonlyMap<string, KeptBy>;
+    kept: ReadonlyMap<MediaKey, KeptBy>;
   };
 
 /**

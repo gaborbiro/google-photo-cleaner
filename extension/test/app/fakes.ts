@@ -13,19 +13,25 @@ import type { ScanStats } from '../../src/app/shared/runStats';
 import { runScan, type ScanOutcome, type ScanPolicy, type ScanProgress } from '../../src/app/scan/session';
 import { SCREENSHOTS_DOCUMENT_KIND, SourceError, type Page, type PhotosSource } from '../../src/app/scan/source';
 import type { OpError, OpResult, PageOp } from '../../src/shared/protocol';
+import { dedupKeyOf, mediaKeyOf, type DedupKey, type MediaKey } from '../../src/shared/ids';
+
+/** A media key made up for a test (src/shared/ids.ts). */
+export const mk = (key: string): MediaKey => mediaKeyOf(key);
+/** A dedup key made up for a test. */
+export const dk = (key: string): DedupKey => dedupKeyOf(key);
 
 /**
  * The dedup key of fake item [index]: of the usual form (27 characters), as Google sends them, so
  * the shared rules judge the item like a real one.
  */
-export function fakeDedupKey(index: number): string {
-  return `dedup-${index}`.padEnd(27, 'x');
+export function fakeDedupKey(index: number): DedupKey {
+  return dk(`dedup-${index}`.padEnd(27, 'x'));
 }
 
 /** Synthetic library item; keys are derived from [index] and never resemble real ones. */
 export function fakeItem(index: number, opts: Partial<Pick<InventoryItem, 'isFavourite' | 'isArchived' | 'isOwned' | 'mediaType'>> = {}): InventoryItem {
   return {
-    mediaKey: `lib-${index}`,
+    mediaKey: mk(`lib-${index}`),
     dedupKey: fakeDedupKey(index),
     takenAtMs: 10_000_000 - index * 1_000,
     takenOffsetMs: 3_600_000, locationField: 'EMPTY',
@@ -58,7 +64,7 @@ export function fakeAlbum(key: string, memberIndexes: number[], opts: { reported
       modifiedAt: 'modifiedAt' in opts ? opts.modifiedAt! : 1_000,
       authKey: null,
     },
-    members: memberIndexes.map((i) => ({ mediaKey: `${key}-entry-${i}`, dedupKey: fakeDedupKey(i) })),
+    members: memberIndexes.map((i) => ({ mediaKey: mk(`${key}-entry-${i}`), dedupKey: fakeDedupKey(i) })),
   };
 }
 
@@ -264,7 +270,7 @@ export class FakeTrash implements TrashService {
     return targets.map((t) => ({ dedupKey: t.dedupKey, succeeded: true, error: null }));
   }
 
-  async inTrash(account: string, dedupKeys: string[]): Promise<Map<string, boolean>> {
+  async inTrash(account: string, dedupKeys: DedupKey[]): Promise<Map<DedupKey, boolean>> {
     return new Map(dedupKeys.map((k) => [k, this.held.has(`${account}/${k}`)]));
   }
 }

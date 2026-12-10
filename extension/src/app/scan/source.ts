@@ -6,6 +6,7 @@ import type { AlbumDto, AlbumItemsPageDto, AlbumsPageDto, DocumentAlbumsDto, Lib
 import type { ErrorKind, OpResult, ReadOp } from '../../shared/protocol';
 import { requestDetails, type RequestDetails } from '../shared/problemLog';
 import type { AlbumRecord, EntryRef, InventoryItem } from './model';
+import type { MediaKey } from '../../shared/ids';
 
 /**
  * Google Photos closed or signed out: a scan or analysis waits for it, and carries on by itself when
@@ -81,7 +82,7 @@ export const SCREENSHOTS_DOCUMENT_KIND = 14;
  * link when that one has expired.
  */
 export interface LibraryPhoto {
-  mediaKey: string;
+  mediaKey: MediaKey;
   mediaType: 'PHOTO' | 'VIDEO' | null;
   /** Absent when the scan that listed it didn't keep upload times yet ([InventoryItem.uploadedAtMs]). */
   uploadedAtMs?: number | null;

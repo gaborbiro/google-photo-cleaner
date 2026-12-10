@@ -5,6 +5,7 @@
 
 import type { Face } from '../ai/faces';
 import type { Overlap, ScoredAxis } from './clutterAxes';
+import type { MediaKey } from '../../shared/ids';
 
 /** The face vote's settings, part of the raw scores' settings ([AxisSettings.faces]). */
 export interface FaceVote {
@@ -195,7 +196,7 @@ export function faceScore(strength: number | null, range: FaceRange, weight: num
 export interface WithFaces {
   scored: ScoredAxis[];
   overlap: Overlap;
-  rows: Map<string, Float32Array>;
+  rows: Map<MediaKey, Float32Array>;
   looked: number;
 }
 
@@ -204,7 +205,7 @@ export interface WithFaces {
  * them), scored by [faceScore] from [faces] (by photo; a photo not looked at yet counts as without a face, and
  * [WithFaces.looked] says how many were). It overlaps with no other description, so it pools as a vote of its own.
  */
-export function withFaceVote(scored: ScoredAxis[], overlap: Overlap, rows: ReadonlyMap<string, Float32Array>, faces: ReadonlyMap<string, readonly Face[]>, vote: FaceVote): WithFaces {
+export function withFaceVote(scored: ScoredAxis[], overlap: Overlap, rows: ReadonlyMap<MediaKey, Float32Array>, faces: ReadonlyMap<MediaKey, readonly Face[]>, vote: FaceVote): WithFaces {
   const problem = faceVoteProblem(vote);
   if (problem !== null) throw new Error(`The face vote can’t be used: ${problem}`);
   const k = scored.findIndex((s) => s.category.id === FACE_CATEGORY && s.category.axis === 'subject');
@@ -227,7 +228,7 @@ export function withFaceVote(scored: ScoredAxis[], overlap: Overlap, rows: Reado
       values[a * wider + b] = a === at || b === at ? (a === b ? 1 : 0) : overlap.values[from(a) * width + from(b)]!;
     }
   }
-  const out = new Map<string, Float32Array>();
+  const out = new Map<MediaKey, Float32Array>();
   let looked = 0;
   for (const [key, row] of rows) {
     if (row.length !== width) throw new Error(`A photo's scores (${row.length}) don't fit the descriptions (${width})`);

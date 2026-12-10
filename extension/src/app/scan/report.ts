@@ -8,6 +8,7 @@ import type { Job } from '../shared/job';
 import type { ProtectionChoices } from '../shared/preferences';
 import type { IndexedDbInventoryStore } from './inventoryStore';
 import type { InventorySnapshot, StoredMediaType } from './model';
+import type { DedupKey, MediaKey } from '../../shared/ids';
 
 export type Eligibility = 'PROTECTED' | 'ELIGIBLE' | 'UNKNOWN';
 export type UnknownReason = 'INVENTORY_INCOMPLETE' | 'INVENTORY_STALE' | 'FAVOURITE_FLAG_MISSING' | 'ARCHIVE_FLAG_MISSING' | 'MEDIA_TYPE_UNKNOWN' | 'DEDUP_KEY_UNUSUAL';
@@ -56,7 +57,7 @@ export interface Classification {
     };
     counts: TypeCounts[];
   };
-  items: { mediaKey: string; dedupKey: string; mediaType: StoredMediaType | null; eligibility: Eligibility; protectionReasons: string[]; unknownReasons: UnknownReason[] }[];
+  items: { mediaKey: MediaKey; dedupKey: DedupKey; mediaType: StoredMediaType | null; eligibility: Eligibility; protectionReasons: string[]; unknownReasons: UnknownReason[] }[];
 }
 
 /**
@@ -75,12 +76,12 @@ export const ALBUMS_READ_TOO_LONG_AGO = 'your albums were last read in full more
  * Applies the shared protection rules to a snapshot, with the user's protection [choices] and the photos the user
  * [kept] (by media key; shared/kept.ts), which are protected always.
  */
-export function classify(snapshot: InventorySnapshot, nowMs: number, choices: ProtectionChoices, kept: ReadonlySet<string> | ReadonlyMap<string, unknown>, maxAgeMs: number = defaultMaxAgeMs()): Classification {
+export function classify(snapshot: InventorySnapshot, nowMs: number, choices: ProtectionChoices, kept: ReadonlySet<MediaKey> | ReadonlyMap<MediaKey, unknown>, maxAgeMs: number = defaultMaxAgeMs()): Classification {
   return JSON.parse(classifyInventoryJson(JSON.stringify(snapshot), nowMs, maxAgeMs, JSON.stringify(choices), JSON.stringify([...kept.keys()]))) as Classification;
 }
 
 /** No photo kept: for the Scan tab's report, which counts Google Photos' own protections only. */
-export const NONE_KEPT: ReadonlySet<string> = new Set();
+export const NONE_KEPT: ReadonlySet<MediaKey> = new Set();
 
 // --- what the screens show ---
 

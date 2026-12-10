@@ -20,6 +20,7 @@ import type { LoadedQueue, ReviewDeps } from './reviewModel';
 import { IndexedDbReviewStore, type TrashJob } from './reviewStore';
 import { groupingSettings, reviewQueue, type AnalysedPhoto, type ReviewQueue } from './rules';
 import { processTrashQueue, readTrashQueueStatus, type TrashQueueDeps, type TrashQueueStatus } from './trash';
+import type { MediaKey } from '../../shared/ids';
 
 /** The saved data the Duplicates review and the trash queue read and write; tests pass their own. */
 export interface DuplicatesStores {
@@ -78,7 +79,7 @@ async function loadQueue(stores: DuplicatesStores, account: string, nowMs: numbe
   });
   // [decided] false: as if nothing were decided or kept, so every group is listed.
   const decisions = !decided ? [] : (await review.activeDecisions(account)).map(({ id, groupId, kind, items, members, createdAtMs }) => ({ id, groupId, kind, items, members, createdAtMs }));
-  const kept: ReadonlyMap<string, KeptBy> = !decided ? new Map() : await loadKept(stores, account);
+  const kept: ReadonlyMap<MediaKey, KeptBy> = !decided ? new Map() : await loadKept(stores, account);
   const choices = await preferences.protection(account);
   const detail = settings?.detail ?? PREFERRED_DETAIL;
   // Where the words for "how close to the keeper" change, at the detail the threshold is for.

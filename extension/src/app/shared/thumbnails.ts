@@ -2,6 +2,7 @@
 // newest few hundred kept, a sharper one fetched once the photos are shown larger. Used by the Categories tab.
 
 import { previewProblem, type PreviewPlace } from './googleProblems';
+import type { MediaKey } from '../../shared/ids';
 
 /** The most thumbnails kept: beyond them, the least recently fetched are dropped (and fetched again if needed). */
 export const THUMB_CACHE = 900;
@@ -12,22 +13,22 @@ export class Thumbnails {
   private readonly thumbs = new Map<string, { url: string; px: number }>();
   private readonly errors = new Map<string, string>();
   private readonly loading = new Set<string>();
-  private readonly waiting: { mediaKey: string; thumbUrl: string; px: number }[] = [];
+  private readonly waiting: { mediaKey: MediaKey; thumbUrl: string; px: number }[] = [];
   private fetching = 0;
 
   /** [where] names the workbench in a failure's log line; [changed] hears when a thumbnail arrives or fails. */
   constructor(private readonly preview: (thumbUrl: string, sizePx: number) => Promise<string>, private readonly where: PreviewPlace, private readonly changed: () => void) {}
 
-  url(mediaKey: string): string | null {
+  url(mediaKey: MediaKey): string | null {
     return this.thumbs.get(mediaKey)?.url ?? null;
   }
 
-  error(mediaKey: string): string | null {
+  error(mediaKey: MediaKey): string | null {
     return this.errors.get(mediaKey) ?? null;
   }
 
   /** Asks for [mediaKey]'s thumbnail at [px], unless one that sharp is kept or on its way. */
-  want(mediaKey: string, thumbUrl: string | null, px: number): void {
+  want(mediaKey: MediaKey, thumbUrl: string | null, px: number): void {
     if (thumbUrl === null || (this.thumbs.get(mediaKey)?.px ?? 0) >= px || this.loading.has(mediaKey)) return;
     this.loading.add(mediaKey);
     this.waiting.push({ mediaKey, thumbUrl, px });

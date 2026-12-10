@@ -18,6 +18,7 @@
 
 import { count, n } from '../shared/format';
 import type { LocationField } from '../scan/model';
+import type { MediaKey } from '../../shared/ids';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -100,7 +101,7 @@ export function suggestsTravel(categoryId: string, description: string): boolean
 
 /** One photo, as trips read it. */
 export interface TripPhoto {
-  mediaKey: string;
+  mediaKey: MediaKey;
   takenAtMs: number;
   /** Its time zone, as an offset from UTC; null when unknown (the day is then the browser's). */
   takenOffsetMs: number | null;

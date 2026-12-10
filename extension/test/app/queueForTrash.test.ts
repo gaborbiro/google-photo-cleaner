@@ -9,7 +9,7 @@ import { loadLatestScan } from '../../src/app/duplicates/latestScan';
 import { NOTHING_SELECTED, queueForTrash } from '../../src/app/duplicates/queueForTrash';
 import { searchStores } from '../../src/app/search/session';
 import { ALL_PROTECTED } from '../../src/app/shared/preferences';
-import { fakeDedupKey, fakeItem, FakePhotos, NOW, scan } from './fakes';
+import { fakeDedupKey, fakeItem, FakePhotos, NOW, scan, mk } from './fakes';
 
 const DAY_LATER = NOW + 25 * 60 * 60 * 1000;
 const UNUSABLE = 'The scan is unusable (this caller’s words).';
@@ -21,7 +21,7 @@ async function library() {
   await scan(source, stores.inventory);
   let woken = 0;
   const queue = (mediaKeys: string[], nowMs = NOW, groupId = `sweep:${nowMs}`) =>
-    queueForTrash(stores, 'account-a', mediaKeys, groupId, nowMs, () => woken++, UNUSABLE);
+    queueForTrash(stores, 'account-a', mediaKeys.map(mk), groupId, nowMs, () => woken++, UNUSABLE);
   return { stores, source, queue, woken: () => woken, rescan: () => scan(source, stores.inventory), decisions: () => stores.review.activeDecisions('account-a') };
 }
 
@@ -72,7 +72,7 @@ describe('queueing a selection for the trash', () => {
 
   it('leaves out a photo already approved elsewhere; with nothing left, records nothing and does not wake the queue', async () => {
     const { queue, stores, decisions, woken } = await library();
-    await stores.review.recordDecision('account-a', '0123456789abcdef01234567', 'APPROVED', [{ mediaKey: 'lib-2', dedupKey: fakeDedupKey(2) }], ['lib-1', 'lib-2'], NOW);
+    await stores.review.recordDecision('account-a', '0123456789abcdef01234567', 'APPROVED', [{ mediaKey: mk('lib-2'), dedupKey: fakeDedupKey(2) }], [mk('lib-1'), mk('lib-2')], NOW);
     expect(await queue(['lib-2'])).toEqual({ queued: [], leftOut: ['lib-2'], decisionId: null });
     expect(await decisions()).toHaveLength(1);
     expect(woken()).toBe(0);
@@ -82,16 +82,16 @@ describe('queueing a selection for the trash', () => {
 
   it('leaves out a photo kept in any tab; once no longer kept, it can be queued', async () => {
     const { queue, stores, decisions } = await library();
-    await stores.choices.record('account-a', [{ mediaKey: 'lib-3', kind: 'keep', atMs: NOW - 1, context: { tab: 'clutter', place: 'receipts', list: 'v1', where: 'review' } }]);
+    await stores.choices.record('account-a', [{ mediaKey: mk('lib-3'), kind: 'keep', atMs: NOW - 1, context: { tab: 'clutter', place: 'receipts', list: 'v1', where: 'review' } }]);
     expect(await queue(['lib-3', 'lib-4'])).toMatchObject({ queued: ['lib-4'], leftOut: ['lib-3'] });
-    await stores.choices.record('account-a', [{ mediaKey: 'lib-3', kind: 'unkeep', atMs: NOW, context: { tab: 'duplicates', groupId: 'g' } }]);
+    await stores.choices.record('account-a', [{ mediaKey: mk('lib-3'), kind: 'unkeep', atMs: NOW, context: { tab: 'duplicates', groupId: 'g' } }]);
     expect(await queue(['lib-3'], NOW + 1)).toMatchObject({ queued: ['lib-3'], leftOut: [] });
     expect(await decisions()).toHaveLength(2);
   });
 
   it('leaves out a photo said not to belong in a category before Keep existed: it is kept', async () => {
     const { queue, stores } = await library();
-    await stores.choices.record('account-a', [{ mediaKey: 'lib-3', kind: 'setAside', atMs: NOW - 1, context: { place: 'receipts', list: 'v1', where: 'review' } }]);
+    await stores.choices.record('account-a', [{ mediaKey: mk('lib-3'), kind: 'setAside', atMs: NOW - 1, context: { place: 'receipts', list: 'v1', where: 'review' } }]);
     expect(await queue(['lib-3'])).toEqual({ queued: [], leftOut: ['lib-3'], decisionId: null });
   });
 
@@ -105,7 +105,7 @@ describe('queueing a selection for the trash', () => {
 
   it('refuses before any scan, with the caller’s words', async () => {
     const stores = searchStores(new IDBFactory());
-    await expect(queueForTrash(stores, 'account-a', ['lib-3'], 'sweep:1', NOW, () => {}, UNUSABLE)).rejects.toThrow(UNUSABLE);
+    await expect(queueForTrash(stores, 'account-a', [mk('lib-3')], 'sweep:1', NOW, () => {}, UNUSABLE)).rejects.toThrow(UNUSABLE);
   });
 
   it('refuses while the latest scan is unfinished, even though an earlier one was complete', async () => {

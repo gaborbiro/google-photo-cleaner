@@ -21,6 +21,7 @@ import {
   type TripPhoto,
   type TripSettings,
 } from '../../src/app/search/trips';
+import { mk } from './fakes';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -35,7 +36,7 @@ let serial = 0;
 function photos(day: number, total: number, o: { away?: number; offset?: number | null; travelling?: boolean; counted?: boolean } = {}): TripPhoto[] {
   const offset = o.offset === undefined ? 0 : o.offset;
   return Array.from({ length: total }, (_, i) => ({
-    mediaKey: `p${serial++}`,
+    mediaKey: mk(`p${serial++}`),
     takenAtMs: Date.UTC(2020, 0, 1, 12) + day * DAY - (offset ?? 0) + i * 60_000,
     takenOffsetMs: offset,
     counted: o.counted ?? true,

@@ -44,6 +44,7 @@ import { STARTING_TRIP_SETTINGS, tripSettingsProblem, type TripSettings } from '
 import type { Face } from '../ai/faces';
 import { FACE_DESCRIPTION, FACE_VOTE_OFF, facedOf, faceNote, faceVoteProblem, type FaceVote } from './clutterFaces';
 import { SHARPNESS_CHECK_OFF, sharpnessCheckProblem, type SharpnessCheck } from './clutterSharpness';
+import { mediaKeyOf, type MediaKey } from '../../shared/ids';
 
 export type Axis = 'subject' | 'setting' | 'form';
 /** The two sides whose verdicts decide keep or clutter; forms are decided in their tags ([tagOutcome]). */
@@ -724,7 +725,7 @@ export interface AxisPick {
 }
 
 export interface AxisMatch {
-  mediaKey: string;
+  mediaKey: MediaKey;
   subject: AxisPick;
   setting: AxisPick;
   /** One per tag ([tagsOf]), in its order: its best form against its forms of another verdict. */
@@ -739,12 +740,15 @@ export interface TagPick extends AxisPick {
   stoppedBy: string | null;
 }
 
+/** The key of a row matched on its own, not as one of the library's photos: the match names no photo. */
+export const NO_PHOTO: MediaKey = mediaKeyOf('');
+
 /**
  * The photo's best subject, best setting and best form, each against the others of its own axis only,
  * from its scores ([row], raw or evened out, as [settings] are for), weighted and pooled with
  * [settings]; [overlap] is how the descriptions overlap, for pooling; [faced], whether it has a face that counts.
  */
-export function matchAxes(mediaKey: string, given: Float32Array, scored: ScoredAxis[], overlap: Overlap, settings: AxisSettings, faced: boolean | null = null): AxisMatch {
+export function matchAxes(mediaKey: MediaKey, given: Float32Array, scored: ScoredAxis[], overlap: Overlap, settings: AxisSettings, faced: boolean | null = null): AxisMatch {
   const row = withoutFaceAgainst(given, scored, settings);
   const all = weightedDescriptionScores(row, scored as ScoredCategory[], settings);
   if (overlap.width !== all.length) throw new Error(`The overlaps (${overlap.width}) don't fit the descriptions (${all.length})`);
@@ -1124,7 +1128,7 @@ const verdictKind = (v: Verdict): BreakdownRow['kind'] => (v === 'clutter' ? 'cl
  */
 export function axisBreakdown(row: Float32Array, scored: ScoredAxis[], overlap: Overlap, settings: AxisSettings, exceptions: readonly PairException[], shown: number | 'large', faces?: readonly Face[] | null): AxisBreakdown {
   const categories = scored.map((s) => s.category);
-  const match = matchAxes('', row, scored, overlap, settings, facedOf(faces, settings.faces));
+  const match = matchAxes(NO_PHOTO, row, scored, overlap, settings, facedOf(faces, settings.faces));
   const outcome = axisOutcome(match, categories, exceptions);
   const scores = weightedScores(row, scored as ScoredCategory[], settings);
   const starts = descriptionStarts(scored as ScoredCategory[]);
@@ -1384,7 +1388,7 @@ export interface AxisBuff {
 
 /** The outcome of [row] with [settings] on [side]: by subject and setting, or in a tag. */
 function outcomeOf(row: Float32Array, scored: ScoredAxis[], overlap: Overlap, settings: AxisSettings, exceptions: readonly PairException[], side: Side): Outcome {
-  const match = matchAxes('', row, scored, overlap, settings);
+  const match = matchAxes(NO_PHOTO, row, scored, overlap, settings);
   return sideOutcome(match, scored.map((s) => s.category), exceptions, side);
 }
 
@@ -1436,7 +1440,7 @@ export function axisBuffButton(buff: AxisBuff): string {
 /** A photo whose outcome a change alters, before and after, by subject and setting ('content') or in a tag. */
 export interface AxisChange {
   side: Side;
-  mediaKey: string;
+  mediaKey: MediaKey;
   before: Outcome;
   after: Outcome;
   /** The description it scored as in the clutter category it was in, if it was clutter: the one Stay raises. */

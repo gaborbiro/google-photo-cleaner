@@ -3,13 +3,14 @@ import { apart, kindOf, matchAxes, PLAIN_AXIS_SETTINGS, type AxisCategory, type 
 import { labelParts, OTHER_KIND, saveLabels, scoreLabels, withDuplicates, type KeptLabel } from '../../src/app/search/clutterLabels';
 import { AGENT, answered, answerOf, bookFromKept, buttonAnswer, cleared, drawnAtRandom, emptyBook, movedKind, labelsOf, loadBook, readBook, saveBook, viewerAnswerRows, YOU, type LabelBook } from '../../src/app/search/labelBook';
 import { answerCaption, anyFilter, copiedGroups, copyCaption, dayOf, dayOptions, kindNamer, kindOptions, readRun, reviewKeys, reviewLine, runButtons, saveRun, stillToReview, topOptions, whoOptions, kindPicker, withKind, zoomLabel, confirmCategory, confirmedCategory, heldReview, labelBadge, labelledOtherwise, otherwiseLine, passesOtherwise, stampOf, stampTarget, agentLabelledAs } from '../../src/app/search/labelReview';
+import { mk } from './fakes';
 
 const v = (...xs: number[]) => Float32Array.from(xs);
 const cat = (id: string, axis: 'subject' | 'setting' | 'form', verdict: 'clutter' | 'keep' | 'neutral', descriptions: string[]): AxisCategory => ({ id, label: id[0]!.toUpperCase() + id.slice(1), kind: kindOf(verdict), axis, verdict, descriptions });
 // Subjects: Products, Receipts (clutter), People (keep). Setting: Shops (neutral). Form: Screenshots (clutter), Photos (neutral).
 const list = [cat('products', 'subject', 'clutter', ['a price tag']), cat('receipts', 'subject', 'clutter', ['a receipt']), cat('people', 'subject', 'keep', ['a selfie']), cat('shops', 'setting', 'neutral', ['inside a shop']), cat('screenshots', 'form', 'clutter', ['a phone screenshot']), cat('photos', 'form', 'neutral', ['a photo'])];
 const scored: ScoredAxis[] = list.map((category, i) => ({ category, vectors: [v(...list.map((_, j) => (i === j ? 1 : 0)))] }));
-const match = (key: string, row: Float32Array) => matchAxes(key, row, scored, apart(6), PLAIN_AXIS_SETTINGS.raw);
+const match = (key: string, row: Float32Array) => matchAxes(mk(key), row, scored, apart(6), PLAIN_AXIS_SETTINGS.raw);
 const rows: [string, Float32Array][] = [
   ['tag', v(0.7, 0.3, 0.3, 0.6, 0.3, 0.6)], // offered: Products
   ['till', v(0.3, 0.7, 0.3, 0.6, 0.3, 0.6)], // offered: Receipts

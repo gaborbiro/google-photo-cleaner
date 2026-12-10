@@ -9,6 +9,7 @@
 import { tagOutcomes, matchAxes, type AxisCategory, type AxisMatch, type AxisPick, type AxisSettings, type Overlap, type ScoredAxis, type SideAxis, type TripRule } from './clutterAxes';
 import { withSharpness, type Measured } from './clutterSharpness';
 import { findTrips, suggestsAway, suggestsTravel, type TripPhoto, type TripReason, type Trips } from './trips';
+import type { MediaKey } from '../../shared/ids';
 
 /** When a photo was taken: what trips read of it besides its match. */
 export interface Dated {
@@ -68,7 +69,7 @@ export function withTrips(matches: readonly AxisMatch[], categories: readonly Ax
  * The library's rows matched with [settings], the sharpness check applied ([withSharpness]), trips found and applied.
  * With both off, the plain matches and no trips. With the sharpness check on, every photo needs its quality.
  */
-export function matchLibrary(rows: ReadonlyMap<string, Float32Array>, scored: ScoredAxis[], overlap: Overlap, settings: AxisSettings, photos: ReadonlyMap<string, Dated & Measured>, facedOf: (mediaKey: string) => boolean | null = () => null): { matches: AxisMatch[]; trips: Trips } {
+export function matchLibrary(rows: ReadonlyMap<MediaKey, Float32Array>, scored: ScoredAxis[], overlap: Overlap, settings: AxisSettings, photos: ReadonlyMap<MediaKey, Dated & Measured>, facedOf: (mediaKey: MediaKey) => boolean | null = () => null): { matches: AxisMatch[]; trips: Trips } {
   const categories = scored.map((s) => s.category);
   // Sharpness first: trips then hold back what it lets count, as they do any form.
   const plain = withSharpness([...rows].map(([key, row]) => matchAxes(key, row, scored, overlap, settings, facedOf(key))), categories, settings, photos);

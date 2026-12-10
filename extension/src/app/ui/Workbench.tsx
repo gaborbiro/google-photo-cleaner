@@ -6,6 +6,7 @@ import { HeldArrow, repeatsWhenHeld, viewerKey, type KeyPress, type KeyResult, t
 import type { ConfirmBarView } from '../shared/confirm';
 import type { MarkState } from '../shared/gridSelection';
 import { markBoxLook } from '../shared/marking';
+import type { MediaKey } from '../../shared/ids';
 
 function pressOf(e: KeyboardEvent): KeyPress {
   const target = e.target as HTMLElement | null;
@@ -209,7 +210,7 @@ export function TileCaption({ link, caption }: { link: string; caption: string }
 
 export interface ViewerProps {
   viewer: {
-    mediaKey: string; imageUrl: string | null; loading: boolean; statusText: string | null; infoText: string; selectionText: string; tone: string; link: string;
+    mediaKey: MediaKey; imageUrl: string | null; loading: boolean; statusText: string | null; infoText: string; selectionText: string; tone: string; link: string;
     rotationDeg: number; sideways: boolean; rotationText: string | null;
     toggleText?: string;
     /** More about the photo (the Categories tab: its closest match); none when null. */
@@ -222,7 +223,7 @@ export interface ViewerProps {
   onToggle: () => void;
   onRotate: (delta: 1 | -1) => void;
   onClose: () => void;
-  onContextPhoto: (mediaKey: string) => void;
+  onContextPhoto: (mediaKey: MediaKey) => void;
 }
 
 /** One photo large, framed in what will happen to it; turned for viewing when asked (nothing is saved). */

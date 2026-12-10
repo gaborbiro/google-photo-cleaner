@@ -4,6 +4,7 @@
 
 import { phrase } from '../search/clutter';
 import { axisOutcome, neutralPick, tagOutcome, type AxisCategory, type AxisMatch, type AxisPick, type PairException } from '../search/clutterAxes';
+import type { MediaKey } from '../../shared/ids';
 
 /** The category of photos that fit no category clearly: always listed last. */
 export const HARD_TO_SAY = 'hard-to-say';
@@ -31,7 +32,7 @@ export interface Membership {
 }
 
 export interface Place {
-  mediaKey: string;
+  mediaKey: MediaKey;
   category: Membership;
   /** The tags it is in (a tag's clutter form counts), in the list's order. */
   tags: Membership[];

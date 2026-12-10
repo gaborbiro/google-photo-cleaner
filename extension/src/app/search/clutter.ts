@@ -7,6 +7,7 @@
 // removed on 2026-11-21 for subject and setting, which did better (see docs/cleanup-roadmap.md).
 
 import { dot } from '../ai/similar';
+import type { MediaKey } from '../../shared/ids';
 
 /** clutter: may be suggested for the trash. counterweight: never suggested (keep, or neutral). */
 export type CategoryKind = 'clutter' | 'counterweight';
@@ -280,7 +281,7 @@ export interface ClutterPhoto {
 }
 
 export interface CategoryPhoto {
-  mediaKey: string;
+  mediaKey: MediaKey;
   /** The category's description the photo scored as. */
   description: string;
   score: number;

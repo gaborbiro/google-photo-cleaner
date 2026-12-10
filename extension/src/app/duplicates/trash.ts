@@ -3,14 +3,15 @@
 
 import type { Classification, Eligibility } from '../scan/report';
 import type { IndexedDbReviewStore, TrashJob, TrashJobState } from './reviewStore';
+import type { DedupKey, MediaKey } from '../../shared/ids';
 
 export interface TrashTarget {
-  mediaKey: string;
-  dedupKey: string;
+  mediaKey: MediaKey;
+  dedupKey: DedupKey;
 }
 
 export interface TrashOutcome {
-  dedupKey: string;
+  dedupKey: DedupKey;
   succeeded: boolean;
   /** Failed for a passing reason, or couldn't be checked: checked again on the next pass, and sent again if needed. */
   uncertain?: boolean;
@@ -21,7 +22,7 @@ export interface TrashService {
   moveToTrash(account: string, targets: TrashTarget[]): Promise<TrashOutcome[]>;
   restore(account: string, targets: TrashTarget[]): Promise<TrashOutcome[]>;
   /** Whether each dedup key is in the trash now. */
-  inTrash(account: string, dedupKeys: string[]): Promise<Map<string, boolean>>;
+  inTrash(account: string, dedupKeys: DedupKey[]): Promise<Map<DedupKey, boolean>>;
   /** Why the queue should wait before contacting the trash again (e.g. Google is limiting requests); null to go on. */
   waitingReason?(): string | null;
 }
@@ -171,10 +172,10 @@ async function restoreRequested(deps: TrashQueueDeps): Promise<void> {
 
 /** What the queue looks up for each photo, by media key. */
 interface Verdicts {
-  eligibility: Map<string, Eligibility>;
-  identities: Map<string, string>;
+  eligibility: Map<MediaKey, Eligibility>;
+  identities: Map<MediaKey, DedupKey>;
   /** Videos are never cleanup candidates, whatever approved them. */
-  photos: Set<string>;
+  photos: Set<MediaKey>;
 }
 
 /** Worked out once per classification: [TrashQueueDeps.classify] returns the same one while nothing it was worked out from changed. */

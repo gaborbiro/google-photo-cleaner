@@ -2,12 +2,13 @@
 
 import { describe, expect, it } from 'vitest';
 import { rankSearch, searchTarget, type SearchCandidate } from '../../src/app/search/rules';
+import { mk } from './fakes';
 
 /** A unit vector at [degrees] in a plane: photos 5° apart are 99.6% similar, 90° apart 0%. */
 const at = (degrees: number) => Float32Array.from([Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)]);
 
 const photo = (mediaKey: string, degrees: number, opts: Partial<SearchCandidate> = {}): SearchCandidate => ({
-  mediaKey, vector: at(degrees), eligible: true, approved: false, ...opts,
+  mediaKey: mk(mediaKey), vector: at(degrees), eligible: true, approved: false, ...opts,
 });
 
 // "boxes" is at 0°: box1 at 0°, box2 at 5°, a favourite box at 2°, something else at 80°.

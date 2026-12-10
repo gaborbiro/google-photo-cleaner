@@ -2,8 +2,10 @@
 // and A the same way (the user, 2026-12-07: a category's photos are no longer pre-selected; they work as Search's
 // results do), so both models keep their selection in a GridSelection and change it only through these functions.
 
+import type { MediaKey } from '../../shared/ids';
+
 export interface GridSelection {
-  readonly selected: Set<string>;
+  readonly selected: Set<MediaKey>;
   /** The photo last clicked or moved to with the arrows: where a Shift range starts and what Enter opens. Not drawn: only the selection is. */
   focus: number;
   /** After Shift-click or Shift+Arrow: where the selected range starts; it ends at [focus]. */
@@ -23,7 +25,7 @@ export const SELECT_HELP = 'Click to select, Ctrl/Cmd-click to add or remove a p
 export type MarkState = 'none' | 'some' | 'all';
 
 /** The [MarkState] of [keys], the photos Space would act on, given which are [marked]. */
-export function markStateOf(keys: readonly string[], marked: ReadonlySet<string>): MarkState {
+export function markStateOf(keys: readonly MediaKey[], marked: ReadonlySet<MediaKey>): MarkState {
   const count = keys.filter((key) => marked.has(key)).length;
   return count === 0 ? 'none' : count === keys.length ? 'all' : 'some';
 }
@@ -40,7 +42,7 @@ export type Moved = 'held' | 'bounced' | 'changed';
  * without changing the others. Shift selects the range from the photo last clicked; Ctrl/Cmd with Shift adds the
  * range. Returns whether the focus moved, for the focus feedback.
  */
-export function clickAt(grid: GridSelection, keys: readonly string[], index: number, shift: boolean, additive: boolean): boolean {
+export function clickAt(grid: GridSelection, keys: readonly MediaKey[], index: number, shift: boolean, additive: boolean): boolean {
   const moved = index !== grid.focus || grid.rangeStart !== null || shift;
   if (shift) {
     const start = grid.rangeStart ?? grid.focus;
@@ -62,7 +64,7 @@ export function clickAt(grid: GridSelection, keys: readonly string[], index: num
  * Shift+Arrow ([extend]) extends or shrinks a range from that photo. A tap at the edge bounces, a slide into it
  * ([held]) just stops.
  */
-export function moveBy(grid: GridSelection, keys: readonly string[], columns: number, dx: number, dy: number, held: boolean, extend: boolean): Moved {
+export function moveBy(grid: GridSelection, keys: readonly MediaKey[], columns: number, dx: number, dy: number, held: boolean, extend: boolean): Moved {
   if (grid.selected.size > 0 || extend) {
     const column = grid.focus % columns;
     const target = grid.focus + dx + dy * columns;
@@ -87,7 +89,7 @@ export function moveBy(grid: GridSelection, keys: readonly string[], columns: nu
 }
 
 /** Selects just the photo at [index] (Home and End, the viewer closing on a photo…). */
-export function selectOnly(grid: GridSelection, keys: readonly string[], index: number): void {
+export function selectOnly(grid: GridSelection, keys: readonly MediaKey[], index: number): void {
   grid.selected.clear();
   grid.selected.add(keys[index]!);
   grid.focus = index;
@@ -95,7 +97,7 @@ export function selectOnly(grid: GridSelection, keys: readonly string[], index: 
 }
 
 /** A: selects every one of [candidates]; when they all are already, clears the selection. */
-export function selectAllOf(grid: GridSelection, candidates: readonly string[]): void {
+export function selectAllOf(grid: GridSelection, candidates: readonly MediaKey[]): void {
   const all = candidates.length > 0 && candidates.every((key) => grid.selected.has(key));
   grid.selected.clear();
   if (!all) for (const key of candidates) grid.selected.add(key);
@@ -122,7 +124,7 @@ export function clearSelection(grid: GridSelection): void {
 }
 
 /** Space in the viewer, or Ctrl/Cmd-click: adds or removes [key]. */
-export function toggleKey(grid: GridSelection, key: string): void {
+export function toggleKey(grid: GridSelection, key: MediaKey): void {
   if (grid.selected.has(key)) grid.selected.delete(key);
   else grid.selected.add(key);
 }

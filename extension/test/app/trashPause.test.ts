@@ -8,11 +8,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { IndexedDbReviewStore } from '../../src/app/duplicates/reviewStore';
 import { processTrashQueue, readTrashQueueStatus, type TrashQueueDeps } from '../../src/app/duplicates/trash';
 import { compareVersions, DEFAULT_PAUSE_MESSAGE, pausedText, STATUS_CACHE_MS, STATUS_URL, TrashPause, type PauseChannel } from '../../src/app/duplicates/trashPause';
-import { classifyLatest, fakeDedupKey, fakeItem, FakePhotos, FakeTrash, FakeWebsite, newStore, NOW, scan } from './fakes';
+import { classifyLatest, fakeDedupKey, fakeItem, FakePhotos, FakeTrash, FakeWebsite, newStore, NOW, scan, mk } from './fakes';
 
 afterEach(() => { vi.restoreAllMocks(); });
 
-const item = (i: number) => ({ mediaKey: `lib-${i}`, dedupKey: fakeDedupKey(i) });
+const item = (i: number) => ({ mediaKey: mk(`lib-${i}`), dedupKey: fakeDedupKey(i) });
 
 /** A queue with photo 1 approved, reading [website]'s switch as [version] at the test's clock. */
 async function setup(version = '0.6.16.1') {
@@ -25,7 +25,7 @@ async function setup(version = '0.6.16.1') {
   const clock = { ms: NOW };
   const pause = website.pause(() => clock.ms, version);
   const deps: TrashQueueDeps = { account: 'account-a', review, trash, classify: async () => classification, paused: () => pause.reason(), now: () => clock.ms };
-  await review.recordDecision('account-a', 'g1', 'APPROVED', [item(1)], ['lib-0', 'lib-1'], NOW);
+  await review.recordDecision('account-a', 'g1', 'APPROVED', [item(1)], [mk('lib-0'), mk('lib-1')], NOW);
   const inTrash = async () => (await trash.inTrash('account-a', [fakeDedupKey(1)])).get(fakeDedupKey(1));
   return { review, trash, website, clock, deps, inTrash };
 }

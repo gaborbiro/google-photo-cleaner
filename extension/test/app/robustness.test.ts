@@ -9,7 +9,7 @@ import { processTrashQueue } from '../../src/app/duplicates/trash';
 import { IndexedDbInventoryStore } from '../../src/app/scan/inventoryStore';
 import { SourceError } from '../../src/app/scan/source';
 import { committed, openDatabase, STORES } from '../../src/app/shared/db';
-import { classifyLatest, fakeAlbum, fakeDedupKey, fakeItem, FakePhotos, FakeTrash, NOW, scan } from './fakes';
+import { classifyLatest, fakeAlbum, fakeDedupKey, fakeItem, FakePhotos, FakeTrash, NOW, scan, mk, dk } from './fakes';
 
 async function queued() {
   const factory = new IDBFactory();
@@ -18,7 +18,7 @@ async function queued() {
   const trash = new FakeTrash();
   const source = new FakePhotos([fakeItem(0), fakeItem(1)]);
   await scan(source, inventory);
-  await review.recordDecision('account-a', 'group', 'APPROVED', [{ mediaKey: 'lib-1', dedupKey: fakeDedupKey(1) }], ['lib-0', 'lib-1'], NOW);
+  await review.recordDecision('account-a', 'group', 'APPROVED', [{ mediaKey: mk('lib-1'), dedupKey: fakeDedupKey(1) }], [mk('lib-0'), mk('lib-1')], NOW);
   const send = vi.spyOn(trash, 'moveToTrash');
   const deps = { account: 'account-a', review, trash, now: () => NOW, classify: () => classifyLatest(inventory), paused: async () => null };
   return { inventory, review, source, trash, send, deps };
@@ -47,7 +47,7 @@ describe('trash queue safety at the service boundary', () => {
 
   it('does not send an approval whose dedup identity no longer matches the enumerated photo', async () => {
     const { inventory, source, review, send, deps } = await queued();
-    source.library[1] = { ...fakeItem(1), dedupKey: 'different-photo-identity'.padEnd(27, 'x') };
+    source.library[1] = { ...fakeItem(1), dedupKey: dk('different-photo-identity'.padEnd(27, 'x')) };
     await scan(source, inventory);
     await processTrashQueue(deps);
     expect(send).not.toHaveBeenCalled();

@@ -16,12 +16,13 @@ import parser from '../../vendor/gptk/src/api/parser';
 import type { AlbumItemsPage, AlbumsPage, LibraryGenericPage, LibraryTimelinePage } from '../../vendor/gptk/src/types';
 import { scrubbed } from '../shared/scrub';
 import { OpFailure } from './rpc';
+import { dedupKeyOf, mediaKeyOf, type DedupKey, type MediaKey } from '../shared/ids';
 
 export type MediaType = 'PHOTO' | 'VIDEO';
 
 export interface LibraryItemDto {
-  mediaKey: string;
-  dedupKey: string;
+  mediaKey: MediaKey;
+  dedupKey: DedupKey;
   takenAtMs: number;
   /** The time zone the photo was taken in, as an offset from UTC in milliseconds; null when unknown ([offsetOrNull]). */
   takenOffsetMs: number | null;
@@ -71,8 +72,8 @@ export interface AlbumsPageDto {
 }
 
 export interface AlbumMemberDto {
-  mediaKey: string;
-  dedupKey: string;
+  mediaKey: MediaKey;
+  dedupKey: DedupKey;
   takenAtMs: number;
   mediaType: MediaType | null;
   uploaderActorId: string | null;
@@ -216,6 +217,10 @@ function requireKey(value: unknown, pattern: RegExp, what: string): string {
   return value;
 }
 
+// Where the keys Google sends become typed keys (shared/ids.ts): only after they were checked.
+const requireMediaKey = (value: unknown): MediaKey => mediaKeyOf(requireKey(value, MEDIA_KEY, 'mediaKey'));
+const requireDedupKey = (value: unknown): DedupKey => dedupKeyOf(requireKey(value, DEDUP_KEY, 'dedupKey'));
+
 /** The widest offset a time zone can have: UTC±18 hours, as JavaScript's own dates allow. */
 const MAX_OFFSET_MS = 18 * 3_600_000;
 
@@ -305,8 +310,8 @@ const TRASH_ROW_LENGTHS = [10, 15];
 function libraryItem(raw: unknown[], parsed: { mediaKey?: unknown; dedupKey?: unknown; timestamp?: unknown; creationTimestamp?: unknown; resWidth?: unknown; resHeight?: unknown; thumb?: unknown }): LibraryItemDto {
   const ext = detailsOf(raw);
   return {
-    mediaKey: requireKey(parsed.mediaKey, MEDIA_KEY, 'mediaKey'),
-    dedupKey: requireKey(parsed.dedupKey, DEDUP_KEY, 'dedupKey'),
+    mediaKey: requireMediaKey(parsed.mediaKey),
+    dedupKey: requireDedupKey(parsed.dedupKey),
     takenAtMs: requireTimestamp(parsed.timestamp),
     takenOffsetMs: within([4], () => offsetOrNull(raw[4])),
     locationField: within([raw.length - 1, String(LOCATION_EXT)], () => locationFieldOf(ext)),
@@ -408,8 +413,8 @@ export function normalizeAlbumItemsPage(payload: unknown): AlbumItemsPageDto {
     items: rawItems.map((rawArray, i) => within([1, i], () => {
       const item = parsedItems[i];
       return {
-        mediaKey: requireKey(item.mediaKey, MEDIA_KEY, 'mediaKey'),
-        dedupKey: requireKey(item.dedupKey, DEDUP_KEY, 'dedupKey'),
+        mediaKey: requireMediaKey(item.mediaKey),
+        dedupKey: requireDedupKey(item.dedupKey),
         takenAtMs: requireTimestamp(item.timestamp),
         mediaType: mediaTypeOf(detailsOf(rawArray)),
         uploaderActorId: actorOf(rawArray),
@@ -472,7 +477,7 @@ export function normalizeDocumentAlbums(payload: unknown): DocumentAlbumsDto {
 
 export interface TrashPageDto {
   /** The dedup keys of the photos in the trash, as the trash and restore requests name them. */
-  dedupKeys: string[];
+  dedupKeys: DedupKey[];
   nextPageToken: string | null;
 }
 
@@ -482,7 +487,7 @@ export function normalizeTrashPage(payload: unknown): TrashPageDto {
   // Trash rows have 10 or 15 fields and, unlike the others, no details object at the end.
   const items = rows(raw, 0, TRASH_ROW_LENGTHS, 'Trash item', false);
   return {
-    dedupKeys: items.map((item, i) => within([0, i, 3], () => requireKey(item[3], DEDUP_KEY, 'dedupKey'))),
+    dedupKeys: items.map((item, i) => within([0, i, 3], () => requireDedupKey(item[3]))),
     // The last page is just [items] (one real page seen, of a bin with a few photos). Null is read
     // as the end too, as on the album list, in case the trash gains fields after the marker.
     nextPageToken: nextMarker(raw, 1, 'absent-or-null', items.length, 'Trash page'),

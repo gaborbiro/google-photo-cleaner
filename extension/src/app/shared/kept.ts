@@ -11,6 +11,7 @@
 
 import { setAsideByPlace, type Choice } from '../categories/choices';
 import type { ActiveDecision } from '../duplicates/rules';
+import type { MediaKey } from '../../shared/ids';
 
 /** Why a photo is kept: Keep in Duplicates, the copy left when the others were trashed there, or Keep in Clutter. */
 export type KeptBy = 'duplicatesKeep' | 'leftBehind' | 'clutter';
@@ -22,9 +23,9 @@ interface Said {
 }
 
 /** Every photo kept now, by media key, with why. [decisions]: the active ones (not undone); [choices]: all of them. */
-export function keptPhotos(decisions: readonly ActiveDecision[], choices: readonly Choice[]): Map<string, KeptBy> {
-  const latest = new Map<string, Said>();
-  const say = (mediaKey: string, said: Said) => {
+export function keptPhotos(decisions: readonly ActiveDecision[], choices: readonly Choice[]): Map<MediaKey, KeptBy> {
+  const latest = new Map<MediaKey, Said>();
+  const say = (mediaKey: MediaKey, said: Said) => {
     const before = latest.get(mediaKey);
     if (!before || said.atMs > before.atMs || (said.atMs === before.atMs && said.kept)) latest.set(mediaKey, said);
   };
@@ -36,7 +37,7 @@ export function keptPhotos(decisions: readonly ActiveDecision[], choices: readon
     }
   }
   // "Doesn't belong" (set aside) in any category, as at the time of its latest set-aside still in force.
-  const setAsideAt = new Map<string, number>();
+  const setAsideAt = new Map<MediaKey, number>();
   for (const [place, keys] of setAsideByPlace(choices)) {
     for (const c of choices) {
       if (c.kind === 'setAside' && c.context.place === place && keys.has(c.mediaKey)) setAsideAt.set(c.mediaKey, Math.max(setAsideAt.get(c.mediaKey) ?? 0, c.atMs));
@@ -47,7 +48,7 @@ export function keptPhotos(decisions: readonly ActiveDecision[], choices: readon
     if (c.kind === 'keep') say(c.mediaKey, { atMs: c.atMs, kept: true, by: c.context.tab === 'clutter' ? 'clutter' : 'duplicatesKeep' });
     if (c.kind === 'unkeep') say(c.mediaKey, { atMs: c.atMs, kept: false, by: null });
   }
-  const out = new Map<string, KeptBy>();
+  const out = new Map<MediaKey, KeptBy>();
   for (const [k, said] of latest) if (said.kept) out.set(k, said.by!);
   return out;
 }
@@ -59,7 +60,7 @@ export interface KeptSources {
 }
 
 /** [account]'s kept photos, read now. */
-export async function loadKept({ review, choices }: KeptSources, account: string): Promise<Map<string, KeptBy>> {
+export async function loadKept({ review, choices }: KeptSources, account: string): Promise<Map<MediaKey, KeptBy>> {
   const [decisions, all] = await Promise.all([review.activeDecisions(account), choices.all(account)]);
   return keptPhotos(decisions, all);
 }

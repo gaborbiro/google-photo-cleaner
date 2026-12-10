@@ -11,6 +11,7 @@ import { ProtectionLine } from '../ui/JobCard';
 import { frameOf, ScrollFrame } from '../ui/scrollFrames';
 import { MarkBox, SizeButtons, tileSizeStyle, Toast, useFocusFeedback, usePinnedHeight, useWorkbenchKeys, Viewer } from '../ui/Workbench';
 import type { EmbeddingStats } from './embeddingStats';
+import type { MediaKey } from '../../shared/ids';
 
 /** The space between the pinned bar and the group (the gap in .duplicates-body). */
 const GAP_PX = 24;
@@ -119,7 +120,7 @@ const BUTTONS: { key: string; label: string; act: (r: DuplicatesReview) => void;
 export function Duplicates({ review, stats, active, refreshKey, protectionText, openScan, openSettings, onSearchLike }: {
   review: DuplicatesReview; active: boolean; refreshKey: string | null; protectionText: string | null;
   stats: EmbeddingStats;
-  openScan: () => void; openSettings: () => void; onSearchLike: (mediaKeys: string[]) => void;
+  openScan: () => void; openSettings: () => void; onSearchLike: (mediaKeys: MediaKey[]) => void;
 }) {
   // Built when the tab opens, and again when a library scan or analysis finishes.
   useEffect(() => {
@@ -132,7 +133,7 @@ export function Duplicates({ review, stats, active, refreshKey, protectionText, 
 export function DuplicatesScreen({ review, stats, active, protectionText, openScan, openSettings, onSearchLike }: {
   review: DuplicatesReview; active: boolean; protectionText: string | null;
   stats: EmbeddingStats;
-  openScan: () => void; openSettings: () => void; onSearchLike: (mediaKeys: string[]) => void;
+  openScan: () => void; openSettings: () => void; onSearchLike: (mediaKeys: MediaKey[]) => void;
 }) {
   const view = useSyncExternalStore(review.subscribe, review.getView);
   useEffect(() => { review.setUsageActive(active); return () => review.setUsageActive(false); }, [review, active]);

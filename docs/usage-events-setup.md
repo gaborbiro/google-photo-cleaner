@@ -92,11 +92,32 @@ workflow can inspect raw events if needed, with separate cost/retention decision
 or automation has been provisioned here. If spam requires revoking the submission secret, old
 legitimate extension versions using it also stop sending; replacement needs a new build.
 
-## Alert when Google changes something
+## Alert on any error
 
 What is set up in GA: `feature_failed` is marked as a key event, and a custom insight emails hourly when Key events is
 at least 1, filtered to web traffic. The alert rides on the key event because GA couldn't build one on
-`google_problem`'s own count.
+`google_problem`'s own count. Every `feature_failed` sets it off, whatever its feature or reason. A fresh start of the
+analysis after the AI failed part-way, which no one sees, is `analysis_restarted` instead (since 0.6.16.8), so it
+doesn't.
+
+Two saved explorations (Explore, owner's account): "Photo Cleaner errors (all feature_failed)" lists every error by
+feature, reason, extension version and date; "Google problems (open when the error alert fires)" breaks
+`google_problem` down by stage, problem_kind, request and status_code.
+
+### Staying on top of errors
+
+- **When the email comes**, open "Photo Cleaner errors". Google changed something (`google_changed`, or any
+  `google_problem`): open "Google problems" and act the same day; if trashing could be unsafe, pause it first
+  ([pause-switch.md](pause-switch.md)). Anything else: note it and look at it in the weekly check, unless several users
+  hit it at once.
+- **Once a week** (about five minutes), open "Photo Cleaner errors" for the last 7 days and ask: is any error new, or new
+  in the latest version? Does one keep coming back (several days, several users)? Is the AI failing (`model`) for more
+  than one or two users? Also add `analysis_restarted` to its filter now and then: a few are normal, many from one user
+  means the fresh start isn't helping.
+- **After each release**, look the next day and again after a week, filtered to the new `extension_version`.
+- GA can't say who, or show messages and stacks. For a bug worth chasing, ask a user for Copy diagnostics.
+- The email can be quiet for other reasons: GA's insight emails are sometimes late or batched, and only users who agreed
+  to usage statistics send anything. The weekly check is what catches slow trends the hourly alert doesn't.
 
 Every `google_problem` (since 0.6.16.2, sent when Google Photos changes or refuses something, once a day per install
 for each different problem) comes with a `feature_failed`, so this alert covers it. When it fires, look at

@@ -268,7 +268,9 @@ class AnalysisSession {
       if (e instanceof UserStop) return { kind: 'stopped' };
       if (e instanceof AiFailure) {
         const restart = this.embeddedThisRun >= PHOTOS_BEFORE_RESTART;
-        emitUsage({ name: 'feature_failed', params: { feature: 'analysis', reason: 'model' } });
+        // A fresh start after real progress carries on unseen: not a failure the person meets, so not feature_failed
+        // (the owner's error alert), but counted, so a restart that comes back often still shows.
+        emitUsage(restart ? { name: 'analysis_restarted', params: {} } : { name: 'feature_failed', params: { feature: 'analysis', reason: 'model' } });
         if (!restart) {
           this.progress = { ...this.progress, notice: AI_FAILED_TEXT, waiting: null };
           await this.emit(true);

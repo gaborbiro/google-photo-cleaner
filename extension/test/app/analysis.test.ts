@@ -502,8 +502,13 @@ describe('AI analysis', () => {
     const env = await setup(Array.from({ length: 60 }, (_, i) => fakeItem(i)));
     const clock = { now: 0 };
     const embedder = new FailingEmbedder(clock, 100, 40);
+    const events = vi.spyOn(usage, 'emitUsage').mockImplementation(() => {});
     const { outcome } = await analyse(env, embedder, clock);
     expect(outcome).toMatchObject({ kind: 'ai failed', restart: true, reason: AI_FAILED_TEXT });
+    // Unseen by the person, so not a failure for the owner's error alert, but still counted.
+    expect(events.mock.calls.map(([event]) => event)).toContainEqual({ name: 'analysis_restarted', params: {} });
+    expect(events.mock.calls.map(([event]) => event.name)).not.toContain('feature_failed');
+    events.mockRestore();
     expect((outcome as { error: unknown }).error).toBe(embedder.failure);
     const kept = await env.store.embeddings(modelKey(140), 'account-a');
     expect(kept.length).toBeGreaterThanOrEqual(PHOTOS_BEFORE_RESTART);
@@ -519,9 +524,14 @@ describe('AI analysis', () => {
   it('when the AI fails before getting anywhere, it pauses, saying so, instead of starting afresh over and over', async () => {
     const env = await setup(Array.from({ length: 60 }, (_, i) => fakeItem(i)));
     const clock = { now: 0 };
+    const events = vi.spyOn(usage, 'emitUsage').mockImplementation(() => {});
     const { outcome, progress } = await analyse(env, new FailingEmbedder(clock, 100, 3), clock);
     expect(outcome).toMatchObject({ kind: 'ai failed', restart: false, reason: AI_FAILED_TEXT });
     expect(progress.at(-1)!.notice).toBe(AI_FAILED_TEXT);
+    // The person sees it: a failure, for the owner's error alert.
+    expect(events.mock.calls.map(([event]) => event)).toContainEqual({ name: 'feature_failed', params: { feature: 'analysis', reason: 'model' } });
+    expect(events.mock.calls.map(([event]) => event.name)).not.toContain('analysis_restarted');
+    events.mockRestore();
   });
 
   it('makes each fingerprint and looks for its faces side by side, not one after the other', async () => {

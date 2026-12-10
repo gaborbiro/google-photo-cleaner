@@ -126,6 +126,16 @@ and copy the console (right-click the page → Inspect → Console).
 10. With an album that doesn't match Google's count (or can't be read), the warning names it ("No
    photo can be trashed: 1 album doesn't match Google's count"), step 1 offers Copy diagnostics,
    and its Protection section has an "Album issue" line with the numbers but no album name.
+11. Check for new photos on opening. With a finished scan, set the computer's clock 18 hours past its
+   last full read (Copy diagnostics: the run's "Full read"), Google Photos open. Open the popup: the
+   Scan card shows a scan running that nobody pressed, without its Full speed switch; Copy diagnostics
+   says "started by itself on opening". It reads every album (its run says "Full read"). With a few
+   new photos, the analysis follows by itself at full speed, even on battery, and the switch comes back
+   once it is done, still as you left it. Open the popup again at once: nothing new starts. With the
+   clock only 17 hours on, nothing starts. Close the Google Photos tab, then open the review tab:
+   nothing starts until Google Photos is open again. In Settings, set **Checking for new photos** to
+   1, add 2 photos to Google Photos and repeat: the scan finishes and step 2 stays as it was; Clutter
+   and Duplicates say 2 photos aren't analysed yet, and **Check for new photos** analyses them.
 
 ## 3. Protection choices
 

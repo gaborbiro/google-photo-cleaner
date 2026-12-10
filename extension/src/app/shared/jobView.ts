@@ -9,7 +9,7 @@ import { diagnosticsText } from './diagnostics';
 import { feedbackView, type FeedbackView } from './feedback';
 import { count, n } from './format';
 import { googleProblemLine } from './googleProblems';
-import { NOT_RESPONDING_TEXT, notResponding, type AnalysisJob, type Job, type JobKind, type ScanJob } from './job';
+import { albumsReadAtMs, NOT_RESPONDING_TEXT, notResponding, type AnalysisJob, type Job, type JobKind, type ScanJob } from './job';
 import type { AccountAnswer, ReviewTab } from './messages';
 import type { ReviewSummary } from '../duplicates/reviewStore';
 import type { ProtectionChoices } from './preferences';
@@ -141,7 +141,7 @@ export function scanView(scan: ScanJob | null, analysis: AnalysisJob | null, now
 
 function scanSummary(scan: ScanJob | null, analysis: AnalysisJob | null, nowMs: number, surface: ScanSurface): ScanSummary {
   if (scan === null) return { ...NONE, title: 'Not scanned yet', action: 'start', actionLabel: 'Scan library', target: 'library-scan', tabStatus: 'needed' };
-  if (scan.status !== 'finished') return readingView(scan, analysis?.fullSpeed ?? false, nowMs);
+  if (scan.status !== 'finished') return readingView(scan, automaticRun(scan, analysis) ? null : analysis?.fullSpeed ?? false, nowMs);
   const summary: ScanSummary = analysis === null
     ? { ...NONE, title: 'Photos not analysed yet', stage: 'Stage 2 of 2 · Analysing photos', action: 'start', actionLabel: 'Analyse photos', target: 'analysis', tabStatus: 'needed', protectionKnown: true, fullSpeed: false }
     : analysingView(scan, analysis, nowMs, surface);
@@ -152,11 +152,11 @@ function scanSummary(scan: ScanJob | null, analysis: AnalysisJob | null, nowMs: 
 }
 
 /**
- * When the full read behind the scan's album contents started (quickRefresh.ts). Jobs saved before it was recorded:
- * the scan's own start.
+ * Photo Cleaner's own check for new photos, or the analysis after it, is under way ([ScanJob.automatic]): it runs at
+ * full speed whatever the Full speed switch says, so the switch isn't shown until it is done.
  */
-function albumsReadAtMs(scan: ScanJob): number {
-  return scan.progress.albumsReadAtMs ?? scan.startedAtMs;
+function automaticRun(scan: ScanJob | null, analysis: AnalysisJob | null): boolean {
+  return (scan?.automatic === true && scan.status !== 'finished') || (analysis?.automatic === true && analysis.status !== 'finished');
 }
 
 /** The albums were read in full more than a day ago: the scan no longer proves what is protected. */
@@ -182,7 +182,7 @@ const STALE_MID_ANALYSIS_TEXT =
   `Out of date, so nothing can be trashed yet: ${ALBUMS_READ_TOO_LONG_AGO}. The “Check for new photos” button reads your photos and every album again; the analysis then carries on where it was.`;
 
 /** Stage 1: reading the photo list (the library scan). */
-function readingView(scan: ScanJob, fullSpeed: boolean, nowMs: number): ScanSummary {
+function readingView(scan: ScanJob, fullSpeed: boolean | null, nowMs: number): ScanSummary {
   const p = scan.progress;
   const base = {
     ...NONE,
@@ -266,7 +266,7 @@ function analysingView(scan: ScanJob, job: AnalysisJob, nowMs: number, surface: 
     lines,
     notice: p.notice,
     target: 'analysis' as const,
-    fullSpeed: job.fullSpeed,
+    fullSpeed: automaticRun(scan, job) ? null : job.fullSpeed,
   };
   switch (job.status) {
     case 'running':
@@ -348,7 +348,7 @@ function scanSteps(scan: ScanJob | null, analysis: AnalysisJob | null, summary: 
       waiting: analysisReady ? summary.waiting : 'Starts automatically after step 1.',
       notice: analysisStalled ? NOT_RESPONDING_TEXT : analysisReady ? analysis.progress.notice : null,
       noticeAction: summary.target === 'analysis' && analysisReady && analysis.resumeWhenPhotosOpen === true ? summaryAction : null,
-      fullSpeed: analysis?.fullSpeed ?? false,
+      fullSpeed: automaticRun(scan, analysis) ? null : analysis?.fullSpeed ?? false,
     },
   ];
 }

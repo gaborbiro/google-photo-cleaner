@@ -238,6 +238,33 @@ credentials are kept in the repository or typed by automation.
       the last copy. It replaced Clutter's **Doesn't belong** (H): earlier set-asides, keeps and approvals
       carry over (`shared/kept.ts`). "Kept: 12 · Show" brings kept photos back at the top of a page, and
       a kept photo's note has **Stop keeping**, in Clutter and Duplicates. Search leaves kept photos out.
+- [x] Check for new photos by itself on opening (the user, 2026-12-10), so trashing doesn't wait for a
+      check. When the popup, panel or review tab opens (or asks again while open, every few seconds) with
+      a Google Photos tab signed in to the account, and the albums were last read in full 18 hours ago or
+      more, a check starts by itself: over a finished scan only, never the first scan, never over one
+      paused or failed, not while an analysis runs. It reads every album (a quick refresh wouldn't renew
+      the one-day limit), so the scan stays good for a day. The analysis follows by itself, at full speed,
+      only for up to 300 new photos (Settings, "Checking for new photos"; 0 never), and not over an
+      analysis the user paused; with more, Duplicates and Clutter say photos aren't analysed yet and Check
+      for new photos analyses them. No new state on the Scan card. 18 hours rather than 24: a session that
+      starts near the limit would otherwise run into it. The trash queue's own check stays as the backstop
+- [ ] Idea, not decided: tell the user when clutter builds up (the user, 2026-12-10). Background work
+      runs while Chrome and a Google Photos tab are open, even with Photo Cleaner's windows closed, but
+      never without a Google Photos tab: the wording must never promise more ("while Google Photos is
+      open in Chrome"). Open questions:
+      - Trigger: only useful if the check (and the analysis, for clutter) also starts when Google Photos
+        loads with Photo Cleaner closed (the worker's `photosReady`), which the check on opening doesn't
+        do. Then the graphics card works while the user only browses Google Photos (the 300-photo limit
+        keeps it short). How often the check on opening runs in practice should inform this
+      - Measure: the extension knows no file sizes nor the account's storage (Google shares it with
+        Gmail and Drive; original and storage-saver photos count differently), so "% of storage" means
+        reading another of Google's undocumented requests. A count ("about 1,200 photos look like
+        clutter") or a share of the library ("8% of your photos") needs nothing new
+      - How to tell: a number on the toolbar icon (`chrome.action.setBadgeText`, no permission), or
+        notifications as an opt-in optional permission. A new permission that carries a warning switches
+        the extension off on update until the user accepts it; check whether "notifications" does
+        before putting it in the manifest
+      - Threshold: when it is "a lot", per category or in all
 
 ## Get ready to publish
 

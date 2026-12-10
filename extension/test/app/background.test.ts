@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ENGINE_FAILED_TEXT, jobId, pauseJob, startScanJob } from '../../src/app/shared/job';
+import { endJob, ENGINE_FAILED_TEXT, jobId, NO_PROGRESS, pauseJob, reportProgress, startScanJob } from '../../src/app/shared/job';
 import { IndexedDbReviewStore } from '../../src/app/duplicates/reviewStore';
 import type { AppRequest } from '../../src/app/shared/messages';
 import { IndexedDbProblemLog } from '../../src/app/shared/problemLog';
@@ -258,6 +258,44 @@ describe('which account is signed in', () => {
   it('says when no Google Photos tab is open', async () => {
     tabs.query.mockResolvedValue([]);
     expect(await ask()).toEqual({ account: null, problem: 'No Google Photos tab is open.', photosTabOpen: false, tabId: null });
+  });
+
+  describe("Photo Cleaner's own check for new photos as it opens (2026-12-10)", () => {
+    const HOUR = 3_600_000;
+    /** A finished scan of [account] whose albums were read in full [hoursAgo] hours ago. */
+    async function finishedScan(account: string, hoursAgo: number) {
+      const readAtMs = Date.now() - hoursAgo * HOUR;
+      const scan = reportProgress(startScanJob(account, readAtMs), { ...NO_PROGRESS, albumsReadAtMs: readAtMs }, readAtMs);
+      await new IndexedDbJobStore().update(jobId('library-scan', account), () => endJob(scan, 'completed', null, readAtMs + 60_000));
+    }
+    const scanOf = (account: string) => new IndexedDbJobStore().get(jobId('library-scan', account));
+
+    it('starts for the account signed in to Google Photos once its albums were read in full 18 hours ago, and runs it', async () => {
+      await finishedScan('acc1', 17);
+      await finishedScan('acc2', 19);
+      offscreen.open = false;
+      tabsAnswer({ 42: () => signedIn('acc1') });
+      await ask();
+      expect(await scanOf('acc1')).toMatchObject({ status: 'finished' });
+      expect(offscreen.createDocument).not.toHaveBeenCalled();
+      tabsAnswer({ 42: () => signedIn('acc2') });
+      await ask();
+      expect(await scanOf('acc2')).toMatchObject({ status: 'running', automatic: true });
+      expect(offscreen.createDocument).toHaveBeenCalledOnce();
+      // Asked again a few seconds later (every open page does): it is already running.
+      await ask();
+      expect(offscreen.createDocument).toHaveBeenCalledOnce();
+    });
+
+    it('starts nothing without a Google Photos tab signed in to the account', async () => {
+      await finishedScan('acc1', 30);
+      tabs.query.mockResolvedValue([]);
+      await ask();
+      tabs.query.mockResolvedValue([tab]);
+      tabsAnswer({ 42: () => signedOut });
+      await ask();
+      expect(await scanOf('acc1')).toMatchObject({ status: 'finished' });
+    });
   });
 
   it('gives a tab that does not answer 5 seconds, then says it is not responding', async () => {

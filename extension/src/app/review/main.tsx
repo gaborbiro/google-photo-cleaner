@@ -11,7 +11,7 @@ import { addressAccount, erasedAddress, reviewAccount, reviewPageView } from '..
 import { isShowEmbeddingStats, WORK_TABS, type ReviewTab } from '../shared/messages';
 import { browserTabMemory, ReviewTabs } from '../shared/reviewTabs';
 import { LOCAL_BUILD } from '../shared/version';
-import { extensionVersion, openPhotos, useAccount, useAllJobs, useAnalysisJob, useProtectionChoices, useReport, useScanJob, useSpinningTabIcon, useStartOverWhenErased } from '../ui/hooks';
+import { extensionVersion, openPhotos, useAccount, useAllJobs, useAnalysisJob, useAutoAnalysisLimit, useProtectionChoices, useReport, useScanJob, useSpinningTabIcon, useStartOverWhenErased } from '../ui/hooks';
 import { ProtectionLine, ScanCard, StorageProblem } from '../ui/JobCard';
 import { QueueProblemsModel } from '../duplicates/queueProblems';
 import { DuplicatesReview } from '../duplicates/reviewModel';
@@ -58,6 +58,7 @@ function Review() {
   const selected = reviewAccount(addressAccount(location.search), signedIn);
   const job = useScanJob(selected);
   const choices = useProtectionChoices(selected);
+  const autoAnalysisLimit = useAutoAnalysisLimit(selected);
   const report = useReport(selected, job, choices);
   const analysis = useAnalysisJob(selected);
   const page = reviewPageView({ selected, signedIn, jobs, scan: job, analysis, choices, nowMs: Date.now(), version: extensionVersion(), localBuild: LOCAL_BUILD });
@@ -209,7 +210,7 @@ function Review() {
       </nav>
       {opened.has('settings') && (
         <Settings
-          account={selected} choices={choices} scan={job} analysis={analysis} report={report}
+          account={selected} choices={choices} autoAnalysisLimit={autoAnalysisLimit} scan={job} analysis={analysis} report={report}
           feedback={page.feedback} versionLabel={page.versionLabel} active={tab === 'settings'}
         />
       )}

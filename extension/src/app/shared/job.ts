@@ -63,6 +63,12 @@ export const NOT_RESPONDING_TEXT =
 export interface ScanJob extends JobBase {
   kind: 'library-scan';
   progress: ScanProgress;
+  /**
+   * Started by Photo Cleaner itself as it opened, because the albums were last read in full [CHECK_ON_OPEN_AFTER_MS]
+   * ago (shared/actions.ts): it reads every album again, and the analysis follows by itself only for a few new
+   * photos. Absent for a scan the user or the trash queue started.
+   */
+  automatic?: boolean;
 }
 
 export interface AnalysisJob extends JobBase {
@@ -70,6 +76,11 @@ export interface AnalysisJob extends JobBase {
   progress: AnalysisProgress;
   /** Off: gentle (slower while the computer is in use, waits on battery). On: as fast as it goes. */
   fullSpeed: boolean;
+  /**
+   * Followed an automatic check ([ScanJob.automatic]): it runs at full speed whatever [fullSpeed] says, and that
+   * choice is kept for the next analysis the user starts. Absent otherwise.
+   */
+  automatic?: boolean;
 }
 
 export type Job = ScanJob | AnalysisJob;
@@ -103,16 +114,31 @@ export function startScanJob(account: string, nowMs: number): ScanJob {
   return { ...base('library-scan', account, nowMs), kind: 'library-scan', progress: NO_PROGRESS };
 }
 
+/** Photo Cleaner's own check for new photos as it opens ([ScanJob.automatic]), started now. */
+export function startAutomaticScanJob(account: string, nowMs: number): ScanJob {
+  return { ...startScanJob(account, nowMs), automatic: true };
+}
+
+/**
+ * When the full read behind [scan]'s album contents started (scan/quickRefresh.ts). Jobs saved before it was
+ * recorded: the scan's own start.
+ */
+export function albumsReadAtMs(scan: ScanJob): number {
+  return scan.progress.albumsReadAtMs ?? scan.startedAtMs;
+}
+
 /**
  * The analysis, (re)started now. It keeps the full-speed choice and the speed check's words of
- * a previous run; the photos already analysed are skipped by the analysis itself.
+ * a previous run; the photos already analysed are skipped by the analysis itself. [automatic]: it
+ * follows an automatic check ([AnalysisJob.automatic]).
  */
-export function startAnalysisJob(account: string, nowMs: number, previous: AnalysisJob | null, noProgress: AnalysisProgress): AnalysisJob {
+export function startAnalysisJob(account: string, nowMs: number, previous: AnalysisJob | null, noProgress: AnalysisProgress, automatic = false): AnalysisJob {
   return {
     ...base('analysis', account, nowMs),
     kind: 'analysis',
     progress: { ...noProgress, speedCheckText: previous?.progress.speedCheckText ?? null, detail: previous?.progress.detail ?? null },
     fullSpeed: previous?.fullSpeed ?? false,
+    ...(automatic ? { automatic: true } : {}),
   };
 }
 

@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as usage from '../../src/app/shared/usageClient';
 import { IDBFactory } from 'fake-indexeddb';
-import { AI_FAILED_TEXT, MODEL_FAILED_TEXT, NETWORK_PATIENCE_MS, PHOTOS_BEFORE_RESTART, OFFLINE_TEXT, runAnalysis, type AnalysisProgress, type Embedder, type FaceFinder } from '../../src/app/ai/analysis';
+import { AI_FAILED_TEXT, MODEL_FAILED_TEXT, NETWORK_PATIENCE_MS, PHOTOS_BEFORE_RESTART, OFFLINE_TEXT, photosLeftToAnalyse, runAnalysis, type AnalysisProgress, type Embedder, type FaceFinder } from '../../src/app/ai/analysis';
 import { FACE_INPUT, FACE_MODEL, type Face } from '../../src/app/ai/faces';
 import { PlainError } from '../../src/app/shared/errors';
 import { IndexedDbAnalysisStore } from '../../src/app/ai/analysisStore';
@@ -620,6 +620,30 @@ describe('AI analysis', () => {
     expect(env.source.calls.filter((c) => c === 'library')).toHaveLength(0);
     expect(env.source.calls.filter((c) => c === 'preview')).toHaveLength(4); // their two previews each, nothing else
     expect(progress.at(-1)).toMatchObject({ photos: 32, analysed: 32, newPhotos: 2, newAnalysed: 2 });
+  });
+
+  it('counts the photos left to analyse as a run would, for the check on opening (2026-12-10)', async () => {
+    const library = Array.from({ length: 30 }, (_, i) => fakeItem(i + 2));
+    const env = await setup([...library, fakeItem(40, { mediaType: 'VIDEO' })]);
+    const clock = { now: 0 };
+    // Before any analysis: every photo, videos aside.
+    expect(await photosLeftToAnalyse(env.inventory, env.store, 'account-a')).toBe(30);
+    await analyse(env, new FakeEmbedder(clock, 100), clock);
+    expect(await photosLeftToAnalyse(env.inventory, env.store, 'account-a')).toBe(0);
+    env.source.library.unshift(fakeItem(0), fakeItem(1));
+    await scan(env.source, env.inventory);
+    expect(await photosLeftToAnalyse(env.inventory, env.store, 'account-a')).toBe(2);
+    // A photo with its faces looked for but no fingerprint yet is still to do, as the run counts it.
+    await env.store.saveFaces({ account: 'account-a', model: FACE_MODEL, mediaKey: 'lib-0', faces: [] });
+    expect(await photosLeftToAnalyse(env.inventory, env.store, 'account-a')).toBe(2);
+    const { progress } = await analyse(env, new FakeEmbedder(clock, 100), clock);
+    expect(progress.find((p) => p.stage === 'analysing')).toMatchObject({ newPhotos: 2 });
+    expect(await photosLeftToAnalyse(env.inventory, env.store, 'account-a')).toBe(0);
+  });
+
+  it('counting the photos left to analyse needs a finished library scan', async () => {
+    const factory = new IDBFactory();
+    await expect(photosLeftToAnalyse(new IndexedDbInventoryStore(factory), new IndexedDbAnalysisStore(factory), 'account-a')).rejects.toThrow('needs a finished library scan');
   });
 
   it('shows why it is going gently', async () => {

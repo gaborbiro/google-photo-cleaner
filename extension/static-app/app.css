@@ -278,6 +278,11 @@ table.counts tr.recommended td { color: var(--pc-accent); font-weight: 600; }
 
 /* The protection choices in Settings, and named on every work tab. */
 .protection-boxes { justify-content: flex-start; gap: var(--space-2) var(--space-6); }
+/* How many new photos the check on opening analyses by itself: a short number field within the sentence. */
+.auto-analysis-limit {
+  width: 6em; min-height: 36px; font: inherit; color: var(--pc-text); background: var(--pc-surface); text-align: right;
+  border: 1px solid var(--pc-border); border-radius: var(--radius-control); padding: 4px 8px;
+}
 
 /* Erasing Photo Cleaner's data: a red confirm button only after the first click. */
 /* The first step: tinted red, quieter than the confirm button behind it. */

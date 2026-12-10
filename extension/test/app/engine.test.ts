@@ -6,7 +6,8 @@ import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ENGINE_STARTED_KEY } from '../../src/app/shared/constants';
-import { ALIVE_EVERY_MS, jobId, startAnalysisJob, startScanJob } from '../../src/app/shared/job';
+import { ALIVE_EVERY_MS, jobId, startAnalysisJob, startAutomaticScanJob, startScanJob } from '../../src/app/shared/job';
+import { IndexedDbPreferences } from '../../src/app/shared/preferences';
 import { NO_ANALYSIS } from '../../src/app/ai/analysis';
 import { IndexedDbReviewStore } from '../../src/app/duplicates/reviewStore';
 import { IndexedDbInventoryStore } from '../../src/app/scan/inventoryStore';
@@ -146,6 +147,60 @@ describe('the background page', () => {
     expect(sentKinds(sendMessage)).not.toContain('moveToTrash');
     expect(await review.jobs('account-a', ['QUEUED'])).toHaveLength(1);
   }, 10_000);
+
+  describe("Photo Cleaner's own check for new photos on opening (2026-12-10)", () => {
+    const items = [fakeItem(0), fakeItem(1)];
+    /** Google Photos through the page script's operations: [items] in the library, nothing else. */
+    function googleWith(message: { kind: string; op?: PageOp }): OpResult | undefined {
+      if (message.kind !== 'app-run-op') return undefined;
+      const account = { accountFingerprint: 'account-a' };
+      switch (message.op) {
+        case 'status': return { ok: true, data: account };
+        case 'listLibraryPage': return { ok: true, data: { items, nextPageToken: null, ...account } };
+        case 'listFavouritesPage': case 'listArchivePage': return { ok: true, data: { items: [], nextPageToken: null, ...account } };
+        case 'listDocumentAlbums': return { ok: true, data: { albums: [], ...account } };
+        case 'listAlbumsPage': return { ok: true, data: { albums: [], nextPageToken: null, ...account } };
+        default: return { ok: false, error: { kind: 'PROTOCOL', message: `not faked: ${message.op}` } };
+      }
+    }
+
+    /** A scan at NOW, then the check on opening 18 hours later, run by the background page; the account's limit [limit]. */
+    async function checkOnOpening(limit: number | null) {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const inventory = new IndexedDbInventoryStore(indexedDB);
+      await scan(new FakePhotos(items), inventory);
+      vi.spyOn(Date, 'now').mockReturnValue(NOW + 18 * 3_600_000);
+      if (limit !== null) await new IndexedDbPreferences(indexedDB).setAutoAnalysisLimit('account-a', limit);
+      const jobs = new IndexedDbJobStore(indexedDB);
+      await jobs.update(jobId('library-scan', 'account-a'), () => startAutomaticScanJob('account-a', Date.now()));
+      const { chrome, sendMessage } = offscreenChrome(googleWith);
+      vi.stubGlobal('chrome', chrome);
+      await import('../../src/app/engine/main');
+      await vi.waitFor(async () => expect(await jobs.get(jobId('library-scan', 'account-a'))).toMatchObject({ status: 'finished' }), { timeout: 5_000 });
+      // Done when nothing runs and it has asked to be closed (it uses chrome until then).
+      const settled = () => vi.waitFor(async () => {
+        expect((await jobs.all()).some((job) => job.status === 'running')).toBe(false);
+        expect(sentKinds(sendMessage).at(-1)).toBe('app-engine-idle');
+      }, { timeout: 5_000 });
+      return { inventory, jobs, settled };
+    }
+
+    it('reads every album though a quick refresh could have built on the last read, then analyses the few new photos by itself', async () => {
+      const { inventory, jobs, settled } = await checkOnOpening(null);
+      const run = (await inventory.latestRun('account-a'))!;
+      expect(run).toMatchObject({ status: 'COMPLETED', startedAtMs: NOW + 18 * 3_600_000 });
+      expect(run.basisRunId ?? null).toBeNull();
+      await vi.waitFor(async () => expect(await jobs.get(jobId('analysis', 'account-a'))).toMatchObject({ automatic: true }), { timeout: 5_000 });
+      await settled();
+    }, 10_000);
+
+    it('leaves more new photos than the limit for Check for new photos', async () => {
+      const { jobs, settled } = await checkOnOpening(1);
+      await settled();
+      expect(await jobs.get(jobId('analysis', 'account-a'))).toBeNull();
+    }, 10_000);
+  });
 
   it('when the AI fails part-way through an analysis, it keeps the job running, logs the problem and asks for a fresh page', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});

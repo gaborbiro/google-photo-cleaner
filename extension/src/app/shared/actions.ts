@@ -2,7 +2,7 @@
 // the service worker is then asked to make sure the background page is running.
 
 import { NO_ANALYSIS } from '../ai/analysis';
-import { endJob, jobId, markAlive, NOT_RESPONDING_AFTER_MS, pauseJob, resumeIfWaitingForPhotos, resumeJob, setFullSpeed, startAnalysisJob, startScanJob, type Job, type JobKind } from './job';
+import { albumsReadAtMs, endJob, jobId, markAlive, NOT_RESPONDING_AFTER_MS, pauseJob, resumeIfWaitingForPhotos, resumeJob, setFullSpeed, startAnalysisJob, startAutomaticScanJob, startScanJob, type Job, type JobKind, type ScanJob } from './job';
 import type { AppRequest } from './messages';
 import type { ScanView } from './jobView';
 import { recordProblem } from './problemLog';
@@ -35,6 +35,51 @@ export async function checkForNewPhotosForQueue(store: JobStore, account: string
   });
   if (started) emitUsage({ name: 'scan_requested', params: { attempt_kind: 'refresh' } });
   return started;
+}
+
+/**
+ * How long after the albums were last read in full Photo Cleaner checks for new photos by itself as it opens. Short
+ * of the day after which nothing can be trashed (SCAN_MAX_AGE_MS), so a session that starts near that limit doesn't
+ * run into it and wait for a check before trashing (decided 2026-12-10).
+ */
+export const CHECK_ON_OPEN_AFTER_MS = 18 * 3_600_000;
+
+/**
+ * Photo Cleaner was opened (the popup, the panel or the review tab) with a Google Photos tab signed in to [account]:
+ * a check for new photos starts by itself ([ScanJob.automatic]) when the albums were last read in full
+ * [CHECK_ON_OPEN_AFTER_MS] ago or more (or "in the future": the clock moved back, so their age is unknown). Only over
+ * a finished scan: never the first scan, never over one running, paused or failed, and not while an analysis runs.
+ * Returns whether it started; the caller then makes sure the background page runs it.
+ */
+export async function checkForNewPhotosOnOpen(store: JobStore, account: string, nowMs: number): Promise<boolean> {
+  if ((await store.get(jobId('analysis', account)))?.status === 'running') return false;
+  let started = false;
+  await store.update(jobId('library-scan', account), (current) => {
+    if (current?.kind !== 'library-scan' || current.status !== 'finished') return current;
+    const readAt = albumsReadAtMs(current);
+    if (readAt <= nowMs && nowMs - readAt < CHECK_ON_OPEN_AFTER_MS) return current;
+    started = true;
+    return startAutomaticScanJob(account, nowMs);
+  });
+  if (started) emitUsage({ name: 'scan_requested', params: { attempt_kind: 'refresh' } });
+  return started;
+}
+
+/**
+ * [scan] finished: the analysis follows, so one Scan does both. After Photo Cleaner's own check ([ScanJob.automatic])
+ * only when [left] photos to analyse are at most the user's [limit], and not over an analysis the user paused: a
+ * large batch would keep the graphics card busy unasked, so Check for new photos on the Scan tab analyses it instead
+ * (Duplicates and Clutter say photos aren't analysed yet). That analysis runs at full speed ([AnalysisJob.automatic]).
+ */
+export async function analyseAfterScan(store: JobStore, scan: ScanJob, left: () => Promise<number>, limit: () => Promise<number>, nowMs: number): Promise<void> {
+  const automatic = scan.automatic === true;
+  if (automatic) {
+    const analysis = await store.get(jobId('analysis', scan.account));
+    if (analysis?.status === 'paused' && analysis.resumeWhenPhotosOpen !== true) return;
+    if ((await left()) > (await limit())) return;
+  }
+  await store.update(jobId('analysis', scan.account), (previous) =>
+    startAnalysisJob(scan.account, nowMs, previous?.kind === 'analysis' ? previous : null, NO_ANALYSIS, automatic));
 }
 
 /** Analyse again (e.g. after a failure); photos already analysed are skipped. */

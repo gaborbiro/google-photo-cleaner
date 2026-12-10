@@ -1,16 +1,16 @@
 // The account's Scan: two visible steps, one action, and each step's own results and settings.
 
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { AppRequest } from '../shared/messages';
 import { scanButton, setAnalysisFullSpeed } from '../shared/actions';
 import { ALIVE_EVERY_MS, type AnalysisJob, type ScanJob } from '../shared/job';
 import { EraseModel } from '../shared/eraseModel';
 import { copyButtonText, diagnosticsCopyText, protectionBoxes, scanCardView, withProtectionChoice, type ScanAction, type ScanSurface, type StepReportView } from '../shared/jobView';
 import type { ReportView } from '../scan/report';
-import type { ProtectionChoices } from '../shared/preferences';
+import { parseAutoAnalysisLimit, type ProtectionChoices } from '../shared/preferences';
 import { USAGE_CONFIG } from '../shared/usage';
 import { TRASH_DAYS } from '../shared/constants';
-import { extensionVersion, logFailure, openPhotos, send, setProtectionChoices, store, useClock, useProblems, useStorageProblem, useUsageAnswer } from './hooks';
+import { extensionVersion, logFailure, openPhotos, send, setAutoAnalysisLimit, setProtectionChoices, store, useClock, useProblems, useStorageProblem, useUsageAnswer } from './hooks';
 
 /** One Scan in two stages: reading the photo list, then analysing the new photos. */
 export function ScanCard({ account, scan, analysis, report, surface }: { account: string; scan: ScanJob | null; analysis: AnalysisJob | null; report: ReportView | null | undefined; surface: ScanSurface }) {
@@ -157,6 +157,41 @@ export function ProtectionCard({ account, choices }: { account: string; choices:
       <p className="muted">
         Photos of unknown status, whose details the scan couldn't read, are always kept. Trashing a photo also removes it from every album it's in.
       </p>
+    </section>
+  );
+}
+
+/**
+ * Photo Cleaner's own check for new photos as it opens, and how many new photos it then analyses by itself. In
+ * Settings. The number is saved when the field is left or Enter is pressed; anything but a whole number in range
+ * puts the saved one back.
+ */
+export function AutoCheckCard({ account, limit }: { account: string; limit: number }) {
+  const [text, setText] = useState(String(limit));
+  useEffect(() => {
+    setText(String(limit));
+  }, [limit]);
+  const commit = () => {
+    const typed = parseAutoAnalysisLimit(text);
+    setText(String(typed ?? limit));
+    if (typed !== null) void setAutoAnalysisLimit(account, typed).catch(logFailure('saving the automatic analysis limit'));
+  };
+  return (
+    <section className="card auto-check-card">
+      <h2>Checking for new photos</h2>
+      <p>
+        When you open Photo Cleaner while Google Photos is open, it checks for new photos by itself about once a day,
+        so trashing doesn't have to wait for a check.
+      </p>
+      <label className="setting">
+        Analyse the new photos by itself, at full speed, when there are at most{' '}
+        <input
+          className="auto-analysis-limit" type="text" inputMode="numeric" aria-label="Most new photos to analyse by itself"
+          value={text} onChange={(e) => setText(e.target.value)} onBlur={commit}
+          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+        />
+      </label>
+      <p className="muted">With more, they wait until you press Check for new photos on the Scan tab. 0 never analyses by itself.</p>
     </section>
   );
 }

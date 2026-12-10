@@ -96,6 +96,23 @@ describe('one Scan in two stages', () => {
     }
   });
 
+  it("Photo Cleaner's own check on opening and the analysis after it go at full speed: the switch is hidden until they are done (2026-12-10)", () => {
+    const automaticReading = { ...reading, automatic: true };
+    const gentle = endJob(analysing, 'completed', null, NOW);
+    expect(scanView(automaticReading, gentle, NOW, 'tab').fullSpeed).toBeNull();
+    expect(scanView(automaticReading, gentle, NOW, 'tab').steps[1].fullSpeed).toBeNull();
+    expect(scanView(pauseJob(automaticReading, NOW), gentle, NOW, 'tab').fullSpeed).toBeNull();
+    const automaticAnalysis = { ...analysing, automatic: true };
+    const automaticScanned = endJob(automaticReading, 'completed', null, NOW);
+    expect(scanView(automaticScanned, automaticAnalysis, NOW, 'tab').fullSpeed).toBeNull();
+    expect(scanView(automaticScanned, automaticAnalysis, NOW, 'tab').steps[1].fullSpeed).toBeNull();
+    expect(scanView(automaticScanned, pauseJob(automaticAnalysis, NOW), NOW, 'tab').fullSpeed).toBeNull();
+    // Done: the user's own choice shows again.
+    expect(scanView(automaticScanned, endJob(automaticAnalysis, 'completed', null, NOW), NOW, 'tab').steps[1].fullSpeed).toBe(false);
+    // Too many new photos to analyse by itself: the scan is done and the previous analysis stands.
+    expect(scanView(automaticScanned, gentle, NOW, 'tab').steps[1].fullSpeed).toBe(false);
+  });
+
   it("Google's details behind a stop go to step 1's protection details and its copied report, for a support request", () => {
     expect(scanView(scanned, analysing, NOW, 'tab').steps[0].supportLines).toEqual([]);
     const problem = { where: 'analysis: preview', kind: 'PROTOCOL' as const, message: 'Preview response is not an image', rpcCode: 3, httpStatus: 400 };

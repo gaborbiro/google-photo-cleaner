@@ -81,6 +81,13 @@ describe('the diagnostics text', () => {
     ].join('\n'));
   });
 
+  it("says when the scan and the analysis are Photo Cleaner's own check on opening (2026-12-10)", () => {
+    const analysis = { ...startAnalysisJob('acc1', NOW, null, NO_ANALYSIS, true), progress: { ...NO_ANALYSIS, detail: 140 as const } };
+    const text = diagnosticsText({ version: '0.4.13', nowMs: NOW, scan: { ...stopped, automatic: true }, analysis, problems: [], runs: [], report: null, usageAnswer: 'unknown', usageConfigured: true });
+    expect(text).toContain('Step 1, read your library: failed at ALBUM_LIST, started by itself on opening · library 18,432');
+    expect(text).toContain('Step 2, analyse photos: running · 0 of 0 photos analysed · this run 0 of ? · 0 could not be fetched · detail 140 · after the check on opening, at full speed');
+  });
+
   it('with nothing logged and nothing scanned, says so', () => {
     const text = diagnosticsText({ version: '0.4.13', nowMs: NOW, scan: null, analysis: null, problems: [], runs: [], report: null, usageAnswer: 'unknown', usageConfigured: true });
     expect(text.split('\n').slice(3)).toEqual(['Scan', 'Step 1, read your library: not started', 'Step 2, analyse photos: not started', '', 'Protection', 'No protection report (no finished scan, or still being worked out).', '', 'Problems: none in the last 30 days.', '', 'Runs: none in the last 30 days.', '', 'Usage statistics: not answered yet (asked once a scan has finished), nothing sent so far']);

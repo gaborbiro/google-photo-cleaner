@@ -206,7 +206,7 @@ export function newStore(): IndexedDbInventoryStore {
 export async function scan(
   source: FakePhotos,
   store: IndexedDbInventoryStore,
-  opts: { shouldStop?: () => Promise<boolean>; account?: string; stats?: ScanStats; nowMs?: number } = {},
+  opts: { shouldStop?: () => Promise<boolean>; account?: string; stats?: ScanStats; nowMs?: number; fullRead?: boolean } = {},
 ): Promise<{ outcome: ScanOutcome; progress: ScanProgress[] }> {
   const progress: ScanProgress[] = [];
   const outcome = await runScan({
@@ -214,6 +214,7 @@ export async function scan(
     source,
     store,
     stats: opts.stats,
+    fullRead: opts.fullRead,
     policy: TEST_POLICY,
     now: () => opts.nowMs ?? NOW,
     sleep: async () => {},

@@ -50,7 +50,7 @@ function scanLines(scan: ScanJob | null): string[] {
   const p = scan.progress;
   const counts = `library ${n(p.libraryEntries)} · favourites ${n(p.favouriteEntries)} · archive ${n(p.archiveEntries)}${p.googleScreenshotEntries === undefined ? '' : ` · Google’s screenshots ${n(p.googleScreenshotEntries)}`} · albums ${n(p.albumsRead)} of ${n(p.albumsListed)} read, ${n(p.albumsFailed)} could not be read`;
   return [
-    `Step 1, read your library: ${scan.status}${p.phase ? ` at ${p.phase}` : ''}${scan.resumeWhenPhotosOpen ? ', waiting for Google Photos' : ''} · ${counts}`,
+    `Step 1, read your library: ${scan.status}${p.phase ? ` at ${p.phase}` : ''}${scan.resumeWhenPhotosOpen ? ', waiting for Google Photos' : ''}${scan.automatic ? ', started by itself on opening' : ''} · ${counts}`,
     ...(p.notice ? [`  ${p.notice}`] : []),
   ];
 }
@@ -60,7 +60,7 @@ function analysisLines(analysis: AnalysisJob | null): string[] {
   const p = analysis.progress;
   const counts = `${n(p.analysed)} of ${n(p.photos)} photos analysed · this run ${n(p.newAnalysed)} of ${p.newPhotos === null ? '?' : n(p.newPhotos)} · ${n(p.failed)} could not be fetched`;
   return [
-    `Step 2, analyse photos: ${analysis.status}${p.stage ? ` at ${p.stage}` : ''}${analysis.resumeWhenPhotosOpen ? ', waiting for Google Photos' : ''} · ${counts} · detail ${p.detail ?? '?'}${analysis.fullSpeed ? ' · full speed' : ''}`,
+    `Step 2, analyse photos: ${analysis.status}${p.stage ? ` at ${p.stage}` : ''}${analysis.resumeWhenPhotosOpen ? ', waiting for Google Photos' : ''} · ${counts} · detail ${p.detail ?? '?'}${analysis.fullSpeed ? ' · full speed' : ''}${analysis.automatic ? ' · after the check on opening, at full speed' : ''}`,
     ...(p.notice ? [`  ${p.notice}`] : []),
   ];
 }

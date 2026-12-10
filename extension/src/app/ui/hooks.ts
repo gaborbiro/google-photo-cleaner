@@ -116,6 +116,28 @@ export function useProtectionChoices(account: string | null): ProtectionChoices 
   return choices;
 }
 
+/** How many new photos the automatic check analyses by itself, kept up to date (also when another surface changes it); undefined while loading. */
+export function useAutoAnalysisLimit(account: string | null): number | undefined {
+  const [limit, setLimit] = useState<number | undefined>(undefined);
+  useEffect(() => {
+    if (account === null) return;
+    let alive = true;
+    const load = () => void preferences.autoAnalysisLimit(account).then((l) => alive && setLimit(l), (error: unknown) => console.error('Could not read the automatic analysis limit', error));
+    load();
+    const stop = onJobsChanged(load);
+    return () => {
+      alive = false;
+      stop();
+    };
+  }, [account]);
+  return limit;
+}
+
+/** Saves how many new photos the automatic check analyses by itself; every surface hears of it. */
+export function setAutoAnalysisLimit(account: string, limit: number): Promise<void> {
+  return preferences.setAutoAnalysisLimit(account, limit);
+}
+
 const reloadPage = () => location.reload();
 
 /**

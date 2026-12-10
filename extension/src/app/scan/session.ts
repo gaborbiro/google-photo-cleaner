@@ -86,6 +86,12 @@ export interface ScanDeps {
   /** Asked before every request: true once the user has paused the scan. */
   shouldStop: () => Promise<boolean>;
   onProgress: (progress: ScanProgress) => Promise<void>;
+  /**
+   * Reads every album even when a quick refresh could build on the last read (quickRefresh.ts): the automatic check
+   * (ScanJob.automatic), which runs once the albums were read in full a good part of a day ago, so the scan it leaves
+   * stays in date for a day again. A resumed run keeps how it started.
+   */
+  fullRead?: boolean;
 }
 
 /** Stops the scan with a reason; the run becomes PAUSED (resumable) or FAILED. */
@@ -150,7 +156,8 @@ class ScanSession {
     const latest = await store.latestRun(account);
     const unfinished = latest && (latest.status === 'RUNNING' || latest.status === 'PAUSED') ? latest : null;
     // A new read builds on the last completed one when its full read is recent: a quick refresh (quickRefresh.ts).
-    this.run = unfinished ?? (await store.createRun(account, this.now(), refreshBasis(await store.previousCompletedRun(account, null), this.now())));
+    const basis = this.deps.fullRead === true ? null : refreshBasis(await store.previousCompletedRun(account, null), this.now());
+    this.run = unfinished ?? (await store.createRun(account, this.now(), basis));
     this.stats.began(this.run.basisRunId == null ? 'full read' : 'quick refresh', fullReadStartedAtMs(this.run));
     await store.updateRunStatus(this.run.id, 'RUNNING', null, null);
     emitUsage({ name: 'scan_started', params: {} }, `scan:${this.run.id}:started`);

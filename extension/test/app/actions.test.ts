@@ -1,8 +1,8 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it } from 'vitest';
-import { checkForNewPhotosForQueue, pause, pauseRunningJobs, resume, resumeWaitingForPhotos, scanButton, setAnalysisFullSpeed, startAnalysis, startScan } from '../../src/app/shared/actions';
-import { endJob, ENGINE_FAILED_TEXT, jobId, NO_PROGRESS, reportProgress } from '../../src/app/shared/job';
+import { analyseAfterScan, CHECK_ON_OPEN_AFTER_MS, checkForNewPhotosForQueue, checkForNewPhotosOnOpen, pause, pauseRunningJobs, resume, resumeWaitingForPhotos, scanButton, setAnalysisFullSpeed, startAnalysis, startScan } from '../../src/app/shared/actions';
+import { endJob, ENGINE_FAILED_TEXT, jobId, NO_PROGRESS, reportProgress, startAutomaticScanJob, startScanJob } from '../../src/app/shared/job';
 import { keepProblems, problemsSaved, type ProblemEntry } from '../../src/app/shared/problemLog';
 import type { AppRequest } from '../../src/app/shared/messages';
 import { IndexedDbJobStore } from '../../src/app/shared/store';
@@ -109,6 +109,116 @@ describe('scan actions (on the real job store, in memory)', () => {
     expect(await pause(store, 'library-scan', 'acc1', 1_000)).toBeNull();
     expect(await resume(store, send, 'library-scan', 'acc1', 1_000)).toBeNull();
     expect(await store.all()).toEqual([]);
+  });
+});
+
+describe("Photo Cleaner's own check for new photos as it opens (2026-12-10)", () => {
+  const HOUR = 3_600_000;
+  /** A finished scan of acc1 whose albums were read in full at [readAtMs]. */
+  async function finishedScan(store: IndexedDbJobStore, readAtMs: number, finishedAtMs = readAtMs + 60_000) {
+    await store.update(scanOf('acc1'), () => endJob(reportProgress(startScanJob('acc1', readAtMs), { ...NO_PROGRESS, albumsReadAtMs: readAtMs }, readAtMs), 'completed', null, finishedAtMs));
+  }
+
+  it('starts once the albums were read in full 18 hours ago, as a check that reads every album', async () => {
+    const store = new IndexedDbJobStore(new IDBFactory());
+    await finishedScan(store, 1_000);
+    expect(await checkForNewPhotosOnOpen(store, 'acc1', 1_000 + 18 * HOUR - 1)).toBe(false);
+    expect(await store.get(scanOf('acc1'))).toMatchObject({ status: 'finished' });
+    expect(CHECK_ON_OPEN_AFTER_MS).toBe(18 * HOUR);
+    expect(await checkForNewPhotosOnOpen(store, 'acc1', 1_000 + 18 * HOUR)).toBe(true);
+    expect(await store.get(scanOf('acc1'))).toMatchObject({ status: 'running', startedAtMs: 1_000 + 18 * HOUR, automatic: true });
+    // Running: it is the check; asked again a few seconds later, nothing more starts.
+    expect(await checkForNewPhotosOnOpen(store, 'acc1', 1_000 + 18 * HOUR + 5_000)).toBe(false);
+    expect(await store.get(scanOf('acc1'))).toMatchObject({ startedAtMs: 1_000 + 18 * HOUR });
+  });
+
+  it('goes by when the albums were read in full, not when the scan finished (a quick refresh carries old albums over)', async () => {
+    const store = new IndexedDbJobStore(new IDBFactory());
+    await finishedScan(store, 1_000, 1_000 + 10 * HOUR);
+    expect(await checkForNewPhotosOnOpen(store, 'acc1', 1_000 + 18 * HOUR)).toBe(true);
+  });
+
+  it('starts when the albums seem read in the future: the clock moved back, so their age is unknown', async () => {
+    const store = new IndexedDbJobStore(new IDBFactory());
+    await finishedScan(store, 50 * HOUR);
+    expect(await checkForNewPhotosOnOpen(store, 'acc1', 10 * HOUR)).toBe(true);
+  });
+
+  it('never starts the first scan, nor over one running, paused or failed', async () => {
+    const store = new IndexedDbJobStore(new IDBFactory());
+    const { send } = recorder();
+    const late = 100 * HOUR;
+    expect(await checkForNewPhotosOnOpen(store, 'acc1', late)).toBe(false);
+    expect(await store.get(scanOf('acc1'))).toBeNull();
+    await startScan(store, send, 'acc1', 1_000);
+    expect(await checkForNewPhotosOnOpen(store, 'acc1', late)).toBe(false);
+    expect(await store.get(scanOf('acc1'))).toMatchObject({ status: 'running', startedAtMs: 1_000 });
+    await pause(store, 'library-scan', 'acc1', 2_000);
+    expect(await checkForNewPhotosOnOpen(store, 'acc1', late)).toBe(false);
+    expect(await store.get(scanOf('acc1'))).toMatchObject({ status: 'paused' });
+    await resume(store, send, 'library-scan', 'acc1', 2_500);
+    await store.update(scanOf('acc1'), (job) => (job ? endJob(job, 'failed', 'Update Photo Cleaner', 3_000) : null));
+    expect(await checkForNewPhotosOnOpen(store, 'acc1', late)).toBe(false);
+    expect(await store.get(scanOf('acc1'))).toMatchObject({ status: 'failed' });
+  });
+
+  it('waits while an analysis runs', async () => {
+    const store = new IndexedDbJobStore(new IDBFactory());
+    const { send } = recorder();
+    await finishedScan(store, 1_000);
+    await startAnalysis(store, send, 'acc1', 2_000);
+    expect(await checkForNewPhotosOnOpen(store, 'acc1', 20 * HOUR)).toBe(false);
+    await pause(store, 'analysis', 'acc1', 3_000);
+    expect(await checkForNewPhotosOnOpen(store, 'acc1', 20 * HOUR)).toBe(true);
+  });
+
+  it('the analysis follows a scan the user started, however many photos are new', async () => {
+    const store = new IndexedDbJobStore(new IDBFactory());
+    const scan = endJob(startScanJob('acc1', 1_000), 'completed', null, 2_000);
+    await analyseAfterScan(store, scan, async () => 5_000, async () => 300, 3_000);
+    const analysis = await store.get(jobId('analysis', 'acc1'));
+    expect(analysis).toMatchObject({ status: 'running', startedAtMs: 3_000 });
+    expect(analysis).not.toHaveProperty('automatic');
+  });
+
+  it('after the automatic check, the analysis follows by itself, at full speed, only for at most the limit of new photos', async () => {
+    const store = new IndexedDbJobStore(new IDBFactory());
+    const { send } = recorder();
+    // The user's own choice is gentle; it stays theirs.
+    await startAnalysis(store, send, 'acc1', 500);
+    await store.update(jobId('analysis', 'acc1'), (job) => (job ? endJob(job, 'completed', null, 600) : null));
+    const scan = endJob(startAutomaticScanJob('acc1', 1_000), 'completed', null, 2_000);
+    await analyseAfterScan(store, scan, async () => 301, async () => 300, 3_000);
+    expect(await store.get(jobId('analysis', 'acc1'))).toMatchObject({ status: 'finished', startedAtMs: 500 });
+    await analyseAfterScan(store, scan, async () => 300, async () => 300, 4_000);
+    expect(await store.get(jobId('analysis', 'acc1'))).toMatchObject({ status: 'running', startedAtMs: 4_000, automatic: true, fullSpeed: false });
+    // The next analysis the user starts is theirs again.
+    await startAnalysis(store, send, 'acc1', 5_000);
+    expect(await store.get(jobId('analysis', 'acc1'))).not.toHaveProperty('automatic');
+  });
+
+  it('a limit of 0 never analyses by itself, though nothing new leaves nothing to do anyway', async () => {
+    const store = new IndexedDbJobStore(new IDBFactory());
+    const scan = endJob(startAutomaticScanJob('acc1', 1_000), 'completed', null, 2_000);
+    await analyseAfterScan(store, scan, async () => 1, async () => 0, 3_000);
+    expect(await store.get(jobId('analysis', 'acc1'))).toBeNull();
+    await analyseAfterScan(store, scan, async () => 0, async () => 0, 3_000);
+    expect(await store.get(jobId('analysis', 'acc1'))).toMatchObject({ status: 'running' });
+  });
+
+  it('after the automatic check, an analysis the user paused stays paused; one waiting for Google Photos starts again', async () => {
+    const store = new IndexedDbJobStore(new IDBFactory());
+    const { send } = recorder();
+    const scan = endJob(startAutomaticScanJob('acc1', 1_000), 'completed', null, 2_000);
+    await startAnalysis(store, send, 'acc1', 500);
+    await pause(store, 'analysis', 'acc1', 600);
+    const counted: string[] = [];
+    await analyseAfterScan(store, scan, async () => { counted.push('left'); return 1; }, async () => 300, 3_000);
+    expect(await store.get(jobId('analysis', 'acc1'))).toMatchObject({ status: 'paused', startedAtMs: 500 });
+    expect(counted).toEqual([]);
+    await store.update(jobId('analysis', 'acc1'), (job) => (job ? { ...job, resumeWhenPhotosOpen: true } : null));
+    await analyseAfterScan(store, scan, async () => 1, async () => 300, 4_000);
+    expect(await store.get(jobId('analysis', 'acc1'))).toMatchObject({ status: 'running', startedAtMs: 4_000, automatic: true });
   });
 });
 

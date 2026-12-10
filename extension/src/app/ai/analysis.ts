@@ -162,6 +162,22 @@ export async function runAnalysis(deps: AnalysisDeps): Promise<AnalysisOutcome> 
   return new AnalysisSession(deps).execute();
 }
 
+/**
+ * How many photos of [account]'s finished library scan an analysis started now would do, as it counts them: those
+ * without both a fingerprint at the library's detail and their faces looked for; every photo before the first
+ * analysis. Photo Cleaner's own check for new photos analyses by itself only when there are few (shared/actions.ts).
+ */
+export async function photosLeftToAnalyse(inventory: IndexedDbInventoryStore, store: IndexedDbAnalysisStore, account: string): Promise<number> {
+  const run = await inventory.latestRun(account);
+  if (run?.status !== 'COMPLETED') throw new Error('Counting the photos to analyse needs a finished library scan.');
+  const photoKeys = new Set(newestFirst((await inventory.snapshot(run.id)).items).keys());
+  const settings = await store.settings(account);
+  if (!settings) return photoKeys.size;
+  const analysed = intersect(await store.analysedKeys(settings.modelKey, account), photoKeys);
+  const done = intersect(analysed, intersect(await store.facedKeys(FACE_MODEL, account), photoKeys));
+  return photoKeys.size - done.size;
+}
+
 class AnalysisSession {
   private readonly usageKey: string;
   private readonly startedAt: number;

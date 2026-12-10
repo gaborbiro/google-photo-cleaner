@@ -150,6 +150,20 @@ describe('the full read behind quick refreshes', () => {
     expect(reportView(afterFullRead).coverageLines.filter((l) => carried.test(l))).toEqual([]);
   });
 
+  it("is Photo Cleaner's own check on opening, 18 hours after the last full read, so the scan it leaves is good for a day again (2026-12-10)", async () => {
+    const photos = standardAccount();
+    const store = newStore();
+    await scan(photos, store);
+    photos.calls.length = 0;
+    const check = new ScanStats();
+    await scan(photos, store, { stats: check, nowMs: NOW + 18 * HOUR, fullRead: true });
+    expect(check.stats.read).toEqual({ kind: 'full read', fullReadStartedAtMs: NOW + 18 * HOUR, albumsCarried: 0 });
+    expect(albumReads(photos.calls).sort()).toEqual(['album:A', 'album:B']);
+    // A quick refresh would have left it out of date 6 hours on; this one is good until a day after it started.
+    const coverage = (await classifyLatest(store, NOW + 18 * HOUR + DAY - 1)).report.coverage;
+    expect(coverage).toMatchObject({ isStale: false, albumsReadAtMs: NOW + 18 * HOUR });
+  });
+
   it('is the first read, and any read when the clock moved back', async () => {
     const photos = standardAccount();
     const store = newStore();

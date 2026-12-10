@@ -4,7 +4,7 @@
 // at a time uses the graphics card. With nothing left to run it asks to be closed.
 
 import type { ReadOp } from '../../shared/protocol';
-import { NO_ANALYSIS, runAnalysis } from '../ai/analysis';
+import { photosLeftToAnalyse, runAnalysis } from '../ai/analysis';
 import { IndexedDbAnalysisStore } from '../ai/analysisStore';
 import { decodePreview, TransformersEmbedder } from '../ai/embedder';
 import { faceWorker } from '../ai/faceWorkerClient';
@@ -18,11 +18,12 @@ import { runScan } from '../scan/session';
 import { OpPhotosSource } from '../scan/source';
 import { ENGINE_STARTED_KEY } from '../shared/constants';
 import { runPageOp } from '../shared/pageOps';
-import { ALIVE_EVERY_MS, endJob, jobId, markAlive, reportProgress, startAnalysisJob, type AnalysisJob, type Job, type ScanJob } from '../shared/job';
+import { ALIVE_EVERY_MS, endJob, markAlive, reportProgress, type AnalysisJob, type Job, type ScanJob } from '../shared/job';
+import { IndexedDbPreferences } from '../shared/preferences';
 import { IndexedDbProblemLog, keepProblemsHere, problemsSaved, recordUnexpected, type RunOutcome } from '../shared/problemLog';
 import { AnalysisStats, ScanStats, type RunStats } from '../shared/runStats';
 import { IndexedDbJobStore, onJobsChanged } from '../shared/store';
-import { checkForNewPhotosForQueue } from '../shared/actions';
+import { analyseAfterScan, checkForNewPhotosForQueue } from '../shared/actions';
 import { BUILT_VERSION } from '../shared/version';
 import { emitUsage } from '../shared/usageClient';
 
@@ -35,6 +36,7 @@ const review = new IndexedDbReviewStore();
 const embedder = new TransformersEmbedder();
 const faces = faceWorker();
 const diagnostics = new IndexedDbProblemLog();
+const preferences = new IndexedDbPreferences();
 const active = new Set<string>();
 let trashRunning = false;
 /** Set once this page has asked to be replaced by a fresh one: it starts nothing more. */
@@ -130,12 +132,13 @@ async function runScanJob(job: ScanJob): Promise<void> {
     stats,
     shouldStop: async () => !(await isRunning(job.id)),
     onProgress: async (progress) => void (await jobs.update(job.id, (j) => (j?.kind === 'library-scan' ? reportProgress(j, progress, Date.now()) : j))),
+    // Photo Cleaner's own check reads every album, so the scan it leaves is good for a day again.
+    fullRead: job.automatic === true,
   }));
   await finish(job, outcome);
-  // One Scan does both: a finished library scan starts (or continues) the analysis.
+  // One Scan does both: a finished library scan starts (or continues) the analysis; after the automatic check, only for a few photos.
   if (outcome.kind === 'completed') {
-    await jobs.update(jobId('analysis', job.account), (previous) =>
-      startAnalysisJob(job.account, Date.now(), previous?.kind === 'analysis' ? previous : null, NO_ANALYSIS));
+    await analyseAfterScan(jobs, job, () => photosLeftToAnalyse(inventory, analysis, job.account), () => preferences.autoAnalysisLimit(job.account), Date.now());
   }
 }
 
@@ -161,7 +164,8 @@ async function pace(jobKey: string, lastPhotoMs: number, show: (waiting: string 
   for (;;) {
     const job = await jobs.get(jobKey);
     if (job?.kind !== 'analysis' || job.status !== 'running') return; // paused meanwhile: the analysis stops itself
-    const decision = decidePace({ fullSpeed: job.fullSpeed, onBattery: await onBattery(), userActive: await userActive() }, lastPhotoMs);
+    // The analysis after Photo Cleaner's own check always goes at full speed (it is only ever a few photos).
+    const decision = decidePace({ fullSpeed: job.fullSpeed || job.automatic === true, onBattery: await onBattery(), userActive: await userActive() }, lastPhotoMs);
     switch (decision.kind) {
       case 'go':
         return show(null);

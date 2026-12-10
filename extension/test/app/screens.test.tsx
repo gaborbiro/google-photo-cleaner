@@ -381,6 +381,7 @@ describe('the pages draw', () => {
     expect(root.querySelector('h1')?.textContent).toBe('Photo Cleaner');
     // The Scan tab holds the scan only: the choices, diagnostics, erasing and the version are in Settings.
     expect(root.textContent).not.toContain('Never trash photos that are');
+    expect(root.textContent).not.toContain('Checking for new photos');
     expect(root.textContent).not.toContain('Erase Photo Cleaner');
     expect(root.textContent).not.toContain('Something not working?');
     expect(root.querySelector('.version')).toBeNull();
@@ -402,7 +403,7 @@ describe('the pages draw', () => {
     await click(root, 'Settings');
     await vi.waitFor(() => expect(root.querySelector('.settings-tab')?.hasAttribute('hidden')).toBe(false));
     const settings = root.querySelector<HTMLElement>('.settings-tab')!;
-    await shows(settings, 'Never trash photos that are', 'Help improve Photo Cleaner?', 'Something not working?', 'Erase Photo Cleaner');
+    await shows(settings, 'Never trash photos that are', 'Checking for new photos', 'Help improve Photo Cleaner?', 'Something not working?', 'Erase Photo Cleaner');
     const write = settings.querySelector<HTMLAnchorElement>('.feedback-card a[href^="mailto:"]')!;
     expect(write.textContent).toBe('nomadworkz@gmail.com');
     expect(write.getAttribute('href')).toBe('mailto:nomadworkz@gmail.com?subject=Photo%20Cleaner%20feedback%20(v1.2.3)');
@@ -436,6 +437,7 @@ describe('the pages draw', () => {
     await click(root, 'Settings');
     await shows(root, 'Erase Photo Cleaner', 'Something not working?');
     expect(root.textContent).not.toContain('Never trash photos that are'); // no account, so no choices
+    expect(root.textContent).not.toContain('Checking for new photos');
   });
 });
 
@@ -914,6 +916,40 @@ describe('clicks and keys reach what they should', () => {
     await click(root, 'Check for new photos');
     await vi.waitFor(() => expect(requests('app-wake-engine')).toHaveLength(1));
     expect((await new IndexedDbJobStore(indexedDB).get(jobId('library-scan', 'account-a')))!.status).toBe('running');
+  });
+
+  it('Settings: how many new photos the check on opening analyses by itself is saved on Enter or leaving the field; anything else puts it back (2026-12-10)', async () => {
+    await scannedAndAnalysed(indexedDB);
+    const root = await open('review', '?account=account-a#settings');
+    await shows(root, 'Checking for new photos', 'Analyse the new photos by itself, at full speed, when there are at most');
+    const field = await vi.waitFor(() => {
+      const input = root.querySelector<HTMLInputElement>('.settings-tab:not([hidden]) .auto-check-card input');
+      expect(input).not.toBeNull();
+      return input!;
+    });
+    expect(field.value).toBe('300');
+    const type = (text: string) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, text);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    const preferences = new IndexedDbPreferences(indexedDB);
+
+    field.focus();
+    type('1,500');
+    press('Enter', field);
+    await vi.waitFor(async () => expect(await preferences.autoAnalysisLimit('account-a')).toBe(1_500));
+    await vi.waitFor(() => expect(field.value).toBe('1500'));
+
+    field.focus();
+    type('lots');
+    field.blur();
+    await vi.waitFor(() => expect(field.value).toBe('1500'));
+    expect(await preferences.autoAnalysisLimit('account-a')).toBe(1_500);
+
+    field.focus();
+    type('0');
+    field.blur();
+    await vi.waitFor(async () => expect(await preferences.autoAnalysisLimit('account-a')).toBe(0));
   });
 
   it('the review tab comes back on the tab it was left on', async () => {

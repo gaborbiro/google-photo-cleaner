@@ -10,7 +10,7 @@ import { UsageLaunches } from '../shared/usageLaunches';
 import { IndexedDbReviewStore } from '../duplicates/reviewStore';
 import { setupStateOf, USAGE_CONFIG } from '../shared/usage';
 import { bindUsageEmitter, emitUsage } from '../shared/usageClient';
-import { pauseRunningJobs, resumeWaitingForPhotos } from '../shared/actions';
+import { checkForNewPhotosOnOpen, pauseRunningJobs, resumeWaitingForPhotos } from '../shared/actions';
 import { CHANGES_CHANNEL } from '../shared/constants';
 import { eraseAllData } from '../shared/erase';
 import { plainMessage } from '../shared/errors';
@@ -458,9 +458,13 @@ async function handle(request: AppRequest, sender: chrome.runtime.MessageSender)
       return { ok: true };
     }
     case 'app-account': {
-      // The panel and popup ask this as they open: a good moment to carry on, too.
+      // The popup, panel and review tab ask this as they open (and every few seconds while open): a good moment to
+      // carry on, and to check for new photos once the last check is old, so trashing needn't wait for one.
       const answer = await accountOf(request.tabId === undefined ? undefined : await chrome.tabs.get(request.tabId));
-      if (answer.account) await carryOn(answer.account.fingerprint);
+      if (answer.account) {
+        await carryOn(answer.account.fingerprint);
+        if (await checkForNewPhotosOnOpen(store, answer.account.fingerprint, Date.now())) await wakeEngine();
+      }
       return answer;
     }
     case 'app-photos-ready':

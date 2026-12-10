@@ -110,6 +110,7 @@ describe('working the categories out for a library', () => {
     takenOffsetMs: null,
     faces: [] as Face[],
     googleScreenshot: false,
+    quality: { sharpness: 500, brightness: 120, clippedDark: 0, clippedBright: 0, width: 512, height: 384 },
   }));
   /** A sure, large face looking at the camera. */
   const FACE: Face = { x: 0.3, y: 0.2, w: 0.4, h: 0.5, score: 0.98, cut: 0, marks: [0.42, 0.4, 0.58, 0.4, 0.5, 0.5, 0.44, 0.6, 0.56, 0.6] };
@@ -172,6 +173,35 @@ describe('working the categories out for a library', () => {
     expect(marked).toEqual(plain.map((p) => (google.has(p.mediaKey) ? { ...p, tags: [googleTag] } : p)));
     // Not all of them were screenshots to the AI: Google's word added some.
     expect(plain.filter((p) => google.has(p.mediaKey) && p.tags.length === 0).length).toBeGreaterThan(0);
+  });
+
+  it('with the sharpness check on (as shipped), places the photos as the developer page does with the quality the scan measured', async () => {
+    // 2026-12-10: the tab sorted without the photos' quality, and the shipped check failed on every library.
+    const shots: AxisList = { ...LIST, categories: [...LIST.categories, cat('accidental', 'form', 'clutter', 'a blurry photo of a floor', 'Quality'), cat('intended', 'form', 'neutral', 'a well framed photo', 'Quality')] };
+    const width = shots.categories.length;
+    const fingerprints = new Map(shots.categories.map((c, i) => [c.descriptions[0]!, v(...shots.categories.map((_, j) => (i === j ? 1 : 0)))]));
+    const scored = scoredList(shots, fingerprints);
+    const check = STARTING_AXIS_SETTINGS.raw.sharpness;
+    expect(check.forms).toEqual(['accidental']);
+    const settings = { ...SETTINGS, sharpness: check };
+    // Accidental shots leads Intended photos in every photo, by 0.04 or more; every third is sharp, every third almost pure blur.
+    const sharpnessOf = (i: number) => [check.sharpAbove + 100, check.blurBelow, (check.sharpAbove + check.blurBelow) / 2][i % 3]!;
+    const library = photos(300).map((p, i) => ({
+      ...p,
+      vector: v(...Array.from({ length: width }, (_, j) => (j === width - 2 ? 0.6 + (i % 5) / 100 : j === width - 1 ? 0.5 + (i % 7) / 100 : ((i * 7 + j * 13) % 17) / 17))),
+      quality: { ...p.quality, sharpness: sharpnessOf(i) },
+    }));
+    const places = await sortLibrary(library, shots, settings, fingerprints, () => {}, async () => {});
+
+    const rows = new Map(library.map((p) => [p.mediaKey, descriptionScores(p.vector, scored)]));
+    const norms = descriptionNorms([...rows.values()]);
+    const overlap = descriptionOverlap([...rows.values()].map((r) => evenedRow(r, norms)));
+    const { matches } = matchLibrary(rows, scored, overlap, settings, new Map(library.map((p) => [p.mediaKey, p])));
+    expect(places).toEqual(matches.map((m) => placeOf(m, shots.categories, shots.exceptions)));
+    // A sharp photo wasn't taken by accident; the others are.
+    const accidental = (i: number) => places[i]!.tags.some((t) => t.id === 'accidental');
+    expect([0, 3, 6].map(accidental)).toEqual([false, false, false]);
+    expect([1, 2, 4, 5].map(accidental)).toEqual([true, true, true, true]);
   });
 
   it('works for a single photo (no overlap to measure) and for none', async () => {

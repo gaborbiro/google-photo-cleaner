@@ -20,6 +20,7 @@ import type { NewChoice } from './choices';
 import type { KeptBy } from '../shared/kept';
 import { HARD_TO_SAY, type Place } from './places';
 import type { Face } from '../ai/faces';
+import type { Quality } from '../ai/quality';
 import { historyView, recentBatches, restorableFrom, type HistoryView } from './history';
 
 /** How a category is offered: clutter is suggested for the trash; keep and neutral are not; a tag is like clutter; Hard to say is apart. */
@@ -56,6 +57,8 @@ export interface CategoriesPhoto {
   approved: boolean;
   /** In Google's own screenshot album, as the latest scan read it: in the Screenshots tag whatever the AI says. */
   googleScreenshot: boolean;
+  /** As the analysis measured it beside the fingerprint: sorting's sharpness check reads it. */
+  quality: Quality;
 }
 
 export interface CategoriesLibrary {

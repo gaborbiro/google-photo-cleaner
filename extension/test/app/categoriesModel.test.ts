@@ -76,6 +76,7 @@ class FakeCategories {
         this.photos.set(key, {
           mediaKey: key, dedupKey: `d-${key}`, takenAtMs: new Date(2026, 0, 1 + i, 12).getTime(), takenOffsetMs: null, thumbUrl: `thumb:${key}`,
           vector: Float32Array.from([i, 1]), faces: [], status, protectedBy, unprotected, approved: false, googleScreenshot: false,
+          quality: { sharpness: 500, brightness: 120, clippedDark: 0, clippedBright: 0, width: 512, height: 384 },
         });
         const tags = key === 'r-0' || key === 'r-5' ? [{ id: 'screenshots', sureness: 0.5 - i / 100, closest: 'a screenshot' }] : [];
         this.places.push({ mediaKey: key, category: { id: spec.category, sureness: 1 - i / 100, closest: `a ${spec.category}` }, tags });

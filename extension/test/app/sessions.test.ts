@@ -155,6 +155,17 @@ describe('the Categories tab trashes a batch: checked again just before anything
     expect((await categories.loadLibrary()).photos.get('lib-3')).toMatchObject({ approved: true });
   });
 
+  it('each photo comes with the quality the scan measured beside its fingerprint, for the shipped sharpness check', async () => {
+    // 2026-12-10: the shipped settings turned the sharpness check on, and the tab, without the quality, failed on every library.
+    expect(STARTING_AXIS_SETTINGS.raw.sharpness.forms).not.toEqual([]);
+    const { categories, stores } = await withCategories();
+    const dark = { sharpness: 3, brightness: 6, clippedDark: 0.9, clippedBright: 0, width: 512, height: 384 };
+    await stores.analysis.saveEmbedding({ modelKey: modelKey(140), mediaKey: 'lib-4', account: 'account-a', vector: at(120), quality: dark, createdAtMs: NOW });
+    const photos = (await categories.loadLibrary()).photos;
+    expect(photos.get('lib-4')).toMatchObject({ vector: at(120), quality: dark });
+    expect(photos.get('lib-3')!.quality).toEqual(quality);
+  });
+
   it('a protected photo is never queued: favourites, and one favourited since the categories were shown', async () => {
     const { categories, stores, source, rescan } = await withCategories();
     expect((await categories.loadLibrary()).photos.get('lib-0')).toMatchObject({ status: 'protected', protectedBy: ['FAVOURITE'] });

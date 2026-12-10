@@ -8,6 +8,7 @@ import { apart, OverlapSums, type AxisList, type AxisSettings, type Overlap, typ
 import { FACE_DESCRIPTION, facedOf, withFaceVote } from '../search/clutterFaces';
 import { matchLibrary, type Dated } from '../search/clutterTrips';
 import type { Face } from '../ai/faces';
+import type { Quality } from '../ai/quality';
 import { placeOf, type Place } from './places';
 
 /** An analysed photo as sorting reads it. */
@@ -18,6 +19,8 @@ export interface SortedPhoto extends Dated {
   faces: readonly Face[];
   /** In Google's own screenshot album, as the latest scan read it: in the Screenshots tag whatever the AI says. */
   googleScreenshot: boolean;
+  /** As the analysis measured it beside the fingerprint: the shipped sharpness check reads it (search/clutterSharpness.ts). */
+  quality: Quality;
 }
 
 /** How a photo's closest match reads when it is the face vote ([FACE_DESCRIPTION] is the developer page's word). */

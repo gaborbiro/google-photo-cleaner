@@ -110,6 +110,7 @@ async function loadLibrary(stores: CategoriesStores, account: string, nowMs: num
       unprotected: status === 'trashable' ? reasonsWithAllOn(wouldProtect, item.mediaKey) : [],
       approved: latest.approved.has(item.mediaKey),
       googleScreenshot: googleScreenshots.has(item.mediaKey),
+      quality: embedding.quality,
     });
   }
   return { blocked: null, scanOutOfDate: latest.scanOutOfDate, photos, photosInLibrary, protection: latest.protection, kept: latest.kept };

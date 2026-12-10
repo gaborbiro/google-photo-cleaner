@@ -147,7 +147,7 @@ describe('the Duplicates review', () => {
     try {
       const { view } = await opened(fakes);
       expect(view().problemText).toBe('The duplicate groups could not be built. Reload this tab to try again.');
-      expect(events).toContainEqual({ name: 'feature_failed', params: { feature: 'duplicates', reason: 'unknown' } });
+      expect(events).toContainEqual({ name: 'feature_failed', params: { feature: 'duplicates', reason: 'storage' } });
     } finally { vi.restoreAllMocks(); }
   });
 

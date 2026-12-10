@@ -105,7 +105,7 @@ describe("Google's own screenshots in the scan", () => {
     const source = standardAccount();
     source.failure = (op) => (op === 'documents' ? new SourceError('PROTOCOL', 'Documents album has 13 fields, expected 14') : null);
     const { outcome, progress } = await scan(source, store);
-    expect(outcome).toEqual({ kind: 'failed', reason: INCOMPATIBLE_TEXT });
+    expect(outcome).toEqual({ kind: 'failed', reason: INCOMPATIBLE_TEXT, why: 'google_changed' });
     expect(progress.at(-1)!.googleProblem).toMatchObject({ where: 'scan: Google’s screenshots', kind: 'PROTOCOL' });
   });
 
@@ -168,7 +168,7 @@ describe('library scan', () => {
     let stopChecks = 0;
 
     const { outcome, progress } = await scan(source, store, { shouldStop: async () => ++stopChecks > 25 });
-    expect(outcome).toEqual({ kind: 'failed', reason: INCOMPATIBLE_TEXT });
+    expect(outcome).toEqual({ kind: 'failed', reason: INCOMPATIBLE_TEXT, why: 'google_changed' });
     expect(progress.at(-1)!.googleProblem).toMatchObject({
       where: 'scan: album list',
       kind: 'PROTOCOL',
@@ -336,7 +336,7 @@ describe('library scan', () => {
 
       const { outcome, progress } = await scan(source, store, { shouldStop: async () => ++stopChecks > 30 });
 
-      expect(outcome).toEqual({ kind: 'failed', reason: INCOMPATIBLE_TEXT });
+      expect(outcome).toEqual({ kind: 'failed', reason: INCOMPATIBLE_TEXT, why: 'google_changed' });
       expect(albumReads(source)).toBe(3);
       expect(progress.at(-1)!.googleProblem).toMatchObject({
         where: 'scan: album contents',
@@ -429,7 +429,7 @@ describe('library scan', () => {
     const source = standardAccount();
     source.failure = (op, call) => (op === 'favourites' && call < 12 ? new SourceError('RATE_LIMIT', '429', 429) : null);
     const paused = await scan(source, store);
-    expect(paused.outcome).toEqual({ kind: 'paused', reason: 'Google is limiting requests. Resume the scan later.', untilPhotosOpen: false });
+    expect(paused.outcome).toEqual({ kind: 'paused', reason: 'Google is limiting requests. Resume the scan later.', untilPhotosOpen: false, why: 'rate_limit' });
     expect((await store.latestRun('account-a'))!.status).toBe('PAUSED');
     expect(eligibleIndexes(await classifyLatest(store))).toEqual([]); // a paused scan proves nothing
 
@@ -448,7 +448,7 @@ describe('library scan', () => {
     source.failure = (op, call) => (op === 'library' && call === 3 ? new SourceError('NO_PHOTOS_TAB', 'no tab') : null);
     const paused = await scan(source, store);
     expect(paused.outcome).toEqual({
-      kind: 'paused', reason: 'Google Photos was closed. Open photos.google.com, signed in to this account; the scan continues by itself.', untilPhotosOpen: true,
+      kind: 'paused', reason: 'Google Photos was closed. Open photos.google.com, signed in to this account; the scan continues by itself.', untilPhotosOpen: true, why: 'photos_closed',
     });
   });
 
@@ -458,7 +458,7 @@ describe('library scan', () => {
     source.failure = (op, call) => (op === 'library' && call === 3 ? new SourceError('SESSION', 'signed out', 401) : null);
     const paused = await scan(source, store);
     // It waits for Google Photos: signed in again, the scan carries on by itself.
-    expect(paused.outcome).toEqual({ kind: 'paused', reason: 'Google Photos is signed out. Sign in again at photos.google.com; the scan continues by itself.', untilPhotosOpen: true });
+    expect(paused.outcome).toEqual({ kind: 'paused', reason: 'Google Photos is signed out. Sign in again at photos.google.com; the scan continues by itself.', untilPhotosOpen: true, why: 'signed_out' });
     expect(paused.progress.at(-1)!.libraryEntries).toBe(6);
 
     source.failure = () => null;
@@ -532,7 +532,7 @@ describe('library scan', () => {
     const source = standardAccount();
     source.failure = (op) => (op === 'albums' ? new SourceError('PROTOCOL', 'shape changed') : null);
     const { outcome, progress } = await scan(source, store);
-    expect(outcome).toEqual({ kind: 'failed', reason: INCOMPATIBLE_TEXT });
+    expect(outcome).toEqual({ kind: 'failed', reason: INCOMPATIBLE_TEXT, why: 'google_changed' });
     expect((await store.latestRun('account-a'))!.status).toBe('FAILED');
     expect(eligibleIndexes(await classifyLatest(store))).toEqual([]);
     // Saved with the job, for a support request.
@@ -544,7 +544,7 @@ describe('library scan', () => {
     const source = standardAccount();
     source.failure = (op) => (op === 'library' ? new SourceError('RPC_ERROR', 'RPC lcxiM returned error code 3', null, 3) : null);
     const { outcome, progress } = await scan(source, store);
-    expect(outcome).toEqual({ kind: 'paused', reason: refusedText('library', 3), untilPhotosOpen: false });
+    expect(outcome).toEqual({ kind: 'paused', reason: refusedText('library', 3), untilPhotosOpen: false, why: 'google_error' });
     expect(progress.at(-1)!.googleProblem).toMatchObject({ where: 'scan: library', kind: 'RPC_ERROR', rpcCode: 3 });
     expect(refusedText('library', 3)).toBe('Google Photos keeps refusing to send your library (code 3). Nothing in your library was changed. Try again later; if it keeps happening, check for a Photo Cleaner update.');
     expect(eligibleIndexes(await classifyLatest(store))).toEqual([]);

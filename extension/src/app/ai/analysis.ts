@@ -11,7 +11,8 @@ import type { IndexedDbInventoryStore } from '../scan/inventoryStore';
 import type { InventoryItem } from '../scan/model';
 import { plainMessage } from '../shared/errors';
 import { emitUsage } from '../shared/usageClient';
-import { durationBucket } from '../shared/usage';
+import { durationBucket, type PauseReason } from '../shared/usage';
+import { googleFailureReason } from '../shared/failureReason';
 import { AnalysisStats } from '../shared/runStats';
 import { analysisWhere, INCOMPATIBLE_TEXT, isIncompatible, logGoogleProblem, noteUnclearSignIn, PREVIEWS_STOPPED_TEXT, refusedText, type GoogleProblem } from '../shared/googleProblems';
 import { SourceError, waitingForPhotosText, waitsForPhotos, type AnalysisSource, type LibraryPhoto, type Preview } from '../scan/source';
@@ -70,9 +71,9 @@ export const NO_ANALYSIS: AnalysisProgress = {
 export type AnalysisOutcome =
   | { kind: 'completed' }
   /** [untilPhotosOpen]: only Google Photos was missing; it continues by itself once it is back. */
-  | { kind: 'paused'; reason: string; untilPhotosOpen: boolean }
+  | { kind: 'paused'; reason: string; untilPhotosOpen: boolean; why: PauseReason }
   | { kind: 'stopped' }
-  | { kind: 'not-started'; reason: string }
+  | { kind: 'not-started'; reason: string; why: PauseReason }
   /**
    * The AI stopped working mid-run ([error]; seen as a WebGPU failure inside the AI runtime, on Linux
    * with NVIDIA). With [restart], this run got far enough that a fresh background page (a new
@@ -113,8 +114,9 @@ export interface AnalysisDeps {
   newPhotosThisJob?: number | null;
 }
 
+/** [why]: usage's fixed reason (shared/usage.ts' PAUSE_REASONS). */
 class Pause extends Error {
-  constructor(message: string, readonly untilPhotosOpen = false, readonly googleProblem: GoogleProblem | null = null) {
+  constructor(message: string, readonly why: PauseReason, readonly untilPhotosOpen = false, readonly googleProblem: GoogleProblem | null = null) {
     super(message);
   }
 }
@@ -211,7 +213,7 @@ class AnalysisSession {
     const { inventory, account } = this.deps;
     const run = await inventory.latestRun(account);
     if (run?.status !== 'COMPLETED') {
-      return { kind: 'not-started', reason: 'The analysis needs a finished library scan. Scan the library first.' };
+      return { kind: 'not-started', reason: 'The analysis needs a finished library scan. Scan the library first.', why: 'not_scanned' };
     }
     const snapshot = await inventory.snapshot(run.id);
     this.photos = newestFirst(snapshot.items);
@@ -280,7 +282,7 @@ class AnalysisSession {
       if (e instanceof Pause) {
         this.progress = { ...this.progress, notice: e.message, waiting: null, googleProblem: e.googleProblem };
         await this.emit(true);
-        return { kind: 'paused', reason: e.message, untilPhotosOpen: e.untilPhotosOpen };
+        return { kind: 'paused', reason: e.message, untilPhotosOpen: e.untilPhotosOpen, why: e.why };
       }
       throw e;
     }
@@ -305,7 +307,7 @@ class AnalysisSession {
     } catch (e) {
       emitUsage({ name: 'feature_failed', params: { feature: 'analysis', reason: 'model' } });
       // No graphics card access, no disk space, no network for the download: say why, resumable.
-      throw new Pause(plainMessage(e, MODEL_FAILED_TEXT));
+      throw new Pause(plainMessage(e, MODEL_FAILED_TEXT), 'model');
     } finally {
       this.stats.add('modelMs', this.now() - loading);
     }
@@ -344,8 +346,8 @@ class AnalysisSession {
       await this.readAgain(new Set(keys.slice(next.from, next.from + next.failed + SPEED_CHECK_PHOTOS + 1)));
       i = next.from - 1;
     }
-    if (images.length === 0 && stopped) throw new Pause(PREVIEWS_STOPPED_TEXT);
-    if (images.length === 0) throw new Pause('Not enough photo previews could be fetched for the speed check. Resume to try again.');
+    if (images.length === 0 && stopped) throw new Pause(PREVIEWS_STOPPED_TEXT, 'preview_unavailable');
+    if (images.length === 0) throw new Pause('Not enough photo previews could be fetched for the speed check. Resume to try again.', 'preview_unavailable');
     // The first photo also prepares the graphics card, so it is not timed unless it is the only sample.
     const fingerprints: { photo: LibraryPhoto; image: RgbaImage; vector: Float32Array }[] = [];
     let timedMs = 0;
@@ -413,7 +415,7 @@ class AnalysisSession {
         this.progress = { ...this.progress, failed: this.progress.failed + 1 };
         const next = failures.failed(i);
         // Failing again with fresh links is no matter of expired links: previews stopped.
-        if (next.kind === 'stopped') throw new Pause(PREVIEWS_STOPPED_TEXT);
+        if (next.kind === 'stopped') throw new Pause(PREVIEWS_STOPPED_TEXT, 'preview_unavailable');
         if (next.kind === 'read again') {
           // Not failed after all, unless they fail again with fresh links: every photo left gets one, and the
           // failed ones are tried again.
@@ -559,17 +561,17 @@ class AnalysisSession {
         if (!(e instanceof SourceError)) throw e; // a bug, not this photo's fault: stops the run with its reason
         switch (e.kind) {
           case 'RATE_LIMIT':
-            if (++rateLimits > MAX_RATE_LIMITS) throw new Pause('Google is limiting preview downloads. Resume the analysis later.');
+            if (++rateLimits > MAX_RATE_LIMITS) throw new Pause('Google is limiting preview downloads. Resume the analysis later.', 'rate_limit');
             this.stats.rateLimited(RATE_LIMIT_WAIT_MS * rateLimits);
             await this.sleep(RATE_LIMIT_WAIT_MS * rateLimits);
             break;
           case 'SESSION':
           case 'NO_PHOTOS_TAB':
             noteUnclearSignIn(analysisWhere('preview'), e);
-            throw new Pause(waitingForPhotosText(e), true);
+            throw new Pause(waitingForPhotosText(e), googleFailureReason(e), true);
           case 'PROTOCOL':
           case 'BAD_REQUEST':
-            throw new Pause(INCOMPATIBLE_TEXT, false, logGoogleProblem(analysisWhere('preview'), e));
+            throw new Pause(INCOMPATIBLE_TEXT, 'google_changed', false, logGoogleProblem(analysisWhere('preview'), e));
           case 'TRANSIENT': // the network, not the photo: waited out, then the same photo again
             waited = await this.waitForNetwork(waited, ++networkAttempts);
             break;
@@ -600,23 +602,23 @@ class AnalysisSession {
         const answer = await request();
         if (what === 'library') this.stats.add('pagesMs', this.now() - start);
         if (answer.accountFingerprint !== this.deps.account) {
-          throw new Pause('The Google Photos tab is signed in to a different account. Switch it back, then resume.');
+          throw new Pause('The Google Photos tab is signed in to a different account. Switch it back, then resume.', 'other_account');
         }
         return answer;
       } catch (e) {
         if (!(e instanceof SourceError)) throw e;
         if (waitsForPhotos(e)) {
           noteUnclearSignIn(analysisWhere(what), e);
-          throw new Pause(waitingForPhotosText(e), true);
+          throw new Pause(waitingForPhotosText(e), googleFailureReason(e), true);
         }
-        if (isIncompatible(e.kind)) throw new Pause(INCOMPATIBLE_TEXT, false, logGoogleProblem(analysisWhere(what), e));
+        if (isIncompatible(e.kind)) throw new Pause(INCOMPATIBLE_TEXT, 'google_changed', false, logGoogleProblem(analysisWhere(what), e));
         if (e.kind === 'TRANSIENT') {
           waited = await this.waitForNetwork(waited, ++networkAttempts);
           continue;
         }
         if (attempt >= MAX_PAGE_ATTEMPTS) {
-          if (e.kind === 'RATE_LIMIT') throw new Pause('Google is limiting requests. Resume the analysis later.');
-          throw new Pause(refusedText('library', e.rpcCode ?? e.httpStatus), false, logGoogleProblem(analysisWhere(what), e));
+          if (e.kind === 'RATE_LIMIT') throw new Pause('Google is limiting requests. Resume the analysis later.', 'rate_limit');
+          throw new Pause(refusedText('library', e.rpcCode ?? e.httpStatus), googleFailureReason(e), false, logGoogleProblem(analysisWhere(what), e));
         }
         await this.sleep(5_000 * attempt);
       }
@@ -629,7 +631,7 @@ class AnalysisSession {
    */
   private async waitForNetwork(waited: number, attempt: number): Promise<number> {
     const delay = networkDelayMs(attempt);
-    if (waited + delay > NETWORK_PATIENCE_MS) throw new Pause(OFFLINE_TEXT);
+    if (waited + delay > NETWORK_PATIENCE_MS) throw new Pause(OFFLINE_TEXT, 'network');
     if (this.progress.waiting !== WAITING_FOR_NETWORK_TEXT) {
       this.progress = { ...this.progress, waiting: WAITING_FOR_NETWORK_TEXT };
       await this.emit(true);

@@ -1217,6 +1217,6 @@ describe('other tabs', () => {
     model.start();
     await settle();
     expect(model.getView().failureText).toBe('The categories could not be worked out: out of memory');
-    expect(events).toContainEqual({ name: 'feature_failed', params: { feature: 'clutter', reason: 'unknown' } });
+    expect(events).toContainEqual({ name: 'feature_failed', params: { feature: 'clutter', reason: 'out_of_memory' } });
   });
 });

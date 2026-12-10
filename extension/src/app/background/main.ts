@@ -10,6 +10,7 @@ import { UsageLaunches } from '../shared/usageLaunches';
 import { IndexedDbReviewStore } from '../duplicates/reviewStore';
 import { setupStateOf, USAGE_CONFIG } from '../shared/usage';
 import { bindUsageEmitter, emitUsage } from '../shared/usageClient';
+import { reportedFailureReason } from '../shared/failureReason';
 import { checkForNewPhotosOnOpen, pauseRunningJobs, resumeWaitingForPhotos } from '../shared/actions';
 import { CHANGES_CHANNEL } from '../shared/constants';
 import { eraseAiData, eraseAllData } from '../shared/erase';
@@ -379,7 +380,7 @@ async function wakeEngineIfWorkLeft(): Promise<void> {
  * is closed, so that Resume starts a new one.
  */
 async function engineError(started: boolean, message: string, stack: string | null): Promise<void> {
-  emitUsage({ name: 'feature_failed', params: { feature: 'engine', reason: 'unknown' } });
+  emitUsage({ name: 'feature_failed', params: { feature: 'engine', reason: started ? reportedFailureReason(message) : 'not_started' } });
   console.error(`Photo Cleaner: ${started ? 'an error in the background page' : 'the background page could not start'}`, message);
   recordUnexpectedReport(started ? 'background page: error' : 'background page: could not start', message, stack);
   if (!started) {

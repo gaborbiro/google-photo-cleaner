@@ -10,6 +10,7 @@ import { SourceError } from '../scan/source';
 import { checkedDiagnostic, recordProblem } from './problemLog';
 import type { GoogleProblemKind, GoogleRequest, GoogleStage, UsageFeature } from './usage';
 import { emitUsage } from './usageClient';
+import { googleFailureReason } from './failureReason';
 
 /**
  * Google's answer didn't have the shape this version expects (PROTOCOL), or a request no longer fits
@@ -153,7 +154,7 @@ export interface GoogleProblem {
  * feature and stage ([where]), what Google did, which request and its status code.
  */
 export function logGoogleProblem(where: GoogleWhere, error: SourceError | OpError): GoogleProblem {
-  emitUsage({ name: 'feature_failed', params: { feature: where.feature, reason: isIncompatible(error.kind) ? 'google_changed' : error.kind === 'RATE_LIMIT' ? 'rate_limit' : 'unknown' } });
+  emitUsage({ name: 'feature_failed', params: { feature: where.feature, reason: googleFailureReason(error) } });
   const details = {
     feature: where.feature,
     stage: where.stage,

@@ -4,6 +4,7 @@
 
 import { count, n } from '../shared/format';
 import { emitUsage } from '../shared/usageClient';
+import { reportFailure } from '../shared/failureReason';
 import type { UsageEvent } from '../shared/usage';
 import { PhotoSize, type SizeMemory } from '../shared/photoSize';
 import { ViewRotations } from '../shared/viewRotation';
@@ -685,7 +686,7 @@ export class CategoriesModel {
       this.refreshPages();
     } catch (error) {
       console.error('Photo Cleaner: the categories could not be worked out', error);
-      emitUsage({ name: 'feature_failed', params: { feature: 'clutter', reason: 'unknown' } });
+      reportFailure('clutter', 'clutter: sorting', error);
       this.failure = `The categories could not be worked out: ${error instanceof Error ? error.message : String(error)}`;
     } finally {
       this.loadingText = null;

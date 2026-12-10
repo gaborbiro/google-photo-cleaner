@@ -119,11 +119,45 @@ fixed milestone labels or coarse ranges; only protocol identity/session/timestam
 | `trash_confirmation` | Search's and the Categories tab's confirmation opens/is cancelled; `action` = shown/cancelled. No new confirmation added to Duplicates for analytics. |
 | `trash_approved` | Approval transaction actually queues photos; `source` = duplicates/search/clutter. A sweep or category recheck that queues nothing is a blocked outcome instead. One per decision, not per photo: a Duplicates decision is one group (a few photos), a Search sweep or a Clutter trashing a whole batch, so event counts are not comparable across sources; compare users. |
 | `trash_result` | Newly committed outcome; `source`, `result` = confirmed/failed/uncertain/blocked/cancelled/restored. Aggregate by decision/outcome, not photo or queue poll. A funnel step for trashed photos filters `result` (shown in GA as Outcome) on `confirmed`, not `complete` (that is `analysis_finished`'s). |
-| `job_paused` / `job_resumed` | Saved transition; `job_stage`, fixed `reason`, `actor` = user/automatic. Separately label bounded rate-limit/gentle-mode waiting transitions. |
-| `feature_blocked` / `feature_failed` | Cannot proceed; fixed `feature`, `reason`. Never raw errors or stacks. `feature` = scan/analysis/duplicates/clutter/search/trash/engine, or `account` for the popup's and panel's check of which account is signed in (since 0.6.16.2; it and Clutter's previews used to count as `trash`). |
+| `job_paused` / `job_resumed` | Saved transition; `job_stage`, fixed `reason`, `actor` = user/automatic. An automatic pause's `reason` is what stopped it: one of the failure reasons below, or `other_account`/`not_scanned` (since 0.6.17.5; before, every automatic pause but a closed Google Photos was `unknown`). Separately label bounded rate-limit/gentle-mode waiting transitions. |
+| `feature_blocked` / `feature_failed` | Cannot proceed; fixed `feature`, `reason` (for `feature_failed`, see Failure reasons below). Never raw errors or stacks. `feature` = scan/analysis/duplicates/clutter/search/trash/engine, or `account` for the popup's and panel's check of which account is signed in (since 0.6.16.2; it and Clutter's previews used to count as `trash`). |
 | `google_problem` | Google changed or refused something (`logGoogleProblem`, since 0.6.16.2), beside its `feature_failed`. Fixed codes and one number only: `feature`; `stage` = scan_library/scan_favourites/scan_archive/scan_screenshots/scan_album_list/scan_album_contents, analysis_library/analysis_preview, review_preview, trash_send/trash_restore/trash_list, account_check; `problem_kind` = changed (PROTOCOL: an answer's shape)/refused (BAD_REQUEST: a request no longer fits)/error_code (RPC_ERROR)/unclear_sign_in (the page lost its session values and can't say whether it is signed in)/other; `request` = Google's name for a reading request (lcxiM, EzkLib, Z5xsfc, snAcKc, yQelMe, zy0IHe), `trash_write` for trashing or restoring (its name stays in `page/trashOps.ts` alone), or `none`; `status_code` = Google's error code, else the HTTP status, else 0 (a whole number 0–999). Once a day per install for each different combination (a local receipt). Never the message, the parser's path, the answer's structure, or anything about photos or the account. Feeds the owner's alert on Google changes. |
 | `undo_used` | Undo (or a Categories batch's Restore) successfully saved; original decision's `source`. Restoration is a separate outcome. |
 | `category_reviewed` | A Categories review page's tab is closed (docs/categories-tab.md, "Feedback to the developer"); `category` = one of our own category ids (shared/usage.ts' CATEGORY_IDS, never a user's words), `verdict` = clutter/keep/neutral/tag (Hard to say counts as neutral), `size_bucket` of the page as it opened, `set_aside` count bucket of the photos kept (K) on this visit (named before Keep replaced Doesn't belong on 2026-12-08), `set_aside_place` = where those sat in the Best order when kept (top/middle/least_sure tenth, mixed, none), `trashed` = none/some, `least_sure_question` = not_asked/show_them/trash_anyway/cancelled. |
+
+### Failure reasons
+
+`feature_failed`'s `reason` is one of a complete fixed list (`FAILURE_REASONS` in `shared/usage.ts`), worked out by
+`shared/failureReason.ts` from the error's type and, on the computer only, its message. The message is never sent;
+`reportFailure` also keeps it, scrubbed, with 8 lines of stack, in the problem log, which the user can send with Copy
+diagnostics. Since 0.6.17.5; before, anything but Google's problems and the AI model was `unknown`.
+
+| Reason | What failed | Where to look |
+|---|---|---|
+| `photos_closed`, `signed_out`, `unclear_sign_in` | No Google Photos tab, signed out, or the page's sign-in values missing | Usually the user's doing; many users with `unclear_sign_in` means Google changed its page |
+| `rate_limit`, `google_error`, `preview_unavailable` | Google limited requests, answered with an error code, or had no preview | `google_problem`'s `status_code` |
+| `google_changed` | Google's answer doesn't fit what Photo Cleaner reads | `google_problem`, the same day; pause trashing if unsafe |
+| `network`, `timeout` | No connection, or a request took too long | Only worth chasing if many users at once |
+| `storage`, `storage_full` | The browser database failed, or the disk/quota is full | `storage` from many users: a database bug (`shared/db.ts`) |
+| `out_of_memory`, `too_big` | The browser ran out of memory, or more than JavaScript can hold (call stack, array, string) | Big libraries: what holds every photo at once |
+| `extension_updated`, `messaging` | The extension was updated under an open page, or a page it talks to was gone | Normal right after a release; otherwise the message passing |
+| `aborted` | A request was cancelled | |
+| `model` | The AI model couldn't load, or the graphics card failed | `speed-log.md`, the user's graphics card |
+| `check_failed` | One of Photo Cleaner's own checks (or the shared rules') refused its data | A bug: ask for Copy diagnostics, which has the message and stack |
+| `code_error` | A mistake in the code (TypeError, ReferenceError…) | A bug: ask for Copy diagnostics |
+| `not_started` | The background page couldn't start (`feature` engine) | Copy diagnostics: "background page: could not start" |
+| `other` | None of these | See below |
+
+**Keep the list complete.** `other` must stay rare. When a failure shows up as `other` more than once, or a new kind of
+failure becomes possible (a new browser API, a new library, a new way Google refuses), give it a reason of its own, in
+the same change:
+1. add it to `FAILURE_REASONS` (`shared/usage.ts`), in its group;
+2. teach `reasonOf` or `googleFailureReason` (`shared/failureReason.ts`) to recognise it;
+3. add a real-looking example to `EXAMPLES` in `test/app/failureReason.test.ts` (which fails on a reason with no
+   example);
+4. add its row to this table.
+Never rename or remove a reason that GA has received: explorations filter on them. A failure site never writes its own
+reason by hand; it calls `reportFailure(feature, where, error)`, or, for Google's errors, `googleFailureReason`.
 
 Common fields: `schema_version`, `extension_version`, consenting-install random `client_id`, and a
 centrally managed `session_id` where appropriate. Include `setup_state` on journey-entry events.

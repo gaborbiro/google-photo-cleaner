@@ -26,6 +26,8 @@ import { IndexedDbJobStore, onJobsChanged } from '../shared/store';
 import { analyseAfterScan, checkForNewPhotosForQueue } from '../shared/actions';
 import { BUILT_VERSION } from '../shared/version';
 import { emitUsage } from '../shared/usageClient';
+import { reportFailure } from '../shared/failureReason';
+import type { PauseReason } from '../shared/usage';
 
 keepProblemsHere();
 
@@ -115,11 +117,11 @@ const UNEXPECTED_STOP_TEXT = 'Something unexpected went wrong, so the scan stopp
 const isRunning = async (id: string) => (await jobs.get(id))?.status === 'running';
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-async function finish(job: Job, outcome: { kind: string; reason?: string; untilPhotosOpen?: boolean }): Promise<void> {
+async function finish(job: Job, outcome: { kind: string; reason?: string; untilPhotosOpen?: boolean; why?: PauseReason }): Promise<void> {
   if (outcome.kind === 'stopped') return; // the user's pause is already saved
   const result = outcome.kind === 'completed' ? 'completed' : outcome.kind === 'failed' ? 'failed' : 'paused';
   await jobs.update(job.id, (j) => (j ? endJob(j, result, outcome.reason ?? null, Date.now(), outcome.untilPhotosOpen === true) : null));
-  if (result !== 'completed') emitUsage({ name: 'job_paused', params: { feature: job.kind === 'analysis' ? 'analysis' : 'scan', reason: outcome.untilPhotosOpen ? 'photos_closed' : 'unknown', actor: 'automatic' } });
+  if (result !== 'completed') emitUsage({ name: 'job_paused', params: { feature: job.kind === 'analysis' ? 'analysis' : 'scan', reason: outcome.why ?? (outcome.kind === 'ai failed' ? 'model' : 'other'), actor: 'automatic' } });
   if (outcome.untilPhotosOpen) console.info(`Photo Cleaner: ${job.kind} paused until Google Photos is back: ${outcome.reason}`);
 }
 
@@ -273,10 +275,9 @@ async function check(): Promise<void> {
     active.add(job.id);
     (job.kind === 'library-scan' ? runScanJob(job) : runAnalysisJob(job))
       .catch(async (error: unknown) => {
-        emitUsage({ name: 'feature_failed', params: { feature: job.kind === 'analysis' ? 'analysis' : 'scan', reason: 'unknown' } });
         // A bug or something truly unexpected: the details go to the console and the problem log (Copy diagnostics).
         console.error('Photo Cleaner: the scan stopped because of an unexpected error', error);
-        recordUnexpected(`${job.kind === 'library-scan' ? 'scan' : 'analysis'}: stopped unexpectedly`, error);
+        reportFailure(job.kind === 'analysis' ? 'analysis' : 'scan', `${job.kind === 'library-scan' ? 'scan' : 'analysis'}: stopped unexpectedly`, error);
         await jobs.update(job.id, (j) => (j ? endJob(j, 'paused', UNEXPECTED_STOP_TEXT, Date.now()) : null));
       })
       .finally(() => {

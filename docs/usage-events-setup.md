@@ -111,7 +111,7 @@ feature, reason, extension version and date; "Google problems (open when the err
   ([pause-switch.md](pause-switch.md)). Anything else: note it and look at it in the weekly check, unless several users
   hit it at once.
 - **Once a week** (about five minutes), open "Photo Cleaner errors" for the last 7 days and ask: is any error new, or new
-  in the latest version? Does one keep coming back (several days, several users)? Is the AI failing (`model`) for more
+  in the latest version? Does one keep coming back (several days, several users)? Is anything coming up as `other` (give it a reason of its own: [usage-events.md](usage-events.md), "Failure reasons", which also says where to look for each)? Is the AI failing (`model`) for more
   than one or two users? Also add `analysis_restarted` to its filter now and then: a few are normal, many from one user
   means the fresh start isn't helping.
 - **After each release**, look the next day and again after a week, filtered to the new `extension_version`.

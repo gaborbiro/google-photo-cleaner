@@ -5,7 +5,8 @@
 
 import type { IndexedDbInventoryStore } from './inventoryStore';
 import { emitUsage } from '../shared/usageClient';
-import { durationBucket } from '../shared/usage';
+import { durationBucket, type PauseReason } from '../shared/usage';
+import { failureReason } from '../shared/failureReason';
 import type { AlbumStatus, ScanPhase, ScanRun } from './model';
 import { INCOMPATIBLE_TEXT, logGoogleProblem, noteUnclearSignIn, refusedText, scanWhere, type GoogleProblem, type ScanRead } from '../shared/googleProblems';
 import { ScanStats } from '../shared/runStats';
@@ -66,13 +67,13 @@ export type ScanOutcome =
    * Stopped by a problem the user can fix (session, tab, network, rate limit); resumable. When only
    * Google Photos was missing ([untilPhotosOpen]), it continues by itself once it is back.
    */
-  | { kind: 'paused'; reason: string; untilPhotosOpen: boolean }
+  | { kind: 'paused'; reason: string; untilPhotosOpen: boolean; why: PauseReason }
   /** Stopped by something that needs an update of the extension; not resumable. */
-  | { kind: 'failed'; reason: string }
+  | { kind: 'failed'; reason: string; why: PauseReason }
   /** The user paused it. */
   | { kind: 'stopped' }
   /** Could not even start (no Photos tab, signed out, other account); [untilPhotosOpen] as for paused. */
-  | { kind: 'not-started'; reason: string; untilPhotosOpen: boolean };
+  | { kind: 'not-started'; reason: string; untilPhotosOpen: boolean; why: PauseReason };
 
 export interface ScanDeps {
   account: string;
@@ -145,12 +146,12 @@ class ScanSession {
     try {
       signedIn = (await this.request('session check', () => this.deps.source.status())).accountFingerprint;
     } catch (e) {
-      if (e instanceof ScanStop) return { kind: 'not-started', reason: e.message, untilPhotosOpen: waitsForPhotos(e.cause) };
+      if (e instanceof ScanStop) return { kind: 'not-started', reason: e.message, untilPhotosOpen: waitsForPhotos(e.cause), why: failureReason(e.cause) };
       if (e instanceof UserStop) return { kind: 'stopped' };
       throw e;
     }
     if (signedIn !== account) {
-      return { kind: 'not-started', reason: 'The Google Photos tab is signed in to a different account. Switch it to this account, then scan.', untilPhotosOpen: false };
+      return { kind: 'not-started', reason: 'The Google Photos tab is signed in to a different account. Switch it to this account, then scan.', untilPhotosOpen: false, why: 'other_account' };
     }
 
     const latest = await store.latestRun(account);
@@ -191,7 +192,7 @@ class ScanSession {
         await store.updateRunStatus(this.run.id, failed ? 'FAILED' : 'PAUSED', e.message, failed ? this.now() : null);
         this.notice = e.message;
         await this.emitProgress();
-        return e.outcome === 'paused' ? { kind: 'paused', reason: e.message, untilPhotosOpen: waitsForPhotos(e.cause) } : { kind: 'failed', reason: e.message };
+        return e.outcome === 'paused' ? { kind: 'paused', reason: e.message, untilPhotosOpen: waitsForPhotos(e.cause), why: failureReason(e.cause) } : { kind: 'failed', reason: e.message, why: failureReason(e.cause) };
       }
       throw e;
     }

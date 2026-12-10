@@ -198,7 +198,7 @@ describe('from a real-looking answer to the copied diagnostics', () => {
       now: () => NOW, sleep: async () => {}, shouldStop: async () => false, onProgress: async (p) => void progress.push(p),
     });
     await problemsSaved();
-    expect(outcome).toEqual({ kind: 'failed', reason: INCOMPATIBLE_TEXT });
+    expect(outcome).toEqual({ kind: 'failed', reason: INCOMPATIBLE_TEXT, why: 'google_changed' });
 
     const [entry, ...others] = await log.recent(NOW);
     expect(others).toEqual([]);

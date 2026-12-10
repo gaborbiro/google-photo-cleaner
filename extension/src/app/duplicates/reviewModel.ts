@@ -14,6 +14,7 @@ import type { KeptBy } from '../shared/kept';
 
 /** When saving or reading the decisions failed (details in the log). */
 import { emitUsage } from '../shared/usageClient';
+import { reportFailure } from '../shared/failureReason';
 import type { DedupKey, MediaKey } from '../../shared/ids';
 
 export const ACTION_FAILED = "That didn't work: Photo Cleaner couldn't read or save its data. Try again.";
@@ -351,7 +352,7 @@ export class DuplicatesReview {
       queue = await this.deps.loadQueue();
     } catch (error) {
       console.error('Photo Cleaner: could not build the duplicate groups', error);
-      emitUsage({ name: 'feature_failed', params: { feature: 'duplicates', reason: 'unknown' } });
+      reportFailure('duplicates', 'duplicates: building the groups', error);
       this.problem = 'The duplicate groups could not be built. Reload this tab to try again.';
       return;
     }

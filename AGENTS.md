@@ -128,6 +128,12 @@ returned it blanked the whole page.
 **Wording.** Photos are "trashed", never "deleted". The app's own data is "erased" ("Erase Photo
 Cleaner's data"). Plain words for users, no jargon.
 
+**Usage statistics** (`shared/usage.ts`, `docs/usage-events.md`). Only fixed codes from our own lists are sent, never
+text, messages or keys. A failure is reported with `reportFailure` (`shared/failureReason.ts`), which picks its reason
+from a complete fixed list and keeps the details in the problem log for Copy diagnostics. When you add a way for
+something to fail, or a failure shows up as `other`, give it a reason of its own (the steps are in
+`docs/usage-events.md`, "Failure reasons"). Never rename or remove a value GA has already received.
+
 **Privacy.** Only numbers about photos are stored (fingerprints, quality, dates), never images. Never
 log photo keys, URLs, album titles, tokens or account details. Never commit secrets.
 

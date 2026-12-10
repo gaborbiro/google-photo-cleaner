@@ -19,7 +19,29 @@ export const CATEGORY_IDS = [
   'transport', 'travel', 'heritage', 'nature', 'occasions', 'adventures', 'home', 'streets', 'work', 'hospitals', 'closeup', 'screenshots',
   'accidental', 'hard-to-say',
 ] as const;
-const reasons = ['unknown', 'user', 'photos_closed', 'signed_out', 'google_changed', 'network', 'rate_limit', 'model', 'storage', 'stale_scan', 'unfinished_scan', 'not_scanned', 'protection', 'gentle', 'launch'] as const;
+/**
+ * Why a feature failed (feature_failed): the complete fixed list, worked out by shared/failureReason.ts from the
+ * error's type and, on the computer only, its message. Each says something different to look at; 'other' is only
+ * what fits none of them. A failure that keeps coming up as 'other' gets a reason of its own: add it here, in
+ * failureReason.ts and in docs/usage-events.md ("Failure reasons"). Before 0.6.17.5 'other' was 'unknown'.
+ */
+export const FAILURE_REASONS = [
+  // Google Photos (the page script's ErrorKind)
+  'photos_closed', 'signed_out', 'unclear_sign_in', 'rate_limit', 'google_error', 'google_changed', 'preview_unavailable',
+  // The connection
+  'network', 'timeout',
+  // The browser
+  'storage', 'storage_full', 'out_of_memory', 'too_big', 'extension_updated', 'messaging', 'aborted',
+  // The AI model or the graphics card
+  'model',
+  // Photo Cleaner itself: one of its checks refused the data, a mistake in its code, its background page didn't start
+  'check_failed', 'code_error', 'not_started',
+  'other',
+] as const;
+/** Why a scan or analysis paused (job_paused): the person, or what stopped it. */
+export const PAUSE_REASONS = ['user', 'other_account', 'not_scanned', ...FAILURE_REASONS] as const;
+/** Why a feature can't go on (feature_blocked): a state the person can change. */
+const BLOCKED_REASONS = ['user', 'photos_closed', 'signed_out', 'stale_scan', 'unfinished_scan', 'not_scanned', 'protection', 'gentle', 'launch'] as const;
 const durations = ['under_10s', '10s_1m', '1m_5m', '5m_30m', '30m_2h', '2h_8h', '8h_plus', 'unknown'] as const;
 /**
  * Where Google changed or refused something (shared/googleProblems.ts): the scan's listings, the analysis's library
@@ -87,10 +109,10 @@ const schema = {
     trashed: ['none', 'some'],
     least_sure_question: ['not_asked', 'show_them', 'trash_anyway', 'cancelled'],
   },
-  job_paused: { feature: features, reason: reasons, actor: ['user', 'automatic'] },
+  job_paused: { feature: features, reason: PAUSE_REASONS, actor: ['user', 'automatic'] },
   job_resumed: { feature: features, actor: ['user', 'automatic'] },
-  feature_failed: { feature: features, reason: reasons },
-  feature_blocked: { feature: features, reason: reasons },
+  feature_failed: { feature: features, reason: FAILURE_REASONS },
+  feature_blocked: { feature: features, reason: BLOCKED_REASONS },
   /**
    * Google changed or refused something (shared/googleProblems.ts, logGoogleProblem), in fixed codes only: never the
    * message, the answer or anything about photos or the account. Once a day per install for each different problem.
@@ -102,7 +124,8 @@ type ParamValue<F> = F extends readonly string[] ? F[number] : F extends Code ? 
 export type UsageEvent = { [N in keyof typeof schema]: { name: N; params: { [P in keyof typeof schema[N]]: ParamValue<typeof schema[N][P]> } } }[keyof typeof schema];
 export type UsageSurface = typeof surfaces[number];
 export type UsageFeature = typeof features[number];
-export type UsageReason = typeof reasons[number];
+export type FailureReason = typeof FAILURE_REASONS[number];
+export type PauseReason = typeof PAUSE_REASONS[number];
 export type GoogleStage = typeof GOOGLE_STAGES[number];
 export type GoogleProblemKind = typeof GOOGLE_PROBLEM_KINDS[number];
 export type GoogleRequest = typeof googleRequests[number];

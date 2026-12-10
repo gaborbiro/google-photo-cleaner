@@ -361,7 +361,8 @@ describe('privacy vocabulary and view', () => {
     expect(checkedUsage({ name: 'surface_view', params: { surface: 'clutter' } })).not.toBeNull();
     expect(checkedUsage({ name: 'clutter_ready', params: { state: 'usable' } })).not.toBeNull();
     expect(checkedUsage({ name: 'clutter_ready', params: { state: 'many' } })).toBeNull();
-    expect(checkedUsage({ name: 'feature_failed', params: { feature: 'clutter', reason: 'unknown' } })).not.toBeNull();
+    expect(checkedUsage({ name: 'feature_failed', params: { feature: 'clutter', reason: 'other' } })).not.toBeNull();
+    expect(checkedUsage({ name: 'feature_failed', params: { feature: 'clutter', reason: 'unknown' } })).toBeNull(); // 'other' since 0.6.17.5
     expect(checkedUsage({ name: 'trash_approved', params: { source: 'categories' } })).toBeNull();
     expect(checkedUsage({ name: 'surface_view', params: { surface: 'categories' } })).toBeNull();
     expect(checkedUsage({ name: 'feature_failed', params: { feature: 'categories', reason: 'unknown' } })).toBeNull();

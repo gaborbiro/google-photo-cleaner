@@ -307,7 +307,7 @@ describe('AI analysis', () => {
     env.source.failure = (op) => (op === 'preview' && ++previews > 11 ? new SourceError('PREVIEW_UNAVAILABLE', 'HTTP 404 fetching preview', 404) : null);
     const clock = { now: 0 };
     const { outcome, progress } = await analyse(env, new FakeEmbedder(clock, 100), clock);
-    expect(outcome).toEqual({ kind: 'paused', reason: PREVIEWS_STOPPED_TEXT, untilPhotosOpen: false });
+    expect(outcome).toEqual({ kind: 'paused', reason: PREVIEWS_STOPPED_TEXT, untilPhotosOpen: false, why: 'preview_unavailable' });
     expect(progress.at(-1)!.failed).toBe(25);
 
     env.source.failure = () => null;
@@ -376,7 +376,7 @@ describe('AI analysis', () => {
     const clock = { now: 0 };
     const stats = new AnalysisStats();
     const { outcome, progress } = await analyse(env, new FakeEmbedder(clock, 100), clock, { stats });
-    expect(outcome).toEqual({ kind: 'paused', reason: OFFLINE_TEXT, untilPhotosOpen: false });
+    expect(outcome).toEqual({ kind: 'paused', reason: OFFLINE_TEXT, untilPhotosOpen: false, why: 'network' });
     expect(progress.at(-1)!.failed).toBe(0);
     expect(stats.stats.networkWaitMs).toBeLessThanOrEqual(NETWORK_PATIENCE_MS);
     expect(stats.stats.networkWaitMs).toBeGreaterThan(NETWORK_PATIENCE_MS - 60_000);
@@ -394,7 +394,7 @@ describe('AI analysis', () => {
     const clock = { now: 0 };
     env.source.calls.length = 0;
     const { outcome } = await analyse(env, new FakeEmbedder(clock, 100), clock);
-    expect(outcome).toEqual({ kind: 'paused', reason: PREVIEWS_STOPPED_TEXT, untilPhotosOpen: false });
+    expect(outcome).toEqual({ kind: 'paused', reason: PREVIEWS_STOPPED_TEXT, untilPhotosOpen: false, why: 'preview_unavailable' });
     expect(previews).toBe(50);
     // Fresh links for those 25 and the 11 after: 36 photos, 3 a page, not the whole library's 67 pages.
     expect(env.source.calls.filter((c) => c === 'library')).toHaveLength(12);
@@ -416,7 +416,7 @@ describe('AI analysis', () => {
       env.source.failure = (o) => (o === op && ++calls > (op === 'preview' ? 11 : 0) ? new SourceError(kind, 'shape changed') : null);
       const clock = { now: 0 };
       const { outcome, progress } = await analyse(env, new FakeEmbedder(clock, 100), clock);
-      expect(outcome).toEqual({ kind: 'paused', reason: INCOMPATIBLE_TEXT, untilPhotosOpen: false });
+      expect(outcome).toEqual({ kind: 'paused', reason: INCOMPATIBLE_TEXT, untilPhotosOpen: false, why: 'google_changed' });
       expect(progress.at(-1)?.failed ?? 0).toBe(0);
       // Saved with the job, for a support request.
       expect(progress.at(-1)?.googleProblem).toEqual({ where, kind, message: 'shape changed', rpcCode: null, httpStatus: null });
@@ -503,7 +503,7 @@ describe('AI analysis', () => {
     env.source.failure = (op) => (op === 'preview' ? new SourceError('SESSION', 'signed out', 401) : null);
     const clock = { now: 0 };
     const { outcome } = await analyse(env, new FakeEmbedder(clock, 100), clock);
-    expect(outcome).toEqual({ kind: 'paused', reason: 'Google Photos is signed out. Sign in again at photos.google.com; the scan continues by itself.', untilPhotosOpen: true });
+    expect(outcome).toEqual({ kind: 'paused', reason: 'Google Photos is signed out. Sign in again at photos.google.com; the scan continues by itself.', untilPhotosOpen: true, why: 'signed_out' });
   });
 
   it('refuses to read another account\'s library', async () => {
@@ -522,13 +522,13 @@ describe('AI analysis', () => {
     const embedder = new FakeEmbedder(clock, 100);
     embedder.loadError = new PlainError('Not enough free disk space for the AI model: about 368 MB is needed.');
     const { outcome } = await analyse(env, embedder, clock);
-    expect(outcome).toEqual({ kind: 'paused', reason: 'Not enough free disk space for the AI model: about 368 MB is needed.', untilPhotosOpen: false });
+    expect(outcome).toEqual({ kind: 'paused', reason: 'Not enough free disk space for the AI model: about 368 MB is needed.', untilPhotosOpen: false, why: 'model' });
 
     // A failure the model didn't explain (e.g. the download broke off): plain words, details in the log.
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     embedder.loadError = new TypeError('Failed to fetch');
     const second = await analyse(env, embedder, clock);
-    expect(second.outcome).toEqual({ kind: 'paused', reason: MODEL_FAILED_TEXT, untilPhotosOpen: false });
+    expect(second.outcome).toEqual({ kind: 'paused', reason: MODEL_FAILED_TEXT, untilPhotosOpen: false, why: 'model' });
     warn.mockRestore();
   });
 

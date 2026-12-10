@@ -158,8 +158,11 @@ packaged app: out of scope.
 ### Trashing
 
 - [ ] Work out the "still eligible?" check once per scan and protection setting, not per batch
-- [ ] Reading the trash back gets slower as the trash fills up (one page of the listing per ~500
-      photos): use Google's reply once we know what it says, and read back only on surprises
+- [x] Reading the trash back as the trash fills up (one page of the listing per ~500 photos):
+      not needed (2026-12-10). Google lists the trash most recently trashed first, so the check after
+      trashing finds the photos on the first page and stops. Only a restore (proving a photo left
+      the trash) or a photo that didn't arrive reads to the end; both are rare, and a restore wrongly
+      taken as done would lose the photo after 30 days, so they keep the full check
 
 ### Google's undocumented requests
 

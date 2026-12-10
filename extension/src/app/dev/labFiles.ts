@@ -3,6 +3,7 @@
 import { categorySamples, countLine, photoCaption, type CategoryCount } from '../search/clutter';
 import { axisBreakdown, reviewText, type AxisSettings, type PairException } from '../search/clutterAxes';
 import { LAB_DB_NAME } from '../shared/constants';
+import { WORKTREE } from '../shared/version';
 import type { Face } from '../ai/faces';
 import { SAMPLE, type Preview } from './clutterUi';
 import { SIDE_ROWS, type AxisWorked, type Scores, facesOf } from './axesWork';
@@ -140,8 +141,14 @@ function labStore<T>(mode: IDBTransactionMode, act: (store: IDBObjectStore) => I
     };
   });
 }
-export const keepLabFolder = (folder: WritableFolder) => labStore('readwrite', (s) => s.put(folder, 'lab'));
-export const findLabFolder = () => labStore<WritableFolder | undefined>('readonly', (s) => s.get('lab') as IDBRequest<WritableFolder | undefined>);
+/**
+ * Each worktree's build keeps a lab folder of its own (WORKTREE): a browser of its own made as a copy of the main
+ * one (`npm run try`) would otherwise pick up the main checkout's lab folder, and its lab runs would clash with the
+ * main one's. The main checkout's build keeps it as before.
+ */
+const LAB_KEY = WORKTREE === null ? 'lab' : `lab:${WORKTREE}`;
+export const keepLabFolder = (folder: WritableFolder) => labStore('readwrite', (s) => s.put(folder, LAB_KEY));
+export const findLabFolder = () => labStore<WritableFolder | undefined>('readonly', (s) => s.get(LAB_KEY) as IDBRequest<WritableFolder | undefined>);
 
 /** The lab folder as the page has it: none yet, found again but needing permission, or watched; [message] says what it is doing. */
 export interface LabConnection {

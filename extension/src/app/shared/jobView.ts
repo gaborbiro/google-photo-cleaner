@@ -578,10 +578,12 @@ export function backgroundBusy(scan: ScanJob | null, analysis: AnalysisJob | nul
 
 /**
  * The version as the review tab and the panel show it, so an update can be seen to have loaded:
- * "v0.4.14", or "v0.4.14 · local build" for one loaded unpacked (see LOCAL_BUILD in version.ts).
+ * "v0.4.14", or "v0.4.14 · local build" for one loaded unpacked (see LOCAL_BUILD in version.ts), and
+ * "v0.4.14 · local build · b13-code-shape" for one built in a coding agent's worktree (WORKTREE).
  */
-export function versionLabel(version: string, localBuild: boolean): string {
-  return localBuild ? `v${version} · local build` : `v${version}`;
+export function versionLabel(version: string, localBuild: boolean, worktree: string | null): string {
+  if (!localBuild) return `v${version}`;
+  return worktree === null ? `v${version} · local build` : `v${version} · local build · ${worktree}`;
 }
 
 const PROTECTED_KINDS: { key: keyof ProtectionChoices; name: string }[] = [
@@ -608,17 +610,19 @@ export function reviewPageView(input: {
   nowMs: number;
   version: string;
   localBuild: boolean;
+  /** The worktree a local build comes from (WORKTREE in version.ts): it leads the tab's title, so side-by-side builds can be told apart. */
+  worktree: string | null;
 }): ReviewPageView {
-  const { selected, signedIn, jobs, scan, analysis, choices, nowMs, version, localBuild } = input;
+  const { selected, signedIn, jobs, scan, analysis, choices, nowMs, version, localBuild, worktree } = input;
   const emailOf = (account: string) => (signedIn?.fingerprint === account ? signedIn.email : null);
   const analysisOf = (account: string) => jobs.find((j): j is AnalysisJob => j.kind === 'analysis' && j.account === account) ?? null;
   const shown = selected !== null && scan !== undefined && analysis !== undefined ? scanView(scan, analysis, nowMs, 'tab') : null;
   return {
     accountName: selected === null ? null : accountLabel(selected, emailOf(selected)),
-    versionLabel: versionLabel(version, localBuild),
+    versionLabel: versionLabel(version, localBuild, worktree),
     feedback: feedbackView(version),
     tabLabels: { scan: shown ? scanTabTitle(shown) : 'Scan', duplicates: 'Duplicates', categories: 'Clutter', search: 'Search', settings: 'Settings' },
-    documentTitle: shown ? documentTitle(shown) : 'Photo Cleaner',
+    documentTitle: (worktree === null ? '' : `${worktree} · `) + (shown ? documentTitle(shown) : 'Photo Cleaner'),
     tabIconSpinning: shown?.tabStatus === 'scanning',
     protectionText: selected === null || choices === undefined ? null : protectionText(choices),
     otherAccounts: jobs

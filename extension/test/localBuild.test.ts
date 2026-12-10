@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { builtManifest, builtPage, isLocal, LOCAL_ICONS_DIR } from '../scripts/localBuild.mjs';
+import { worktreeLabelOf } from '../scripts/worktree.mjs';
 
 const extension = resolve(import.meta.dirname, '..');
 const manifest = JSON.parse(readFileSync(join(extension, 'static-app', 'manifest.json'), 'utf8'));
@@ -52,6 +53,24 @@ describe('a local build', () => {
     expect(builtManifest(manifest, true)).toEqual(manifest);
     expect(isLocal(manifest)).toBe(false);
     for (const { html } of pages) expect(builtPage(html, true)).toBe(html);
+  });
+
+  it('built in a coding agent\'s worktree, names it in its toolbar tooltip and the version the extensions page shows, the version itself unchanged', () => {
+    const local = builtManifest(manifest, false, 'b13-code-shape') as typeof manifest & { version_name: string };
+    expect(local.name).toBe(`${manifest.name} (local build)`);
+    expect(local.action.default_title).toBe('Photo Cleaner (local build: b13-code-shape)');
+    expect(local.version).toBe(manifest.version);
+    expect(local.version_name).toBe(`${manifest.version} b13-code-shape`);
+    expect(isLocal(local)).toBe(true);
+    expect('version_name' in (builtManifest(manifest, false) as object)).toBe(false);
+    expect(builtManifest(manifest, true, 'b13-code-shape')).toEqual(manifest);
+  });
+
+  it('knows a worktree by its folder, and the main checkout by having none', () => {
+    expect(worktreeLabelOf('C:\\Work\\PhotoCleaner\\.claude\\worktrees\\b13-code-shape-9fab94\\extension')).toBe('b13-code-shape-9fab94');
+    expect(worktreeLabelOf('/home/me/PhotoCleaner/.claude/worktrees/practical-yalow')).toBe('practical-yalow');
+    expect(worktreeLabelOf('C:\\Work\\PhotoCleaner\\extension')).toBeNull();
+    expect(worktreeLabelOf('C:\\Work\\PhotoCleaner\\.claude\\worktrees')).toBeNull();
   });
 
   it('refuses a name longer than Chrome allows', () => {

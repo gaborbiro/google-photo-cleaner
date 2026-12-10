@@ -11,7 +11,7 @@ import { addressAccount, erasedNotice, erasedSearch, reviewAccount, reviewPageVi
 import type { Erased } from '../shared/store';
 import { isShowEmbeddingStats, WORK_TABS, type ReviewTab } from '../shared/messages';
 import { browserTabMemory, ReviewTabs } from '../shared/reviewTabs';
-import { LOCAL_BUILD } from '../shared/version';
+import { LOCAL_BUILD, WORKTREE } from '../shared/version';
 import { extensionVersion, openPhotos, useAccount, useAllJobs, useAnalysisJob, useAutoAnalysisLimit, useProtectionChoices, useReport, useScanJob, useSpinningTabIcon, useStartOverWhenErased } from '../ui/hooks';
 import { ProtectionLine, ScanCard, StorageProblem } from '../ui/JobCard';
 import { QueueProblemsModel } from '../duplicates/queueProblems';
@@ -63,7 +63,7 @@ function Review() {
   const autoAnalysisLimit = useAutoAnalysisLimit(selected);
   const report = useReport(selected, job, choices);
   const analysis = useAnalysisJob(selected);
-  const page = reviewPageView({ selected, signedIn, jobs, scan: job, analysis, choices, nowMs: Date.now(), version: extensionVersion(), localBuild: LOCAL_BUILD });
+  const page = reviewPageView({ selected, signedIn, jobs, scan: job, analysis, choices, nowMs: Date.now(), version: extensionVersion(), localBuild: LOCAL_BUILD, worktree: WORKTREE });
   // Which tab is open and which were opened (each stays alive while hidden), as the model keeps them.
   const tabModel = useMemo(() => new ReviewTabs(browserTabMemory(), location.hash), []);
   const { tab, opened } = useSyncExternalStore(tabModel.subscribe, tabModel.getView);

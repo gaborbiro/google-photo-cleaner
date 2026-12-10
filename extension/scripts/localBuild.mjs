@@ -18,16 +18,22 @@ function localIcons(icons) {
   return Object.fromEntries(Object.entries(icons).map(([size, file]) => [size, `${LOCAL_ICONS_DIR}/${file}`]));
 }
 
-/** The manifest as built into dist-app: [manifest] for a release, else marked local. */
-export function builtManifest(manifest, release) {
+/**
+ * The manifest as built into dist-app: [manifest] for a release, else marked local. A worktree's build
+ * ([worktree], see scripts/worktree.mjs) also says which one: its toolbar button's tooltip, and the version
+ * the extensions page shows (`version_name`; the version itself stays as it is). The name has no room for it.
+ */
+export function builtManifest(manifest, release, worktree = null) {
   if (release) return manifest;
   const name = manifest.name + LOCAL_MARK;
   if (name.length > NAME_LIMIT) throw new Error(`The local build's name is longer than Chrome allows (${NAME_LIMIT}): ${name}`);
+  const title = manifest.action.default_title + (worktree === null ? LOCAL_MARK : ` (local build: ${worktree})`);
   return {
     ...manifest,
     name,
+    ...(worktree === null ? {} : { version_name: `${manifest.version} ${worktree}` }),
     icons: localIcons(manifest.icons),
-    action: { ...manifest.action, default_title: manifest.action.default_title + LOCAL_MARK, default_icon: localIcons(manifest.action.default_icon) },
+    action: { ...manifest.action, default_title: title, default_icon: localIcons(manifest.action.default_icon) },
   };
 }
 

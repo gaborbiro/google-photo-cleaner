@@ -477,7 +477,7 @@ describe('the review tab', () => {
   });
 
   it('titles the browser tab with the Scan’s progress, and turns its icon while the Scan runs', () => {
-    const input = { selected: 'acc1', signedIn: null, jobs: [], choices: ALL_PROTECTED, nowMs: NOW, version: '0.4.14', localBuild: false };
+    const input = { selected: 'acc1', signedIn: null, jobs: [], choices: ALL_PROTECTED, nowMs: NOW, version: '0.4.14', localBuild: false, worktree: null };
     const running = reportProgress(startAnalysisJob('acc1', 0, null, NO_ANALYSIS), { ...NO_ANALYSIS, stage: 'analysing', photos: 10, analysed: 4, newPhotos: 10, newAnalysed: 4 }, 1);
     const scanning = reviewPageView({ ...input, scan: finishedScan('acc1'), analysis: markAlive(running, NOW) });
     expect(scanning).toMatchObject({ documentTitle: '40% · Scanning · Photo Cleaner', tabIconSpinning: true });
@@ -489,7 +489,7 @@ describe('the review tab', () => {
   it('names the account, shows the version, labels the tabs and lists the other accounts with links', () => {
     const page = reviewPageView({
       selected: 'acc1', signedIn: { fingerprint: 'acc1', email: 'someone@example.com' },
-      jobs: [finishedScan('acc1'), finishedScan('acc2-0123456789')], scan: finishedScan('acc1'), analysis: null, choices: ALL_PROTECTED, nowMs: NOW, version: '0.4.14', localBuild: false,
+      jobs: [finishedScan('acc1'), finishedScan('acc2-0123456789')], scan: finishedScan('acc1'), analysis: null, choices: ALL_PROTECTED, nowMs: NOW, version: '0.4.14', localBuild: false, worktree: null,
     });
     expect(page.accountName).toBe('someone@example.com');
     expect(page.versionLabel).toBe('v0.4.14');
@@ -500,23 +500,31 @@ describe('the review tab', () => {
   });
 
   it('says beside the version when it is a local build, so it can be told from the store version', () => {
-    expect(versionLabel('0.4.61', false)).toBe('v0.4.61');
-    expect(versionLabel('0.4.61', true)).toBe('v0.4.61 · local build');
-    const page = reviewPageView({ selected: null, signedIn: null, jobs: [], scan: null, analysis: null, choices: ALL_PROTECTED, nowMs: NOW, version: '0.4.61', localBuild: true });
+    expect(versionLabel('0.4.61', false, null)).toBe('v0.4.61');
+    expect(versionLabel('0.4.61', true, null)).toBe('v0.4.61 · local build');
+    const page = reviewPageView({ selected: null, signedIn: null, jobs: [], scan: null, analysis: null, choices: ALL_PROTECTED, nowMs: NOW, version: '0.4.61', localBuild: true, worktree: null });
     expect(page.versionLabel).toBe('v0.4.61 · local build');
+  });
+
+  it('names the worktree a local build comes from, beside the version and leading the tab title, so builds open side by side can be told apart', () => {
+    expect(versionLabel('0.4.61', true, 'b13-code-shape')).toBe('v0.4.61 · local build · b13-code-shape');
+    expect(versionLabel('0.4.61', false, 'b13-code-shape')).toBe('v0.4.61');
+    const input = { selected: 'acc1', signedIn: null, jobs: [], scan: null, analysis: null, choices: ALL_PROTECTED, nowMs: NOW, version: '0.4.61', localBuild: true };
+    expect(reviewPageView({ ...input, worktree: 'b13-code-shape' }).documentTitle).toBe(`b13-code-shape · ${reviewPageView({ ...input, worktree: null }).documentTitle}`);
+    expect(reviewPageView({ ...input, worktree: 'b13-code-shape' }).versionLabel).toBe('v0.4.61 · local build · b13-code-shape');
   });
 
   it('names which photos are never trashed, since the choices themselves are in Settings', () => {
     expect(protectionText({ favourites: true, albums: false, archived: true })).toBe('Never trashed: favourites and archived photos.');
     expect(protectionText({ favourites: false, albums: true, archived: false })).toBe('Never trashed: photos in an album.');
     expect(protectionText({ favourites: false, albums: false, archived: false })).toBe('Favourites, photos in an album and archived photos may all be offered for the trash.');
-    const input = { selected: 'acc1', signedIn: null, jobs: [], scan: null, analysis: null, choices: ALL_PROTECTED, nowMs: NOW, version: '0.4.14', localBuild: false };
+    const input = { selected: 'acc1', signedIn: null, jobs: [], scan: null, analysis: null, choices: ALL_PROTECTED, nowMs: NOW, version: '0.4.14', localBuild: false, worktree: null };
     expect(reviewPageView({ ...input, choices: undefined }).protectionText).toBeNull(); // still loading
     expect(reviewPageView({ ...input, selected: null }).protectionText).toBeNull(); // no account
   });
 
   it('builds the groups again only when a scan or the analysis finishes, or the choices change', () => {
-    const input = { selected: 'acc1', signedIn: null, jobs: [], scan: finishedScan('acc1'), analysis: null, choices: ALL_PROTECTED, nowMs: NOW, version: '0.4.14', localBuild: false };
+    const input = { selected: 'acc1', signedIn: null, jobs: [], scan: finishedScan('acc1'), analysis: null, choices: ALL_PROTECTED, nowMs: NOW, version: '0.4.14', localBuild: false, worktree: null };
     const key = reviewPageView(input).refreshKey;
     expect(key).not.toBeNull();
     expect(reviewPageView({ ...input, nowMs: NOW + 1_000 }).refreshKey).toBe(key);
@@ -529,7 +537,7 @@ describe('the review tab', () => {
   it('is free for Clutter’s categories only while no scan or analysis runs or is about to start', () => {
     const scanFinished = endJob(startScanJob('acc1', 0), 'completed', null, NOW);
     const analysisDone = endJob(startAnalysisJob('acc1', NOW + 1, null, NO_ANALYSIS), 'completed', null, NOW + 2);
-    const input = { selected: 'acc1', signedIn: null, jobs: [], scan: scanFinished, analysis: analysisDone, choices: ALL_PROTECTED, nowMs: NOW + 3, version: '0.4.14', localBuild: false };
+    const input = { selected: 'acc1', signedIn: null, jobs: [], scan: scanFinished, analysis: analysisDone, choices: ALL_PROTECTED, nowMs: NOW + 3, version: '0.4.14', localBuild: false, worktree: null };
     expect(reviewPageView(input).backgroundIdle).toBe(true);
     // Running: a scan, or the analysis (the graphics card's work, which the sorting would hold up).
     expect(reviewPageView({ ...input, scan: startScanJob('acc1', NOW) }).backgroundIdle).toBe(false);
@@ -552,7 +560,7 @@ describe('the review tab', () => {
   });
 
   it('can fetch previews only while a Google Photos tab signed in to the account shown answers', () => {
-    const input = { selected: 'acc1', signedIn: null, jobs: [], scan: null, analysis: null, choices: ALL_PROTECTED, nowMs: NOW, version: '0.4.14', localBuild: false };
+    const input = { selected: 'acc1', signedIn: null, jobs: [], scan: null, analysis: null, choices: ALL_PROTECTED, nowMs: NOW, version: '0.4.14', localBuild: false, worktree: null };
     expect(reviewPageView(input).photosReachable).toBe(false);
     expect(reviewPageView({ ...input, signedIn: { fingerprint: 'acc1', email: null } }).photosReachable).toBe(true);
     // Another account's tab can't fetch this one's previews.

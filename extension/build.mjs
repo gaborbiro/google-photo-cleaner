@@ -4,6 +4,7 @@ import { assertKotlinFresh } from './scripts/kotlinFresh.mjs';
 import { builtManifest, builtPage, LOCAL_ICONS_DIR } from './scripts/localBuild.mjs';
 import { installedPackages, kotlinVersion, noticesText, shippedLibraries } from './scripts/notices.mjs';
 import { usageConfig } from './scripts/usageConfig.mjs';
+import { worktreeLabel } from './scripts/worktree.mjs';
 
 try {
   assertKotlinFresh();
@@ -19,7 +20,9 @@ const manifest = JSON.parse(readFileSync('static-app/manifest.json', 'utf8'));
 const version = manifest.version;
 const release = process.argv.includes('--release');
 const usage = usageConfig(process.argv.includes('--usage'), 'usage.config.json', release);
-const common = { bundle: true, target: 'chrome116', legalComments: 'inline', logLevel: 'info', define: { __PHOTO_CLEANER_VERSION__: JSON.stringify(version), __PHOTO_CLEANER_LOCAL_BUILD__: JSON.stringify(!release), __PHOTO_CLEANER_USAGE__: JSON.stringify(usage) } };
+// A coding agent's worktree names its local build (scripts/worktree.mjs); the main checkout's and a release don't.
+const worktree = release ? null : worktreeLabel('.');
+const common = { bundle: true, target: 'chrome116', legalComments: 'inline', logLevel: 'info', define: { __PHOTO_CLEANER_VERSION__: JSON.stringify(version), __PHOTO_CLEANER_LOCAL_BUILD__: JSON.stringify(!release), __PHOTO_CLEANER_USAGE__: JSON.stringify(usage), __PHOTO_CLEANER_WORKTREE__: JSON.stringify(worktree) } };
 const gptkNotice = '/*! Includes code from Google Photos Toolkit (https://github.com/xob0t/Google-Photos-Toolkit), MIT License, Copyright (c) 2024 xob0t. See THIRD_PARTY_GPTK_LICENSE. */';
 
 {
@@ -66,7 +69,7 @@ const gptkNotice = '/*! Includes code from Google Photos Toolkit (https://github
   for (const page of readdirSync('static-app').filter((file) => file.endsWith('.html'))) {
     writeFileSync(`${outdir}/${page}`, builtPage(readFileSync(`static-app/${page}`, 'utf8'), release));
   }
-  writeFileSync(`${outdir}/manifest.json`, JSON.stringify(builtManifest(manifest, release), null, 2) + '\n');
+  writeFileSync(`${outdir}/manifest.json`, JSON.stringify(builtManifest(manifest, release, worktree), null, 2) + '\n');
   cpSync('vendor/gptk/LICENSE', `${outdir}/THIRD_PARTY_GPTK_LICENSE`);
   const libraries = shippedLibraries(inputs, installedPackages('.'), kotlinVersion(readFileSync('../gradle/libs.versions.toml', 'utf8')));
   writeFileSync(`${outdir}/THIRD_PARTY_NOTICES.txt`, noticesText(libraries, (file) => readFileSync(file, 'utf8')));

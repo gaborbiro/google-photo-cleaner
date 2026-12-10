@@ -5,12 +5,12 @@ import { createRoot } from 'react-dom/client';
 import { UsageCard, useUsageSurface } from '../ui/UsageCard';
 import { versionLabel } from '../shared/jobView';
 import { panelTab } from '../shared/messages';
-import { LOCAL_BUILD } from '../shared/version';
+import { LOCAL_BUILD, WORKTREE } from '../shared/version';
 import { extensionVersion, send, useSignedInScan, useStartOverWhenErased } from '../ui/hooks';
 import { ScanCard, StorageProblem } from '../ui/JobCard';
 
 const TAB_ID = panelTab(location.search);
-const VERSION_LABEL = versionLabel(extensionVersion(), LOCAL_BUILD);
+const VERSION_LABEL = versionLabel(extensionVersion(), LOCAL_BUILD, WORKTREE);
 
 function Panel() {
   useUsageSurface('panel', 'panel');

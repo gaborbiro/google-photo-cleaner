@@ -159,6 +159,11 @@ log photo keys, URLs, album titles, tokens or account details. Never commit secr
 3. Open photos.google.com, signed in.
 4. After changes, press ↻ on the extension, then reload the Google Photos tab.
 
+**Side by side, from a worktree:** `cd extension && npm run try` opens this checkout's build in a Microsoft Edge
+of its own (its own data, sign-in and lab folder; the first time, a copy of the main checkout's), and reopens
+it after a rebuild. Run it yourself when the user wants to try a build; the skill `try-in-browser`
+(`.claude/skills/try-in-browser/SKILL.md`) says how.
+
 ## Agent skills
 
 ### Issue tracker

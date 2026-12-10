@@ -6,7 +6,7 @@ import {
   ACCOUNT_CHECK, analysisWhere, googleProblemLine, logGoogleProblem, NO_PHOTOS_TAB, noteUnclearSignIn, previewProblemText, previewWhere, scanWhere, tabProblem, trashWhere,
   type GoogleWhere,
 } from '../../src/app/shared/googleProblems';
-import { SourceError, waitingForPhotosText } from '../../src/app/scan/source';
+import { SourceError, TAB_NOT_RESPONDING, waitingForPhotosText } from '../../src/app/scan/source';
 import { checkedUsage } from '../../src/app/shared/usage';
 import * as usage from '../../src/app/shared/usageClient';
 import type { OpError } from '../../src/shared/protocol';
@@ -107,6 +107,15 @@ describe('Google Photos problems', () => {
       'Google Photos looks signed out, or Google changed something. If it is signed out, sign in again at photos.google.com; if not, check for a Photo Cleaner update. The scan continues by itself once it can.',
     );
     expect(waitingForPhotosText(new SourceError('SESSION', 'signed out'))).toBe('Google Photos is signed out. Sign in again at photos.google.com; the scan continues by itself.');
+  });
+
+  it('a Google Photos tab open but not responding is said as such, not as a closed one (2026-12-10)', () => {
+    expect(waitingForPhotosText(new SourceError(TAB_NOT_RESPONDING.kind, TAB_NOT_RESPONDING.message))).toBe(
+      'The Google Photos tab is not responding. Reload it, or close it and open photos.google.com again; the scan continues by itself.',
+    );
+    expect(waitingForPhotosText(new SourceError('NO_PHOTOS_TAB', 'Open photos.google.com, signed in to the account being scanned.'))).toBe(
+      'Google Photos was closed. Open photos.google.com, signed in to this account; the scan continues by itself.',
+    );
   });
 
   it('only messages written for the user are shown as they are; anything else gets the plain fallback', () => {

@@ -3,7 +3,7 @@
 // worker, which runs the operation in a Photos tab signed in to the scanned account.
 
 import type { AlbumDto, AlbumItemsPageDto, AlbumsPageDto, DocumentAlbumsDto, LibraryPageDto } from '../../page/normalize';
-import type { ErrorKind, OpResult, ReadOp } from '../../shared/protocol';
+import type { ErrorKind, OpError, OpResult, ReadOp } from '../../shared/protocol';
 import { requestDetails, type RequestDetails } from '../shared/problemLog';
 import type { AlbumRecord, EntryRef, InventoryItem } from './model';
 import type { MediaKey } from '../../shared/ids';
@@ -24,9 +24,18 @@ export const SIGNED_OUT_OR_CHANGED_TEXT =
   'Google Photos looks signed out, or Google changed something. If it is signed out, sign in again at photos.google.com; ' +
   'if not, check for a Photo Cleaner update.';
 
+/**
+ * The Google Photos tab is open but did not answer, even after it was reloaded (background/main.ts): the browser
+ * froze it, or its page is stuck. Waited for like a closed tab, and said as what it is.
+ */
+export const TAB_NOT_RESPONDING: OpError = { kind: 'NO_PHOTOS_TAB', message: 'The Google Photos tab did not answer, even after it was reloaded' };
+
 /** What the user reads while it waits. */
 export function waitingForPhotosText(error: SourceError): string {
   if (error.kind === 'SESSION' && error.maybeGoogleChange) return `${SIGNED_OUT_OR_CHANGED_TEXT} The scan continues by itself once it can.`;
+  if (error.kind === 'NO_PHOTOS_TAB' && error.message === TAB_NOT_RESPONDING.message) {
+    return 'The Google Photos tab is not responding. Reload it, or close it and open photos.google.com again; the scan continues by itself.';
+  }
   return error.kind === 'SESSION'
     ? 'Google Photos is signed out. Sign in again at photos.google.com; the scan continues by itself.'
     : 'Google Photos was closed. Open photos.google.com, signed in to this account; the scan continues by itself.';

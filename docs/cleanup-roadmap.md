@@ -53,13 +53,14 @@ itself. That would need a second, generative model (see Later).
 | # | Milestone | What the user gets | Where it shows | State |
 |---|---|---|---|---|
 | 1 | Kinds of clutter | "Receipts · 340", "Parking spots · 480" | The Clutter tab ([categories-tab.md](categories-tab.md)) | `[~]` tab shipped (0.6.0); tuning and extras open |
-| 2 | Failed shots | "Accidental shots · 210" | The Clutter tab, like 1 | `[ ]` (the AI's Accidental shots tag ships with 1) |
+| 2 | Failed shots | "Accidental shots · 26" | The Clutter tab, like 1 | `[x]` in a small form: Accidental shots with the sharpness check (2026-12-09) |
 | 3 | Thinning events | "Keep the best 2 of these 14" | Duplicates: "Similar shots" | `[ ]` |
-| 4 | Recurring subjects | "1,200 photos like these" | Search: suggestions, or a library map | `[ ]` |
+| 4 | Recurring subjects | "1,200 photos like these" | Search: suggestions, or a library map | dropped (2026-12-10) |
 | 5 | Big videos | "Videos over 1 minute · 3.2 GB" | Search or its own list | `[ ]` to check first |
 | 6 | Learning from decisions | "Photos you'd probably trash" | Search: a ranking | later |
 
 Order: 1 → 2 (small, reuses 1) → 3 → 4. 5 can slot in anywhere once checked. 6 needs real usage first.
+Since 2026-12-10: 2 done, 4 dropped; 3, 5 and 6 are each a roadmap item of their own, taken up separately.
 
 ---
 
@@ -464,9 +465,14 @@ every photo, best first, and the list page's fold shows the 10 least sure.)
 
 Done when: categories on two libraries I'd act on, in the Categories tab after every scan.
 
-## 2. Failed shots `[ ]`
+## 2. Failed shots `[x]`
 
 Pocket shots, black frames, heavy blur, floors and ceilings.
+
+**Done in a small form (2026-12-09, extension 0.6.15.5; marked done 2026-12-10).** The Clutter tab's **Accidental
+shots** category got the sharpness check: a sharp photo isn't an accidental shot, almost pure blur is. On my library
+it went from 47 photos (8 right, 21 of other kinds) to 26 (10 right, 5 of other kinds), no keeper either way. Real
+failed shots turned out to be few, so the rest below isn't worth building now.
 
 - The scan already stores quality numbers per photo (`ai/quality.ts`: sharpness, brightness, share of
   very dark and very bright pixels); today only the duplicate keeper choice uses them.
@@ -490,7 +496,11 @@ Not about kinds of photo, so people are fine here: only the extra copies of one 
 - [ ] Developer page first: events and runs, with what would be kept and trashed
 - [ ] In the product: "Similar shots" in Duplicates, which reviews the same way
 
-## 4. Recurring subjects `[ ]`
+## 4. Recurring subjects: dropped
+
+**Dropped (2026-12-10).** The Clutter tab's categories already name the common clutter subjects (receipts,
+screenshots, parking spots…), and Search's "More like these" finds the rest from one example; unnamed AI groups
+were the most uncertain part. The plan stays below in case it is ever reconsidered.
 
 What this user photographs a lot. The most uncertain milestone: do groups found by the AI make sense
 to people?

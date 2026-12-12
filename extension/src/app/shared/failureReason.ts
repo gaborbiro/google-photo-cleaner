@@ -41,6 +41,27 @@ export function reportFailure(feature: UsageFeature, where: string, error: unkno
   recordUnexpected(where, error);
 }
 
+/**
+ * The AI model's failures (loading it, or running it on the graphics card) that point somewhere else: the download's
+ * connection, the disk, memory, the extension's own pages. Anything else the model or its runtime throws, its own
+ * checks and bugs included, is 'model'.
+ */
+const NOT_THE_MODEL = new Set<FailureReason>(['network', 'timeout', 'storage', 'storage_full', 'out_of_memory', 'aborted', 'extension_updated', 'messaging']);
+
+/** The fixed reason for an error the AI model threw, while loading or running: 'model' unless it points elsewhere. */
+export function modelFailureReason(error: unknown): FailureReason {
+  const reason = failureReason(error);
+  return NOT_THE_MODEL.has(reason) ? reason : 'model';
+}
+
+/** As reportFailure, for an error the AI model threw (modelFailureReason). Returns the reason it was counted with. */
+export function reportModelFailure(feature: UsageFeature, where: string, error: unknown): FailureReason {
+  const reason = modelFailureReason(error);
+  emitUsage({ name: 'feature_failed', params: { feature, reason } });
+  recordUnexpected(where, error);
+  return reason;
+}
+
 /** The fixed reason for an error that stopped a feature. */
 export function failureReason(error: unknown): FailureReason {
   if (typeof error !== 'object' || error === null) return 'other';
@@ -59,7 +80,8 @@ function reasonOf(name: string, message: string): FailureReason {
   // Chrome's own messages when the extension was updated or reloaded under a page, or the page it talks to has gone.
   if (/Extension context invalidated/i.test(message)) return 'extension_updated';
   if (/Could not establish connection|Receiving end does not exist|message port closed/i.test(message)) return 'messaging';
-  if (name === 'QuotaExceededError' || /quota/i.test(message)) return 'storage_full';
+  // (The disk space check before the AI model's download: ai/embedder.ts.)
+  if (name === 'QuotaExceededError' || /quota|disk space/i.test(message)) return 'storage_full';
   if (STORAGE_ERRORS.has(name) || /IndexedDB|IDBDatabase|database|object store|transaction/i.test(message)) return 'storage';
   if (/out of memory|allocation failed|Array buffer allocation/i.test(message)) return 'out_of_memory';
   if (name === 'TimeoutError' || /timed out|timeout/i.test(message)) return 'timeout';

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { failureReason, googleFailureReason, reportedFailureReason, reportFailure } from '../../src/app/shared/failureReason';
+import { failureReason, googleFailureReason, modelFailureReason, reportedFailureReason, reportFailure, reportModelFailure } from '../../src/app/shared/failureReason';
+import { PlainError } from '../../src/app/shared/errors';
 import { FAILURE_REASONS, type FailureReason } from '../../src/app/shared/usage';
 import { keepProblems, problemsSaved, type ProblemEntry } from '../../src/app/shared/problemLog';
 import * as usage from '../../src/app/shared/usageClient';
@@ -23,7 +24,7 @@ const EXAMPLES: Record<FailureReason, unknown[]> = {
   network: [new SourceError('TRANSIENT', 'offline'), new TypeError('Failed to fetch')],
   timeout: [named('TimeoutError', 'signal timed out')],
   storage: [named('TransactionInactiveError', 'The transaction is not active'), named('VersionError', 'v'), new Error('database blocked')],
-  storage_full: [named('QuotaExceededError', 'The quota has been exceeded.')],
+  storage_full: [named('QuotaExceededError', 'The quota has been exceeded.'), new PlainError('Not enough free disk space for the AI model: about 368 MB is needed. Free up some space, then resume.')],
   out_of_memory: [new RangeError('Array buffer allocation failed'), new Error('out of memory')],
   too_big: [new RangeError('Maximum call stack size exceeded'), new RangeError('Invalid array length')],
   extension_updated: [new Error('Extension context invalidated.')],
@@ -75,5 +76,32 @@ describe('failure reasons', () => {
     await problemsSaved();
     expect(events).toEqual([{ name: 'feature_failed', params: { feature: 'clutter', reason: 'code_error' } }]);
     expect(saved).toEqual([expect.objectContaining({ where: 'clutter: sorting', kind: 'UNEXPECTED', message: expect.stringContaining('TypeError'), stack: expect.any(String) })]);
+  });
+
+  it('the AI model\'s failures are the model, unless they point elsewhere: the download, the disk, memory', () => {
+    // Six "model" failures in a row from one user (2026-12-11), then a load that worked: GA couldn't say whether the
+    // download broke off or the graphics card refused.
+    expect(modelFailureReason(new TypeError('Failed to fetch'))).toBe('network');
+    expect(modelFailureReason(named('TimeoutError', 'signal timed out'))).toBe('timeout');
+    expect(modelFailureReason(new PlainError('Not enough free disk space for the AI model: about 368 MB is needed.'))).toBe('storage_full');
+    expect(modelFailureReason(named('QuotaExceededError', 'The quota has been exceeded.'))).toBe('storage_full');
+    expect(modelFailureReason(new RangeError('Array buffer allocation failed'))).toBe('out_of_memory');
+    // What would otherwise be Photo Cleaner's own check or a bug is, inside the model or its runtime, the model.
+    expect(modelFailureReason(new PlainError('This computer’s graphics card can’t be used by Chrome.'))).toBe('model');
+    expect(modelFailureReason(new Error('Could not locate file: "onnx/model.onnx".'))).toBe('model');
+    expect(modelFailureReason(new TypeError("Cannot read properties of undefined (reading 'destroy')"))).toBe('model');
+    expect(modelFailureReason(new Error('Failed to create WebGPU adapter'))).toBe('model');
+    expect(modelFailureReason('a string')).toBe('model');
+  });
+
+  it('a model failure is counted with its reason, and the error goes to the problem log', async () => {
+    const saved: ProblemEntry[] = [];
+    keepProblems({ add: async (entry) => void saved.push(entry) }, '1.0.0');
+    const events: unknown[] = [];
+    vi.spyOn(usage, 'emitUsage').mockImplementation((event) => void events.push(event));
+    expect(reportModelFailure('analysis', 'analysis: loading the AI model', new TypeError('Failed to fetch'))).toBe('network');
+    await problemsSaved();
+    expect(events).toEqual([{ name: 'feature_failed', params: { feature: 'analysis', reason: 'network' } }]);
+    expect(saved).toEqual([expect.objectContaining({ where: 'analysis: loading the AI model', kind: 'UNEXPECTED', message: expect.stringContaining('Failed to fetch') })]);
   });
 });

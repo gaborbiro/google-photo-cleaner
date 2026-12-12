@@ -520,16 +520,35 @@ describe('AI analysis', () => {
     const env = await setup();
     const clock = { now: 0 };
     const embedder = new FakeEmbedder(clock, 100);
+    const events = vi.spyOn(usage, 'emitUsage').mockImplementation(() => {});
+    const failed = () => events.mock.calls.map(([event]) => event).filter((event) => event.name === 'feature_failed');
+    // Usage says which kind of failure it was (since 0.6.17.9; before, every one was 'model'), so a run of them in GA
+    // tells a broken download from a graphics card that can't run the model.
     embedder.loadError = new PlainError('Not enough free disk space for the AI model: about 368 MB is needed.');
     const { outcome } = await analyse(env, embedder, clock);
-    expect(outcome).toEqual({ kind: 'paused', reason: 'Not enough free disk space for the AI model: about 368 MB is needed.', untilPhotosOpen: false, why: 'model' });
+    expect(outcome).toEqual({ kind: 'paused', reason: 'Not enough free disk space for the AI model: about 368 MB is needed.', untilPhotosOpen: false, why: 'storage_full' });
+    expect(failed()).toEqual([{ name: 'feature_failed', params: { feature: 'analysis', reason: 'storage_full' } }]);
 
     // A failure the model didn't explain (e.g. the download broke off): plain words, details in the log.
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    events.mockClear();
     embedder.loadError = new TypeError('Failed to fetch');
     const second = await analyse(env, embedder, clock);
-    expect(second.outcome).toEqual({ kind: 'paused', reason: MODEL_FAILED_TEXT, untilPhotosOpen: false, why: 'model' });
+    expect(second.outcome).toEqual({ kind: 'paused', reason: MODEL_FAILED_TEXT, untilPhotosOpen: false, why: 'network' });
+    expect(failed()).toEqual([{ name: 'feature_failed', params: { feature: 'analysis', reason: 'network' } }]);
+
+    // No graphics card the model can use, or the model's own runtime refusing: the model.
+    events.mockClear();
+    embedder.loadError = new PlainError('This computer’s graphics card can’t be used by Chrome.');
+    const third = await analyse(env, embedder, clock);
+    expect(third.outcome).toMatchObject({ kind: 'paused', why: 'model' });
+    events.mockClear();
+    embedder.loadError = new Error('no available backend found. ERR: [webgpu] Error: Failed to get GPU adapter.');
+    const fourth = await analyse(env, embedder, clock);
+    expect(fourth.outcome).toMatchObject({ kind: 'paused', why: 'model' });
+    expect(failed()).toEqual([{ name: 'feature_failed', params: { feature: 'analysis', reason: 'model' } }]);
     warn.mockRestore();
+    events.mockRestore();
   });
 
   it('when the AI fails part-way after real progress, it asks for a fresh start and keeps what it did', async () => {
@@ -561,7 +580,8 @@ describe('AI analysis', () => {
     const clock = { now: 0 };
     const events = vi.spyOn(usage, 'emitUsage').mockImplementation(() => {});
     const { outcome, progress } = await analyse(env, new FailingEmbedder(clock, 100, 3), clock);
-    expect(outcome).toMatchObject({ kind: 'ai failed', restart: false, reason: AI_FAILED_TEXT });
+    // (A TypeError inside the AI runtime is the AI failing, not a mistake in Photo Cleaner's code.)
+    expect(outcome).toMatchObject({ kind: 'ai failed', restart: false, reason: AI_FAILED_TEXT, why: 'model' });
     expect(progress.at(-1)!.notice).toBe(AI_FAILED_TEXT);
     // The person sees it: a failure, for the owner's error alert.
     expect(events.mock.calls.map(([event]) => event)).toContainEqual({ name: 'feature_failed', params: { feature: 'analysis', reason: 'model' } });

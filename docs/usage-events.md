@@ -172,7 +172,7 @@ diagnostics. Since 0.6.17.5; before, anything but Google's problems and the AI m
 | `out_of_memory`, `too_big` | The browser ran out of memory, or more than JavaScript can hold (call stack, array, string) | Big libraries: what holds every photo at once |
 | `extension_updated`, `messaging` | The extension was updated under an open page, or a page it talks to was gone | Normal right after a release; otherwise the message passing |
 | `aborted` | A request was cancelled | |
-| `model` | The AI model couldn't load, or the graphics card failed | `speed-log.md`, the user's graphics card |
+| `model` | The AI model couldn't load, or the graphics card failed | `speed-log.md`, the user's graphics card. Since 0.6.17.9 the model's failures that point elsewhere (the download's `network` or `timeout`, a full disk's `storage_full`, `out_of_memory`…) come with that reason instead (`modelFailureReason`), in `feature_failed` and in `job_paused`; before, every one was `model` |
 | `check_failed` | One of Photo Cleaner's own checks (or the shared rules') refused its data | A bug: ask for Copy diagnostics, which has the message and stack |
 | `code_error` | A mistake in the code (TypeError, ReferenceError…) | A bug: ask for Copy diagnostics |
 | `not_started` | The background page couldn't start (`feature` engine) | Copy diagnostics: "background page: could not start" |

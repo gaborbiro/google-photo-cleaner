@@ -4,7 +4,7 @@
 
 import { count, n } from '../shared/format';
 import { emitUsage } from '../shared/usageClient';
-import { reportFailure } from '../shared/failureReason';
+import { reportFailure, reportModelFailure } from '../shared/failureReason';
 import { durationBucket } from '../shared/usage';
 import { ACTION_FAILED } from '../duplicates/reviewModel';
 import type { StoredDecision } from '../duplicates/reviewStore';
@@ -463,7 +463,7 @@ export class SearchModel {
       this.wantDrawn();
       if (trackUsage) emitUsage({ name: 'search_results', params: { search_kind: searchKind, state: this.shown.length ? 'usable' : 'empty', duration_bucket: durationBucket(Date.now() - startedAt) } });
     } catch (error) {
-      if (this.loadingModel) emitUsage({ name: 'feature_failed', params: { feature: 'search', reason: 'model' } });
+      if (this.loadingModel) reportModelFailure('search', 'search: loading the AI model', error);
       else reportFailure('search', 'search: searching', error);
       this.say(error instanceof Error ? error.message : String(error), 'negative');
     } finally {

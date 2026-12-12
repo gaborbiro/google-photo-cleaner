@@ -12,7 +12,7 @@ import type { InventoryItem } from '../scan/model';
 import { plainMessage } from '../shared/errors';
 import { emitUsage } from '../shared/usageClient';
 import { durationBucket, type PauseReason } from '../shared/usage';
-import { googleFailureReason } from '../shared/failureReason';
+import { googleFailureReason, modelFailureReason, reportModelFailure } from '../shared/failureReason';
 import { AnalysisStats } from '../shared/runStats';
 import { analysisWhere, INCOMPATIBLE_TEXT, isIncompatible, logGoogleProblem, noteUnclearSignIn, PREVIEWS_STOPPED_TEXT, refusedText, type GoogleProblem } from '../shared/googleProblems';
 import { SourceError, waitingForPhotosText, waitsForPhotos, type AnalysisSource, type LibraryPhoto, type Preview } from '../scan/source';
@@ -79,7 +79,7 @@ export type AnalysisOutcome =
    * with NVIDIA). With [restart], this run got far enough that a fresh background page (a new
    * connection to the graphics card) should carry on; otherwise it pauses with [reason].
    */
-  | { kind: 'ai failed'; reason: string; restart: boolean; error: unknown };
+  | { kind: 'ai failed'; reason: string; restart: boolean; error: unknown; why: PauseReason };
 
 export interface AnalysisDeps {
   /** Local-only run identity for suppressing milestones after a background-page restart. */
@@ -270,14 +270,16 @@ class AnalysisSession {
       if (e instanceof UserStop) return { kind: 'stopped' };
       if (e instanceof AiFailure) {
         const restart = this.embeddedThisRun >= PHOTOS_BEFORE_RESTART;
+        const why = modelFailureReason(e.cause);
         // A fresh start after real progress carries on unseen: not a failure the person meets, so not feature_failed
-        // (the owner's error alert), but counted, so a restart that comes back often still shows.
-        emitUsage(restart ? { name: 'analysis_restarted', params: {} } : { name: 'feature_failed', params: { feature: 'analysis', reason: 'model' } });
+        // (the owner's error alert), but counted, so a restart that comes back often still shows. (The engine keeps
+        // the error in the problem log.)
+        emitUsage(restart ? { name: 'analysis_restarted', params: {} } : { name: 'feature_failed', params: { feature: 'analysis', reason: why } });
         if (!restart) {
           this.progress = { ...this.progress, notice: AI_FAILED_TEXT, waiting: null };
           await this.emit(true);
         }
-        return { kind: 'ai failed', reason: AI_FAILED_TEXT, restart, error: e.cause };
+        return { kind: 'ai failed', reason: AI_FAILED_TEXT, restart, error: e.cause, why };
       }
       if (e instanceof Pause) {
         this.progress = { ...this.progress, notice: e.message, waiting: null, googleProblem: e.googleProblem };
@@ -305,9 +307,10 @@ class AnalysisSession {
         void this.emit(false);
       });
     } catch (e) {
-      emitUsage({ name: 'feature_failed', params: { feature: 'analysis', reason: 'model' } });
-      // No graphics card access, no disk space, no network for the download: say why, resumable.
-      throw new Pause(plainMessage(e, MODEL_FAILED_TEXT), 'model');
+      // No graphics card access, no disk space, no network for the download: say why, resumable. Usage gets which
+      // (network, storage_full, model…) and the problem log the error, for Copy diagnostics.
+      const why = reportModelFailure('analysis', 'analysis: loading the AI model', e);
+      throw new Pause(plainMessage(e, MODEL_FAILED_TEXT), why);
     } finally {
       this.stats.add('modelMs', this.now() - loading);
     }

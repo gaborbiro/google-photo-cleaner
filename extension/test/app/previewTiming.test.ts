@@ -22,7 +22,7 @@ beforeEach(() => {
   keepPerformance({ addFreeze: async () => {}, addPreviews: async (entry) => void saved.push(entry) }, '1.2.3');
 });
 
-const timing = () => new PreviewTiming({ clock: () => clock, now: () => NOW, libraryPhotos: async () => 52_000 });
+const timing = () => new PreviewTiming({ clock: () => clock, now: () => NOW });
 
 /** A preview the test answers when it likes. */
 function pending() {
@@ -50,7 +50,7 @@ describe('preview timing', () => {
       await done;
     }
     await vi.waitFor(() => expect(saved).toHaveLength(1));
-    expect(events).toEqual([{ name: 'preview_speed', params: { surface: 'search', typical_bucket: '250ms_1s', slow_bucket: '250ms_1s', at_once_bucket: '7_20', failed: 'some', library_size: '50k_100k' } }]);
+    expect(events).toEqual([{ name: 'preview_speed', params: { surface: 'search', typical_bucket: '250ms_1s', slow_bucket: '250ms_1s', at_once_bucket: '7_20', failed: 'some' } }]);
     expect(saved[0]).toMatchObject({ type: 'previews', version: '1.2.3', atMs: NOW, surface: 'search', count: 50, failed: 5, mostAtOnce: 10, slowestMs: 500 });
   });
 
@@ -64,12 +64,12 @@ describe('preview timing', () => {
       await done;
     }
     expect(events).toEqual([]);
-    await t.flushAll();
+    t.flushAll();
     expect(events).toEqual([
-      { name: 'preview_speed', params: { surface: 'duplicates', typical_bucket: 'under_250ms', slow_bucket: 'under_250ms', at_once_bucket: '1', failed: 'none', library_size: '50k_100k' } },
-      { name: 'preview_speed', params: { surface: 'clutter', typical_bucket: '3s_10s', slow_bucket: '10s_plus', at_once_bucket: '1', failed: 'none', library_size: '50k_100k' } },
+      { name: 'preview_speed', params: { surface: 'duplicates', typical_bucket: 'under_250ms', slow_bucket: 'under_250ms', at_once_bucket: '1', failed: 'none' } },
+      { name: 'preview_speed', params: { surface: 'clutter', typical_bucket: '3s_10s', slow_bucket: '10s_plus', at_once_bucket: '1', failed: 'none' } },
     ]);
-    await t.flushAll();
+    t.flushAll();
     expect(events).toHaveLength(2);
   });
 
@@ -79,7 +79,7 @@ describe('preview timing', () => {
     const done = t.timed('duplicates', p.fetch);
     p.answer(false);
     await expect(done).rejects.toThrow('no preview');
-    await t.flushAll();
+    t.flushAll();
     expect(events).toMatchObject([{ params: { failed: 'most' } }]);
   });
 

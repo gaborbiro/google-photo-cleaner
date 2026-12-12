@@ -8,7 +8,7 @@ import { IndexedDbUsageStore } from '../shared/usageStore';
 import type { UsageState } from '../shared/usageStore';
 import { UsageLaunches } from '../shared/usageLaunches';
 import { IndexedDbReviewStore } from '../duplicates/reviewStore';
-import { freezeBucket, librarySizeBucket, setupStateOf, USAGE_CONFIG } from '../shared/usage';
+import { freezeBucket, setupStateOf, USAGE_CONFIG } from '../shared/usage';
 import { bindUsageEmitter, emitUsage } from '../shared/usageClient';
 import { reportedFailureReason } from '../shared/failureReason';
 import { checkForNewPhotosOnOpen, pauseRunningJobs, resumeWaitingForPhotos } from '../shared/actions';
@@ -618,7 +618,7 @@ async function heartbeatFreezeEnded(freeze: HeartbeatFreeze): Promise<void> {
     console.warn('Photo Cleaner: could not read the library size for a freeze', error);
     return null;
   });
-  emitUsage({ name: 'page_froze', params: { surface: freeze.surface, duration_bucket: freezeBucket(freeze.durationMs, freeze.ending === 'closed frozen'), library_size: librarySizeBucket(libraryPhotos), seen_by: 'service_worker', script: 'unknown' } });
+  emitUsage({ name: 'page_froze', params: { surface: freeze.surface, duration_bucket: freezeBucket(freeze.durationMs, freeze.ending === 'closed frozen'), seen_by: 'service_worker', script: 'unknown' } });
   recordFreeze({ atMs: Date.now(), surface: freeze.surface, seenBy: 'service worker', durationMs: freeze.durationMs, ending: freeze.ending, measuredBy: 'heartbeat', frames: 0, scripts: [], libraryPhotos });
 }
 

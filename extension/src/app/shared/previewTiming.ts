@@ -5,10 +5,8 @@
 // Reported per batch of [PREVIEW_BATCH] previews of a tab, and for what is left when the review tab is hidden or
 // closed: never per photo, never anything about the photo.
 
-import { libraryPhotosFrom } from './pageWatch';
 import { recordPreviews } from './problemLog';
-import { IndexedDbJobStore } from './store';
-import { librarySizeBucket, previewsAtOnceBucket, previewSpeedBucket, type PreviewSurface } from './usage';
+import { previewsAtOnceBucket, previewSpeedBucket, type PreviewSurface } from './usage';
 import { emitUsage } from './usageClient';
 
 /** Previews per report. */
@@ -25,7 +23,6 @@ export interface PreviewTimingDeps {
   clock(): number;
   /** The time a summary is kept at. */
   now(): number;
-  libraryPhotos(): Promise<number | null>;
 }
 
 /** The [fraction] quantile of [sorted] (at least one value), as the nearest value at or above it. */
@@ -57,13 +54,13 @@ export class PreviewTiming {
       const now = this.batch(surface);
       now.durations.push(this.deps.clock() - startedAt);
       if (failed) now.failed++;
-      if (now.durations.length >= PREVIEW_BATCH) void this.flush(surface);
+      if (now.durations.length >= PREVIEW_BATCH) this.flush(surface);
     }
   }
 
   /** Reports what each tab has timed so far (the review tab is hidden or closed). */
-  async flushAll(): Promise<void> {
-    await Promise.all([...this.batches.keys()].map((surface) => this.flush(surface)));
+  flushAll(): void {
+    for (const surface of [...this.batches.keys()]) this.flush(surface);
   }
 
   private batch(surface: PreviewSurface): Batch {
@@ -75,7 +72,7 @@ export class PreviewTiming {
     return batch;
   }
 
-  private async flush(surface: PreviewSurface): Promise<void> {
+  private flush(surface: PreviewSurface): void {
     const batch = this.batches.get(surface);
     this.batches.delete(surface);
     if (batch === undefined || batch.durations.length === 0) return;
@@ -84,10 +81,6 @@ export class PreviewTiming {
     const slowMs = Math.round(quantile(sorted, 0.9));
     const count = sorted.length;
     const mostAtOnce = Math.max(1, batch.mostAtOnce);
-    const libraryPhotos = await this.deps.libraryPhotos().catch((error: unknown) => {
-      console.warn('Photo Cleaner: could not read the library size for preview timings', error);
-      return null;
-    });
     emitUsage({
       name: 'preview_speed',
       params: {
@@ -96,7 +89,6 @@ export class PreviewTiming {
         slow_bucket: previewSpeedBucket(slowMs),
         at_once_bucket: previewsAtOnceBucket(mostAtOnce),
         failed: batch.failed === 0 ? 'none' : batch.failed * 2 > count ? 'most' : 'some',
-        library_size: librarySizeBucket(libraryPhotos),
       },
     });
     recordPreviews({ atMs: this.deps.now(), surface, count, failed: batch.failed, typicalMs, slowMs, slowestMs: Math.round(sorted[count - 1]!), mostAtOnce });
@@ -110,7 +102,6 @@ export function previewTiming(): PreviewTiming {
   shared ??= new PreviewTiming({
     clock: () => performance.now(),
     now: Date.now,
-    libraryPhotos: libraryPhotosFrom(new IndexedDbJobStore()),
   });
   return shared;
 }

@@ -6,7 +6,8 @@ Design agreed with the user on 2026-12-03/04. It replaces the "chips in Search" 
 **Status (2026-12-04): step 1 built**, on branch `claude/categories-tab-f713d90` (`extension/src/app/categories/`,
 `review/Categories.tsx`, `ui/VirtualGrid.tsx`), except:
 
-- Search still draws its own grid; only the Categories tab uses the virtualised one.
+- Search still drew its own grid; only the Categories tab used the virtualised one. (Search has used it too since
+  0.6.17.6.)
 - The categories are worked out on each visit to the tab (and again only when the analysed photos change), not
   saved between visits.
 - A batch's history says how many were restored, not yet how many were no longer in Google's trash.
@@ -119,7 +120,7 @@ viewer, tile sizes, trash queue) on the category's photos:
 
 - **Every photo, nothing folded**, in a **virtualised grid**: only rows near the screen exist on the page,
   thumbnails load as rows come into view (at most 6 at once, a capped cache as in Search), the scrollbar spans
-  the whole category. The same grid replaces Search's 300-at-a-time pages.
+  the whole category. Search uses the same grid (since 0.6.17.6), but still shows 300 results at a time with Show more.
 - **Order**: Best first, by default. A sort menu (Best, Least sure, Newest, Oldest) and a key to jump to the end.
   The bar is one row: the selection, the buttons, then the order and the photo size at the far end.
   The **magnifier** after the order's buttons opens the **Like** box in their place (the user, 2026-12-05: it ends

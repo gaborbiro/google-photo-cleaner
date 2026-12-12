@@ -84,12 +84,12 @@ export function usePageWatch(surface: FreezeSurface): void {
 export function usePreviewTimingReports(): void {
   useEffect(() => {
     const hidden = () => {
-      if (document.visibilityState === 'hidden') void previewTiming().flushAll();
+      if (document.visibilityState === 'hidden') previewTiming().flushAll();
     };
     document.addEventListener('visibilitychange', hidden);
     return () => {
       document.removeEventListener('visibilitychange', hidden);
-      void previewTiming().flushAll();
+      previewTiming().flushAll();
     };
   }, []);
 }

@@ -68,8 +68,8 @@ Create event-scoped custom dimensions for the fields needed in reports: `schema_
 `reason`, `actor`, `duration_bucket`, `attempt_kind`, `work_kind`, `state`, `milestone`, `decision`,
 `search_kind`, `action`, `source`, `blocked_reason` (Duplicates' blocked reason, since 0.6.14.17), and for `google_problem`
 (since 0.6.16.2) `stage`, `problem_kind`, `request` and `status_code` (Google's error code or the HTTP status, a
-number: register it as a dimension, not a metric). For freezes and preview speed (since 0.6.17.6; `page_froze` and
-`preview_speed`), also register `seen_by`, `script`, `library_size`, `typical_bucket`, `slow_bucket`, `at_once_bucket`
+number: register it as a dimension, not a metric). For freezes and preview speed (since 0.6.17.8; `page_froze` and
+`preview_speed`), also register `seen_by`, `script`, `typical_bucket`, `slow_bucket`, `at_once_bucket`
 and `failed` (`surface` and `duration_bucket` are registered already; `page_froze` uses the latter with its own values).
 Until they are registered, GA keeps these events but explorations can't break them down by these fields, also not
 afterwards for what arrived before. Register before collecting production data. Do not register

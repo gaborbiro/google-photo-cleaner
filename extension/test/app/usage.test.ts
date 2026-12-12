@@ -4,9 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
-  anyScanFinished, checkedUsage, durationBucket, freezeBucket, librarySizeBucket, previewsAtOnceBucket, previewSpeedBucket, setupStateOf, usageView,
-  FREEZE_DURATIONS, FREEZE_SCRIPTS, FREEZE_SEEN_BY, FREEZE_SURFACES, LIBRARY_SIZES, PREVIEW_SPEEDS, PREVIEW_SURFACES, PREVIEWS_AT_ONCE,
-  type FreezeDuration, type LibrarySize, type PreviewSpeed, type PreviewsAtOnce,
+  anyScanFinished, checkedUsage, durationBucket, freezeBucket, previewsAtOnceBucket, previewSpeedBucket, setupStateOf, usageView,
+  FREEZE_DURATIONS, FREEZE_SCRIPTS, FREEZE_SEEN_BY, FREEZE_SURFACES, PREVIEW_SPEEDS, PREVIEW_SURFACES, PREVIEWS_AT_ONCE,
+  type FreezeDuration, type PreviewSpeed, type PreviewsAtOnce,
 } from '../../src/app/shared/usage';
 import { IndexedDbUsageStore } from '../../src/app/shared/usageStore';
 import { KEEP_MS, MAX_KEPT, MAX_SENDS_PER_MINUTE, SEND_TIMEOUT_MS, UsageSender } from '../../src/app/shared/usageSender';
@@ -381,36 +381,33 @@ describe('privacy vocabulary and view', () => {
     expect(checkedUsage({ name: 'duplicates_ready', params: { state: 'usable' } })).toBeNull();
   });
 
-  it('says where and how long pages froze, and how fast previews came, only in fixed codes (since 0.6.17.6)', () => {
-    const froze = { surface: 'search', duration_bucket: 'closed_frozen', library_size: '50k_100k', seen_by: 'service_worker', script: 'unknown' };
+  it('says where and how long pages froze, and how fast previews came, only in fixed codes (since 0.6.17.8)', () => {
+    const froze = { surface: 'search', duration_bucket: 'closed_frozen', seen_by: 'service_worker', script: 'unknown' };
     expect(checkedUsage({ name: 'page_froze', params: froze })).toEqual({ name: 'page_froze', params: froze });
     expect(checkedUsage({ name: 'page_froze', params: { ...froze, surface: 'engine', seen_by: 'page', script: 'ours', duration_bucket: '1s_5s' } })).not.toBeNull();
-    const speed = { surface: 'clutter', typical_bucket: 'under_250ms', slow_bucket: '10s_plus', at_once_bucket: '21_plus', failed: 'some', library_size: 'none' };
+    const speed = { surface: 'clutter', typical_bucket: 'under_250ms', slow_bucket: '10s_plus', at_once_bucket: '21_plus', failed: 'some' };
     expect(checkedUsage({ name: 'preview_speed', params: speed })).toEqual({ name: 'preview_speed', params: speed });
     for (const params of [
       { ...froze, script: 'renderGrid at review.js:12345' },
       { ...froze, surface: 'review.html?account=someone@example.com' },
       { ...froze, duration_bucket: 12_000 },
-      { ...froze, library_size: '48213' },
+      { ...froze, library_size: '10k_50k' }, // not sent: library-derived sizes wait for the privacy review
       { ...froze, extra: 'x' },
     ]) expect(checkedUsage({ name: 'page_froze', params })).toBeNull();
     for (const params of [
       { ...speed, surface: 'settings' },
       { ...speed, typical_bucket: '420ms' },
       { ...speed, at_once_bucket: 12 },
+      { ...speed, library_size: '10k_50k' },
     ]) expect(checkedUsage({ name: 'preview_speed', params })).toBeNull();
   });
 
-  it('reaches every freeze, library size and preview bucket, and no other', () => {
+  it('reaches every freeze and preview bucket, and no other', () => {
     // An example for each value: a value added without a way to reach it, or one no longer reached, fails here.
     const freezes: Record<FreezeDuration, [number, boolean]> = { '1s_5s': [1_000, false], '5s_30s': [29_999, false], '30s_plus': [30_000, false], closed_frozen: [8_000, true] };
     expect(Object.keys(freezes).sort()).toEqual([...FREEZE_DURATIONS].sort());
     for (const [bucket, [ms, closed]] of Object.entries(freezes)) expect(freezeBucket(ms, closed)).toBe(bucket);
     expect(freezeBucket(4_999)).toBe('1s_5s');
-    const libraries: Record<LibrarySize, number | null> = { none: null, under_1k: 999, '1k_10k': 1_000, '10k_50k': 48_000, '50k_100k': 99_999, '100k_plus': 250_000 };
-    expect(Object.keys(libraries).sort()).toEqual([...LIBRARY_SIZES].sort());
-    for (const [bucket, photos] of Object.entries(libraries)) expect(librarySizeBucket(photos)).toBe(bucket);
-    expect(librarySizeBucket(0)).toBe('none');
     const speeds: Record<PreviewSpeed, number> = { under_250ms: 0, '250ms_1s': 250, '1s_3s': 2_999, '3s_10s': 3_000, '10s_plus': 60_000 };
     expect(Object.keys(speeds).sort()).toEqual([...PREVIEW_SPEEDS].sort());
     for (const [bucket, ms] of Object.entries(speeds)) expect(previewSpeedBucket(ms)).toBe(bucket);
@@ -421,8 +418,8 @@ describe('privacy vocabulary and view', () => {
 
   it('documents every freeze and preview event and value (docs/usage-events.md), so GA explorations can be read', () => {
     const docs = readFileSync(resolve(import.meta.dirname, '../../../docs/usage-events.md'), 'utf8');
-    for (const value of ['page_froze', 'preview_speed', 'seen_by', 'script', 'library_size', 'typical_bucket', 'slow_bucket', 'at_once_bucket',
-      ...FREEZE_SURFACES, ...FREEZE_DURATIONS, ...FREEZE_SEEN_BY, ...FREEZE_SCRIPTS, ...LIBRARY_SIZES, ...PREVIEW_SURFACES, ...PREVIEW_SPEEDS, ...PREVIEWS_AT_ONCE]) {
+    for (const value of ['page_froze', 'preview_speed', 'seen_by', 'script', 'typical_bucket', 'slow_bucket', 'at_once_bucket',
+      ...FREEZE_SURFACES, ...FREEZE_DURATIONS, ...FREEZE_SEEN_BY, ...FREEZE_SCRIPTS, ...PREVIEW_SURFACES, ...PREVIEW_SPEEDS, ...PREVIEWS_AT_ONCE]) {
       expect(docs, value).toContain(`\`${value}\``);
     }
   });

@@ -165,9 +165,9 @@ describe('reporting a freeze', () => {
     await reporter.report('engine', freeze(1_000));
     await reporter.report('popup', freeze(45_000));
     expect(events).toEqual([
-      { name: 'page_froze', params: { surface: 'search', duration_bucket: '5s_30s', library_size: '10k_50k', seen_by: 'page', script: 'ours' } },
-      { name: 'page_froze', params: { surface: 'engine', duration_bucket: '1s_5s', library_size: '10k_50k', seen_by: 'page', script: 'ours' } },
-      { name: 'page_froze', params: { surface: 'popup', duration_bucket: '30s_plus', library_size: '10k_50k', seen_by: 'page', script: 'ours' } },
+      { name: 'page_froze', params: { surface: 'search', duration_bucket: '5s_30s', seen_by: 'page', script: 'ours' } },
+      { name: 'page_froze', params: { surface: 'engine', duration_bucket: '1s_5s', seen_by: 'page', script: 'ours' } },
+      { name: 'page_froze', params: { surface: 'popup', duration_bucket: '30s_plus', seen_by: 'page', script: 'ours' } },
     ]);
     await vi.waitFor(() => expect(saved).toHaveLength(3));
     expect(saved[0]).toEqual({
@@ -180,14 +180,15 @@ describe('reporting a freeze', () => {
     const reporter = new FreezeReporter({ now: () => NOW, libraryPhotos: async () => null });
     for (let i = 0; i < MAX_FREEZES_SENT + 5; i++) await reporter.report('duplicates', freeze(2_000));
     expect(events).toHaveLength(MAX_FREEZES_SENT);
-    expect(events[0]).toMatchObject({ params: { library_size: 'none' } });
     await vi.waitFor(() => expect(saved).toHaveLength(MAX_FREEZES_SENT + 5));
+    expect(saved[0]).toMatchObject({ libraryPhotos: null });
   });
 
-  it("a library size that can't be read is reported as none, said once in the console", async () => {
+  it("a library size that can't be read is kept as unknown in the problem log, said once in the console; the freeze is still sent", async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await new FreezeReporter({ now: () => NOW, libraryPhotos: async () => { throw new Error('closed'); } }).report('panel', freeze(3_000));
-    expect(events).toMatchObject([{ params: { library_size: 'none' } }]);
+    expect(events).toMatchObject([{ name: 'page_froze', params: { surface: 'panel' } }]);
+    await vi.waitFor(() => expect(saved).toMatchObject([{ libraryPhotos: null }]));
     expect(warn).toHaveBeenCalledOnce();
   });
 
@@ -269,7 +270,7 @@ describe('the whole watch in a page', () => {
     const entries = (list: object[]) => ({ getEntries: () => list }) as unknown as PerformanceObserverEntryList;
     observers[0]!.callback(entries([{ entryType: 'long-animation-frame', startTime: 0, duration: 2_500, scripts: [{ sourceURL: `${ORIGIN}/review.js`, sourceFunctionName: 'sort', duration: 2_400 }] }]), {} as PerformanceObserver);
     pass(QUIET_MS);
-    await vi.waitFor(() => expect(events).toEqual([{ name: 'page_froze', params: { surface: 'clutter', duration_bucket: '1s_5s', library_size: 'under_1k', seen_by: 'page', script: 'ours' } }]));
+    await vi.waitFor(() => expect(events).toEqual([{ name: 'page_froze', params: { surface: 'clutter', duration_bucket: '1s_5s', seen_by: 'page', script: 'ours' } }]));
     watch.stop();
     expect(observers.every((o) => o.disconnected)).toBe(true);
     expect(visibility).toEqual([]);

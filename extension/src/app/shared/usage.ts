@@ -77,8 +77,6 @@ export const FREEZE_SEEN_BY = ['page', 'service_worker'] as const;
  * page); `unknown` when the browser can't say (no Long Animation Frames, or the service worker's heartbeat).
  */
 export const FREEZE_SCRIPTS = ['ours', 'none', 'unknown'] as const;
-/** The library's size: the largest library read so far on this computer, `none` before any. */
-export const LIBRARY_SIZES = ['none', 'under_1k', '1k_10k', '10k_50k', '50k_100k', '100k_plus'] as const;
 /** The tabs that show previews of photos (preview_speed). */
 export const PREVIEW_SURFACES = ['duplicates', 'clutter', 'search'] as const;
 /** How long a preview took, from asking Google Photos for it to having it. */
@@ -145,12 +143,12 @@ const schema = {
    * A page froze for a second or more (shared/pageWatch.ts, background/freezeWatch.ts): one per freeze, at most
    * [MAX_FREEZES_SENT] per page from the page itself; the details stay in the problem log (Copy diagnostics).
    */
-  page_froze: { surface: FREEZE_SURFACES, duration_bucket: FREEZE_DURATIONS, library_size: LIBRARY_SIZES, seen_by: FREEZE_SEEN_BY, script: FREEZE_SCRIPTS },
+  page_froze: { surface: FREEZE_SURFACES, duration_bucket: FREEZE_DURATIONS, seen_by: FREEZE_SEEN_BY, script: FREEZE_SCRIPTS },
   /**
    * How fast previews came, per batch of previews in one tab (shared/previewTiming.ts): the typical (median) and
    * the slowest tenth's (90th percentile) time, the most fetched at once, and whether any failed.
    */
-  preview_speed: { surface: PREVIEW_SURFACES, typical_bucket: PREVIEW_SPEEDS, slow_bucket: PREVIEW_SPEEDS, at_once_bucket: PREVIEWS_AT_ONCE, failed: ['none', 'some', 'most'], library_size: LIBRARY_SIZES },
+  preview_speed: { surface: PREVIEW_SURFACES, typical_bucket: PREVIEW_SPEEDS, slow_bucket: PREVIEW_SPEEDS, at_once_bucket: PREVIEWS_AT_ONCE, failed: ['none', 'some', 'most'] },
 } as const;
 
 /** The most page_froze events one page sends of the freezes it sees itself; beyond them only the problem log keeps them. */
@@ -168,7 +166,6 @@ export type GoogleRequest = typeof googleRequests[number];
 export type FreezeSurface = typeof FREEZE_SURFACES[number];
 export type FreezeDuration = typeof FREEZE_DURATIONS[number];
 export type FreezeScript = typeof FREEZE_SCRIPTS[number];
-export type LibrarySize = typeof LIBRARY_SIZES[number];
 export type PreviewSurface = typeof PREVIEW_SURFACES[number];
 export type PreviewSpeed = typeof PREVIEW_SPEEDS[number];
 export type PreviewsAtOnce = typeof PREVIEWS_AT_ONCE[number];
@@ -209,13 +206,6 @@ export function durationBucket(ms: number): typeof durations[number] {
 export function freezeBucket(ms: number, closed = false): FreezeDuration {
   if (closed) return 'closed_frozen';
   return ms < 5_000 ? '1s_5s' : ms < 30_000 ? '5s_30s' : '30s_plus';
-}
-
-/** [photos] in the largest library read; null before any. */
-export function librarySizeBucket(photos: number | null): LibrarySize {
-  if (photos === null || !Number.isFinite(photos) || photos <= 0) return 'none';
-  const below = [1_000, 10_000, 50_000, 100_000].findIndex((edge) => photos < edge);
-  return below === -1 ? '100k_plus' : LIBRARY_SIZES[below + 1]!;
 }
 
 /** A preview that took [ms]. */

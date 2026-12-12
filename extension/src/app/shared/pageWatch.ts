@@ -11,7 +11,7 @@ import { scrubbed } from '../../shared/scrub';
 import type { Job, ScanJob } from './job';
 import { recordFreeze, type FrameScript } from './problemLog';
 import { IndexedDbJobStore } from './store';
-import { freezeBucket, librarySizeBucket, MAX_FREEZES_SENT, type FreezeScript, type FreezeSurface } from './usage';
+import { freezeBucket, MAX_FREEZES_SENT, type FreezeScript, type FreezeSurface } from './usage';
 import { emitUsage } from './usageClient';
 
 /** A frame (or task) this long or longer is a freeze, or part of one. */
@@ -167,7 +167,7 @@ export class FreezeReporter {
     });
     if (this.sent < MAX_FREEZES_SENT) {
       this.sent++;
-      emitUsage({ name: 'page_froze', params: { surface, duration_bucket: freezeBucket(freeze.durationMs), library_size: librarySizeBucket(libraryPhotos), seen_by: 'page', script: freeze.script } });
+      emitUsage({ name: 'page_froze', params: { surface, duration_bucket: freezeBucket(freeze.durationMs), seen_by: 'page', script: freeze.script } });
     }
     recordFreeze({
       atMs: this.deps.now(), surface, seenBy: 'page', durationMs: freeze.durationMs, ending: 'recovered', measuredBy: freeze.measuredBy,
